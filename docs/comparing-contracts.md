@@ -2,7 +2,7 @@
 
 This page explains how `bell diff` compares two versions of a package by the contracts of their functions, how to read what it prints, and what it cannot tell.
 
-A caller relies on the contract of a function, and its own proof rests on it. When a new version promises less, or asks for more, that proof can fail although the code still compiles. `bell diff` shows such changes before you take a version, or before you publish one.
+A caller relies on the contract of a function, and its own proof rests on it. When a new version promises less, or asks for more, that proof can fail although the code still compiles. `bell diff` shows such changes before you take a version, or before you publish one. [bell update](/docs/installing#contracts-that-got-weaker) makes the same comparison for each package it moves, and warns.
 
 ## bell diff
 

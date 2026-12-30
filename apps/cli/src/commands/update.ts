@@ -33,6 +33,7 @@ import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNote } from '../output/blocks.ts';
 import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
+import { formatContractNotice, listContractReviewBlocks } from '../output/contract-review-blocks.ts';
 import { listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listChangeBlocks } from '../output/package-changes.ts';
 import { createServedContractsReader } from '../toolchain/served-contracts.ts';
@@ -296,7 +297,17 @@ export const updateCommand: Command<'update', UpdateResult> = {
       ? await previewProjectInstall(params)
       : await installReviewedProject({
         ...params,
-        reviewChange: (change) => reviewCapabilities({ context: context, commandText: 'bell update', change: change }),
+        reviewChange: (change) =>
+        {
+          const contractNotice = formatContractNotice(change.plan.contracts);
+
+          if (contractNotice !== null)
+          {
+            context.report({ kind: 'notice', text: contractNotice });
+          }
+
+          return reviewCapabilities({ context: context, commandText: 'bell update', change: change });
+        },
       });
 
     if (!update.success)
@@ -337,7 +348,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       },
     };
   },
-  blocks: (result) =>
+  blocks: (result, reader) =>
   {
     const changes = result.isDryRun === true
       ? [
@@ -350,6 +361,12 @@ export const updateCommand: Command<'update', UpdateResult> = {
       ...changes,
       ...listRangeBlocks(result.rangeChanges ?? []),
       ...listInstallAttentionBlocks(result),
+      ...listContractReviewBlocks({
+        contracts: result.contracts,
+        heldBack: result.heldBack,
+        isDryRun: result.isDryRun === true,
+        reader: reader,
+      }),
       ...(result.capabilities === null ? [] : listCapabilityReviewBlocks(result.capabilities)),
     ];
   },

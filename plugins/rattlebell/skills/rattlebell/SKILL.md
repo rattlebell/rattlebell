@@ -41,7 +41,7 @@ See [Getting started](https://rattlebell.com/docs/getting-started) and [Manifest
 
 - `bell add <name>` adds a package and installs it, and `bell remove <name>` takes it out.
 - `bell install` after a clone, a pull, or an edit of `rattlebell.json`. In CI the lockfile is frozen.
-- `bell outdated` shows what is behind, and `bell update` moves it within the ranges.
+- `bell outdated` shows what is behind, and `bell update` moves it within the ranges. It warns of each contract that got weaker, and `bell update --no-weaker-contracts` takes no such version. Run `bell check` after either one, since the comparison reads texts and proves nothing.
 - `bell why <name>` shows what brings a package in.
 
 Change dependencies through these commands, and never edit `rattlebell.lock` by hand. An install can take an older version than the newest on purpose: it passes over one that is younger than the [minimum release age](https://rattlebell.com/docs/dependencies#minimum-release-age) of the project, and one the registry did not accept. See [Dependencies](https://rattlebell.com/docs/dependencies) and [Platform checks](https://rattlebell.com/docs/platform-checks).

@@ -8,15 +8,15 @@ import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-
 import type { ServedContracts, ServedContractsServed, UnservedContractsCause } from '../loaded-contracts.ts';
 import type { PackageComparisonCompared, PackageComparisonNotCompared } from './versions-comparison.ts';
 
-import { DIFF_COMMAND_TEXT, formatDiffCommand } from './diff-command.ts';
+import { formatDiffCommand, formatDiffCommandForm } from './diff-command.ts';
 import { compareLoadedContracts } from './versions-comparison.ts';
 
 type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
   // The version without contracts, the earlier one where both lack them.
   missingVersion: Version;
-  // request-failed: the registry gave no answer, and the reason and the fix are those of its error.
+  // request-failed: the registry gave no answer; the reason is that of its error, whose fix opens this one.
   cause: UnservedContractsCause | 'request-failed';
-  // A sentence.
+  // Whole sentences.
   fix: string;
 };
 
@@ -72,14 +72,20 @@ const formatUnservedReason = (
   }
 };
 
+// One text for every package, so a report names it once.
+const formatLaterDiffAdvice = (registry: string | null): string =>
+{
+  return `compare the two versions of each package with \`${formatDiffCommandForm(registry)}\`.`;
+};
+
 const buildNotServedComparison = (params: {
   name: PackageName;
   missingVersion: Version;
   cause: UnservedContractsCause;
   diffCommand: string;
+  registry: string | null;
 }): ReviewComparisonNotCompared =>
 {
-  // One text for every package, so a report names it once.
   if (params.cause === 'offline')
   {
     return {
@@ -87,8 +93,7 @@ const buildNotServedComparison = (params: {
       missingVersion: params.missingVersion,
       cause: params.cause,
       reason: 'This run is offline, so nobody asked the registry for the contracts.',
-      fix:
-        `Once the network is there, compare the two versions of each package with \`${DIFF_COMMAND_TEXT} <name>@<version> <name>@<version>\`.`,
+      fix: `Once the network is there, ${formatLaterDiffAdvice(params.registry)}`,
     };
   }
 
@@ -106,16 +111,20 @@ const readSide = (params: {
   version: Version;
   answer: BellResult<ServedContracts>;
   diffCommand: string;
+  registry: string | null;
 }): ServedContractsServed | ReviewComparisonNotCompared =>
 {
   if (!params.answer.success)
   {
+    // Another run of a finished update moves nothing, so it compares nothing either.
+    const laterText = `Once the registry answers, ${formatLaterDiffAdvice(params.registry)}`;
+
     return {
       kind: 'not-compared',
       missingVersion: params.version,
       cause: 'request-failed',
       reason: params.answer.error.message,
-      fix: params.answer.error.fix,
+      fix: `${params.answer.error.fix} ${laterText}`,
     };
   }
 
@@ -129,6 +138,7 @@ const readSide = (params: {
         missingVersion: params.version,
         cause: params.answer.value.cause,
         diffCommand: params.diffCommand,
+        registry: params.registry,
       });
   }
 };
@@ -167,6 +177,19 @@ export const reviewPackageMove = (params: {
     after: version,
     registry: params.registry,
   });
+  const readMoveSide = (
+    sideVersion: Version,
+    answer: BellResult<ServedContracts>,
+  ): ServedContractsServed | ReviewComparisonNotCompared =>
+  {
+    return readSide({
+      name: name,
+      version: sideVersion,
+      answer: answer,
+      diffCommand: diffCommand,
+      registry: params.registry,
+    });
+  };
 
   return {
     name: name,
@@ -174,8 +197,8 @@ export const reviewPackageMove = (params: {
     version: version,
     diffCommand: diffCommand,
     comparison: compareSides(
-      readSide({ name: name, version: previousVersion, answer: params.before, diffCommand: diffCommand }),
-      readSide({ name: name, version: version, answer: params.after, diffCommand: diffCommand }),
+      readMoveSide(previousVersion, params.before),
+      readMoveSide(version, params.after),
     ),
   };
 };

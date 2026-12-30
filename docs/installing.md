@@ -45,16 +45,74 @@ A change of the pin can hold back a version the lockfile holds. The next install
 ## bell update
 
 ```sh
-bell update [--latest] [--dry-run] [<name>...]
+bell update [--latest] [--no-weaker-contracts] [--dry-run] [<name>...]
 ```
 
-`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). What a newer version no longer promises, [bell diff](/docs/comparing-contracts) shows. When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
+`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). Where a newer version promises less than the locked one, the update [warns](#contracts-that-got-weaker). When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
 
 The dependencies a newer version needs move with it. Where the locked range of another package is in the way, that package can move too, to a newer or an older version. The command lists every package that moved, with the version it left and the one it took, and says so when nothing moved. It also names a package it was asked to update that did not move, when a newer version of it was held back only because the platform did not accept it together with the rest of the graph. A package locked at a yanked version moves to the newest version that is not yanked, an older one too, and stays where its ranges admit no other; each package that stays locked at a yanked version is reported as `bell install` reports it.
 
 `bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches; [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
 
 Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
+
+### Contracts that got weaker
+
+Your own proof rests on the contracts of the functions you call. So `bell update` compares the contracts of each registry package it moves, an indirect one too, between the version it left and the one it took. It lists every change that can take something from a caller:
+
+```text
+  ▲ Promises less, or asks for more: 1 change in 1 package
+    json 1.0.0 → 1.1.0: json::parse: clause ensures gone
+      was: result.depth ≤ 64
+
+  ▲ Unknown: 1 change in 1 package
+    @acme/http 2.0.0 → 2.1.0: acme__http::read: clause requires changed
+      was: length ≤ 4096
+      now: length ≤ 8192
+    The texts differ, and nothing proves that a caller, or whoever implements a trait, keeps what
+    it had
+
+  This compares texts and proves nothing: whether a new clause implies the old one stays unknown
+  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
+  names
+```
+
+The groups and their words are the first three of [bell diff](/docs/comparing-contracts#read-the-output), what breaks callers first. An unknown change is not a safe one: read both texts. A terminal shows up to five changes of a package in each group and names the call of `bell diff` for the rest; `--verbose` lists them all.
+
+The warning refuses nothing. The update writes its files and exits with 0 as before. One line names the weakened packages before the files are written.
+
+`bell update` asks the registry for the [contracts](/docs/contracts-document) of both versions and builds none itself, since a build can take long and download a toolchain. Where the registry has no contracts of a version, or does not answer, the package stands in a block of its own with the reason and what to run, mostly the call of `bell diff` that builds them. Nobody knows then whether its contracts got weaker. A package that is new to the project, one that left it, and one from a path are not compared.
+
+The comparison reads texts and proves nothing; [What it cannot tell](/docs/comparing-contracts#what-it-cannot-tell) lists its limits. An update without a warning can still break your proof, so run [bell check](/docs/checking) after it.
+
+### Take no weaker contract
+
+```sh
+bell update --no-weaker-contracts
+```
+
+With this option, each package goes to the newest version that weakens no contract of the locked one. The ranges, the minimum release age, the yanks and the platform checks count as in any update.
+
+A version is left out when a change in it breaks callers, promises less, asks for more, or is unknown. It is left out too when nobody could compare it, such as where the registry has no contracts of it. Where the locked version itself has none, the package stays where it is.
+
+Each version is compared with the one in `rattlebell.lock`, not with the one right before it. Say `1.1.0` drops a promise and `1.2.0` brings it back. Then the update goes from `1.0.0` to `1.2.0`, since your proof loses nothing by that. It does not stop at the first version that weakens something.
+
+A package can stay back for another one. If `http 2.1.0` needs a `json` whose contracts got weaker, `http` stays too. The report names each package held back, the version it would have taken, and why:
+
+```text
+▲ Held back for their contracts: 1 package
+  json stays at 1.0.0, held back from 1.1.0
+    Promises less, or asks for more: json 1.0.0 → 1.1.0: json::parse: clause ensures gone
+    was: result.depth ≤ 64
+    bell diff json@1.0.0 json@1.1.0 shows every change
+    bell update json takes 1.1.0 anyway
+```
+
+The last command takes the version anyway. It names every package that has to move with it, and it counts from the project after the update, also in the report of a `--dry-run`. To take every newest version at once, run `bell update` without the option.
+
+**The option can keep a security fix out.** Where the version held back fixes an [advisory](/docs/advisories) that reaches the one you keep, the report says both, and the choice is yours.
+
+If the other packages fit together only with a version that was left out, the update ends with [resolution-conflict](/docs/errors#install-errors) and changes nothing.
 
 ### Preview an update
 
@@ -65,7 +123,7 @@ bell update --dry-run
 bell update --latest --dry-run json
 ```
 
-The preview resolves the whole graph with the same rules as an update. It can fetch and cache registry documents. It leaves project files and links alone, downloads no package archives and skips the capability review that needs them. With [`--offline`](/docs/offline) it can preview a version from a saved document even if the package itself is missing from the store.
+The preview resolves the whole graph with the same rules as an update. It can fetch and cache registry documents. It leaves project files and links alone, downloads no package archives and skips the capability review that needs them. It compares the [contracts](#contracts-that-got-weaker) as the update does, and holds the same versions back with `--no-weaker-contracts`. With [`--offline`](/docs/offline) it can preview a version from a saved document even if the package itself is missing from the store.
 
 Run the same command without `--dry-run` to apply the update. It resolves again, so a change to the project or the registry can change the result.
 
@@ -320,7 +378,7 @@ Below them stands a `▲` block for each kind of thing that needs you, with a li
 - **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
 - **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-a-gained-capability), and each one they could not read. `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, warn of neither: read the advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-a-gained-capability), and each one they could not read. `bell update` alone also lists the [contracts that got weaker](#contracts-that-got-weaker). `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, warn of neither: read the advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 

@@ -101,6 +101,12 @@ const buildUncomparedJson = (previousVersion: string, version: string): Pick<Upd
 
 const nothingToCompare: Pick<UpdateResult, 'contracts' | 'heldBack'> = { contracts: { packages: [] }, heldBack: null };
 
+// The spec beside this one covers what the update says of contracts.
+const drawWithoutContracts = (updated: UpdateResult): ReturnType<typeof drawSpecResult> =>
+{
+  return drawSpecResult(updateCommand, { ...updated, ...nothingToCompare });
+};
+
 const jsonYank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.1.0.',
   yankedAt: '2026-12-01T00:00:00.000Z',
@@ -370,7 +376,7 @@ describe('updateCommand', () =>
     ]);
     expect(specWorld.writes).toEqual(['record', 'package', 'package', 'lockfile', 'links']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
-    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+    expect(drawWithoutContracts(updated).plain).toBe(`Packages  1 changed
 Lockfile  written
 json  1.0.0 → 1.2.0
 `);
@@ -386,7 +392,7 @@ json  1.0.0 → 1.2.0
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
       { kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' },
     ]);
-    expect(drawSpecResult(updateCommand, updated)).toEqual({
+    expect(drawWithoutContracts(updated)).toEqual({
       person: `
   ✓ Packages   2 changed
   ✓ Lockfile   written
@@ -419,6 +425,9 @@ json             1.0.0 → 1.2.0
     expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
 Lockfile  written
 json  1.0.0 → 1.2.0
+warning  Could not compare the contracts of 1 package
+  json 1.0.0 → 1.2.0: The registry knows no contracts of json 1.0.0.
+  Fix: Run \`bell diff --registry https://r.test json@1.0.0 json@1.2.0\`, which builds the contracts the registry lacks.
 warning  Could not read what 1 package may do
   json: The compiler ended early.
   Fix: Run \`bell capabilities\` again.
@@ -494,7 +503,7 @@ warning  Could not read what 1 package may do
       { kind: 'added', name: 'json', tookVersion: '1.2.0' },
       { kind: 'removed', name: 'yaml', leftVersion: '0.3.0' },
     ]);
-    expect(drawSpecResult(updateCommand, updated).person).toBe(`
+    expect(drawWithoutContracts(updated).person).toBe(`
   ✓ Packages   3 changed
   ✓ Lockfile   written
 
@@ -575,7 +584,7 @@ Lockfile  unchanged
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
     expect(updated.platform).toEqual(emptyInstallReport.platform);
-    expect(drawSpecResult(updateCommand, updated).person).toBe(`
+    expect(drawWithoutContracts(updated).person).toBe(`
   ✓ Packages   1 changed
   ✓ Lockfile   written
 
@@ -655,7 +664,7 @@ warning  Passed over versions of 1 package
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
     ]);
     expect(updated.yanks).toEqual({ yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] });
-    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+    expect(drawWithoutContracts(updated).plain).toBe(`Packages  1 changed
 Lockfile  written
 @acme/file_path  2.0.0 → 2.1.0
 warning  Yanked, but still locked: 1 package
@@ -698,7 +707,7 @@ warning  Yanked, but still locked: 1 package
       lockfileChanged: true,
       deprecated: [{ name: 'json', version: '1.2.0', deprecation: specDeprecation }],
     });
-    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+    expect(drawWithoutContracts(updated).plain).toBe(`Packages  1 changed
 Lockfile  written
 json  1.0.0 → 1.2.0
 warning  Deprecated: 1 package

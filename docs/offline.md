@@ -122,6 +122,8 @@ A command that has no use without the registry ends with `network-required` and 
 
 `bell add`, `bell update`, and `bell audit --fix` also [read what the changed packages may do](/docs/capabilities#the-warning-of-a-gained-capability), with the toolchain and the image of the machine. They download neither for it, with a network or without one, and go on where one is missing.
 
+`bell update` compares the [contracts](/docs/installing#contracts-that-got-weaker) of what it moves with the documents of the registry alone, and the store keeps none of them. So offline it compares nothing and says so for each package. With [`--no-weaker-contracts`](/docs/installing#take-no-weaker-contract) every package then stays at its locked version, since nobody can tell whether a newer one is weaker. To compare two versions the store holds, run `bell diff --offline`.
+
 After a `bell logout` offline, the token stays valid at the registry until it expires. To end it sooner, revoke it on the page `/account`.
 
 Where `bell x` runs a program [in Docker](/docs/published-programs#in-docker), the machine has to hold the image too, which is the one of the compiler. A run of `bell x` with a network downloads it, and so does `bell fetch` in a project with a pin.
