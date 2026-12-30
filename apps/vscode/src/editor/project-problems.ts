@@ -11,6 +11,7 @@ import { describeLint } from '../core/project-lint.ts';
 import { describeProof } from '../core/project-proof.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
+import { ProjectSourceError } from './project-process.ts';
 import { callBellProof } from './proof-process.ts';
 import { readProjectProgram } from './settings.ts';
 import { createSourceLocationReader } from './source-location.ts';
@@ -76,24 +77,15 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
 
     found = true;
 
+    let problems: ProjectProblem[];
+
     try
     {
       const call = { ...program, folderPath: folder.uri.fsPath, signal: signal };
-      const problems = command === 'lint'
+
+      problems = command === 'lint'
         ? (await callBellLint(call)).lints.map(describeLint)
         : describeProof(await callBellProof(call, command));
-
-      const readLocation = createSourceLocationReader(folder);
-
-      for (const problem of problems)
-      {
-        if (signal.aborted)
-        {
-          break;
-        }
-
-        await addProblem(report, folder, command, problem, readLocation);
-      }
     }
     catch (error)
     {
@@ -101,6 +93,19 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
       const text = error instanceof Error ? error.message : String(error);
 
       report.notes.push(`${toOneLine(folder.name)} • ${removeUnseenCharacters(text)}`);
+      problems = error instanceof ProjectSourceError ? error.findings : [];
+    }
+
+    const readLocation = createSourceLocationReader(folder);
+
+    for (const problem of problems)
+    {
+      if (signal.aborted)
+      {
+        break;
+      }
+
+      await addProblem(report, folder, command, problem, readLocation);
     }
   }
 
