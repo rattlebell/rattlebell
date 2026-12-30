@@ -1,10 +1,12 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { gatherChildProcess } from '@rattlebell/child-process/child-process';
 import { answerBytes } from '@rattlebell/child-process/spec-registry.fixtures';
+import { checkedBuildJsonDocumentSchema } from '@rattlebell/contract/build-command';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
@@ -13,6 +15,7 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import type { SpecBellProject } from '../testing/bell-process.ts';
 
 import { openSpecBellProject } from '../testing/bell-process.ts';
+import { loadSpecFolderContents } from '../testing/folder-contents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { answerSpecPackage } from '../testing/published-programs.ts';
 import { buildSpecTarball } from '../testing/tarballs.ts';
@@ -23,7 +26,7 @@ const compiler = process.env['RATTLE_MAC_PATH'] ?? '';
 const isMac = process.platform === 'darwin' && process.arch === 'arm64';
 const target = 'aarch64-darwin';
 
-const installProject = async (): Promise<SpecBellProject> =>
+const installProject = async (extra: Record<string, string> = {}): Promise<SpecBellProject> =>
 {
   const project = await openSpecBellProject({
     folderPath: await realpath(
@@ -34,6 +37,7 @@ const installProject = async (): Promise<SpecBellProject> =>
     17
 }
 `,
+        ...extra,
       }),
     ),
     homeFolderPath: await createTemporaryFolder(),
@@ -56,6 +60,12 @@ it.skipIf(isMac)('refuses this host before it looks for the compiler', { timeout
     });
   }
 
+  expect(await project.runBell(['build', '--check', '--offline', '--target', target, '--compiler', 'absent']))
+    .toMatchObject({
+      exitStatus: 1,
+      outcome: { ok: false, error: { code: 'host-unsupported' } },
+    });
+
   expect(await project.runBell(['x', '--target', target, '--compiler', 'absent', '@acme/hello'])).toMatchObject({
     exitStatus: 1,
     outcome: { ok: false, error: { code: 'host-unsupported' } },
@@ -69,6 +79,87 @@ it.skipIf(isMac)('refuses this host before it looks for the compiler', { timeout
   }
   expect(project.requestPaths()).toEqual([]);
 });
+
+it.runIf(isMac && compiler !== '')(
+  'checks just one Mac program offline and leaves the previous programs alone after an error',
+  { timeout: 360_000 },
+  async () =>
+  {
+    const compilerFolderPath = await realpath(compiler);
+    const sibling = 'bins/2048/src/main.rt';
+    const project = await installProject({ [sibling]: 'fn main() -> u8 { false }\n' });
+    const check = (...options: string[]) =>
+    {
+      return project.runBell([
+        'build',
+        '--check',
+        '--offline',
+        '--target',
+        target,
+        '--compiler',
+        compilerFolderPath,
+        ...options,
+      ]);
+    };
+
+    // The Mac driver may build a program as part of a check. None of its files belong in the project.
+    await writeFolderFiles(project.folderPath, {
+      [`.rattlebell/release/${target}/hello_mac`]: 'earlier program',
+      [`.rattlebell/build/${target}/2048`]: 'earlier sibling',
+    });
+
+    const installed = await loadSpecFolderContents(project.folderPath);
+    const release = await check('--release', '--bin', 'hello_mac');
+
+    expect(release.exitStatus).toBe(0);
+    expect(checkedBuildJsonDocumentSchema.parse(release.outcome)).toMatchObject({
+      ok: true,
+      result: {
+        checkOnly: true,
+        name: 'hello_mac',
+        target: target,
+        mode: 'release',
+        compilerFolderPath: compilerFolderPath,
+        selectedProgram: 'hello_mac',
+        outputPath: null,
+        programs: [],
+      },
+    });
+    expect(release.outcome).not.toHaveProperty('result.assurance');
+    expect(release.outcome).not.toHaveProperty('result.isRunnableOnHost');
+    expect(await loadSpecFolderContents(project.folderPath)).toEqual(installed);
+
+    // The driver uses a different crate name for this program. Its diagnostic must lead back to the source.
+    expect(await check('--bin', '2048')).toMatchObject({
+      exitStatus: 1,
+      outcome: {
+        ok: false,
+        error: {
+          code: 'build-failed',
+          rejectedSources: {
+            projectName: 'hello_mac',
+            errors: [{ crateName: 'hello_mac', place: { path: sibling, line: 1 } }],
+          },
+        },
+      },
+    });
+    expect(await loadSpecFolderContents(project.folderPath)).toEqual(installed);
+
+    await writeFile(join(project.folderPath, sibling), 'fn main() -> u8 { 4 }\n');
+
+    const edited = await loadSpecFolderContents(project.folderPath);
+    const whole = await check();
+
+    expect(whole.exitStatus).toBe(0);
+    expect(checkedBuildJsonDocumentSchema.parse(whole.outcome)).toMatchObject({
+      ok: true,
+      result: { checkOnly: true, mode: 'development', target: target, outputPath: null, programs: [] },
+    });
+    expect(whole.outcome).not.toHaveProperty('result.selectedProgram');
+    expect(await loadSpecFolderContents(project.folderPath)).toEqual(edited);
+    expect(project.requestPaths()).toEqual([]);
+  },
+);
 
 it.runIf(isMac && compiler !== '')(
   'builds and runs both modes without a pin or download',
