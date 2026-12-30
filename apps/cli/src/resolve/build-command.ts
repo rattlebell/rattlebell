@@ -46,7 +46,15 @@ export const toBuildCall = <TName extends BuildCommandName>(name: TName, variant
 // A command that builds, as it was called: its text keeps each option and a name behind them, so a fix names the
 // command that failed.
 export type BuildCommand = BuildVariant & {
-  text: `bell ${BuildCall<BuildCommandName>}` | `bell ${BuildCall<'run'>} ${string}`;
+  text:
+    | `bell ${BuildCall<BuildCommandName>}`
+    | `bell ${BuildCall<'run'>} ${string}`
+    | `bell ${BuildCall<'build'>} --bin ${string}`;
+};
+
+export const buildProgramCommand = (variant: BuildVariant, name: string): BuildCommand =>
+{
+  return { ...variant, text: `bell ${toBuildCall('build', variant)} --bin ${quoteShellArgument(name)}` };
 };
 
 export const buildNamedRunCommand = (params: {

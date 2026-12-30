@@ -448,6 +448,12 @@ end`);
       { line: 'bell run --package=json --bin ', offered: [], left: ['serve', 'worker', 'verify'] },
       { line: 'bell run verify --bin ', offered: [], left: ['serve', 'worker'] },
       { line: 'bell x --bin ', offered: [], left: ['serve', 'worker'] },
+      { line: 'bell build --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
+      {
+        line: 'bell build --release --bin=se',
+        offered: shell === 'fish' ? ['--bin=serve', '--bin=serve_dev'] : ['serve', 'serve_dev'],
+        left: ['--bin=worker', 'worker', 'verify'],
+      },
       { line: 'bell test --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
       { line: 'bell test --test ', offered: ['volume', 'Extra-Case'], left: ['serve', 'volume.rt'] },
       {

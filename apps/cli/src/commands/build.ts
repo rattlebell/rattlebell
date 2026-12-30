@@ -1,21 +1,30 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { BuildMode, FunctionCounts } from '@rattlebell/proof-system/proof-system';
+import type { BuildMode, FunctionCounts, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { BarPart, Block, NextStep, OutputReader } from '../output/blocks.ts';
+import type { BuildCommand } from '../resolve/build-command.ts';
 
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { resolveBuildOptions } from '../lib/build-options.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.ts';
-import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
+import { buildProgramCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
+import { chooseNamed } from '../resolve/name-choice.ts';
 import { findDefaultProgramName } from '../resolve/program-choice.ts';
-import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
+import {
+  buildOpenedProject,
+  buildProjectSourcesTexts,
+  findFolderFaultsError,
+  getProgramRelativePath,
+} from '../toolchain/project-build.ts';
 import { openProgramBuild } from '../toolchain/project-run.ts';
 
 type BuildResultBase = {
@@ -38,7 +47,9 @@ type BuildResultProgram = {
 };
 
 type BuildResultPrograms = BuildResultBase & {
-  // Of the program `bell run` starts without --bin; null where it asks which one.
+  // Present for a build of a single named program, which may differ from the default of bell run.
+  selectedProgram?: ProgramName;
+  // Of that program or the default one, null where bell run asks which.
   outputPath: string | null;
   programs: BuildResultProgram[];
   // False when the programs were built for x86-64 Linux on a machine that does not run them.
@@ -136,14 +147,25 @@ const getRunProgramText = (result: BuildResultPrograms): string =>
   return result.programs.find((program) => program.outputPath === result.outputPath)?.name ?? 'one of them';
 };
 
+const toRunStepCommand = (result: BuildResultPrograms): string =>
+{
+  const call = toBuildCall('run', result);
+
+  if (result.selectedProgram !== undefined)
+  {
+    return `${call} --bin ${result.selectedProgram}`;
+  }
+
+  return result.outputPath === null ? `${call} --bin <program>` : call;
+};
+
 const buildRunStep = (result: BuildResultPrograms, reader: OutputReader): NextStep =>
 {
   const runText = `run ${getRunProgramText(result)}`;
   const machineText = reader.platform === 'darwin' ? 'macOS' : 'this machine';
-  const runCall = toBuildCall('run', result);
 
   return {
-    command: result.outputPath === null ? `${runCall} --bin <program>` : runCall,
+    command: toRunStepCommand(result),
     text: result.isRunnableOnHost ? runText : `${runText} in Docker, ${machineText} cannot run it directly`,
   };
 };
@@ -153,6 +175,43 @@ const listNextSteps = (result: BuildResult, reader: OutputReader): NextStep[] =>
   const check: NextStep = { command: 'check', text: 'prove the contracts' };
 
   return 'isRunnableOnHost' in result ? [check, buildRunStep(result, reader)] : [check];
+};
+
+const chooseBuiltProgram = (
+  project: ProofProject,
+  command: BuildCommand,
+  wantedName: string | null,
+): BellResult<ProgramName | null> =>
+{
+  if (wantedName === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const root = getRootCrate(project);
+  const packageText = formatPackageDisplayName(root.name);
+  const [first, ...others] = listProgramNames(project);
+
+  if (first === undefined)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `${packageText} is a library without a program to build.`,
+        fix: `Run \`bell ${toBuildCall('build', command)}\` to build the library.`,
+      },
+    };
+  }
+
+  return chooseNamed({
+    wantedName: wantedName,
+    names: [first, ...others],
+    messageStart: `${packageText} has no program`,
+    formatCall: (name) => buildProgramCommand(command, name).text,
+    closestCallClause: '',
+    unknownNameCode: 'invalid-request',
+  });
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
@@ -165,7 +224,8 @@ export const buildCommand: Command<'build', BuildResult> = {
       return parsed;
     }
 
-    const command = parsed.value;
+    const program = input.options.bin;
+    const command = program === null ? parsed.value : buildProgramCommand(parsed.value, program);
     const opened = await openProgramBuild({
       context: context,
       commandText: command.text,
@@ -178,8 +238,28 @@ export const buildCommand: Command<'build', BuildResult> = {
       return opened;
     }
 
+    const { project } = opened.value.run;
+    const selected = chooseBuiltProgram(project, command, program);
+
+    if (!selected.success)
+    {
+      // A malformed folder can be the reason the requested program is missing.
+      const fault = findFolderFaultsError({
+        ...buildProjectSourcesTexts(command.text),
+        packageName: opened.value.project.manifest.name,
+        folders: [getRootCrate(project).internalCrates, project.programs],
+      });
+
+      return { success: false, error: fault ?? selected.error };
+    }
+
     const startedAtMs = context.now().getTime();
-    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
+    const build = await buildOpenedProject({
+      opened: opened.value,
+      context: context,
+      command: command,
+      programNames: selected.value === null ? undefined : [selected.value],
+    });
 
     if (!build.success)
     {
@@ -202,7 +282,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       return { success: true, value: { ...base, outputPath: null, programs: [] } };
     }
 
-    const defaultName = findDefaultProgramName({
+    const defaultName = selected.value ?? findDefaultProgramName({
       packageName: base.name,
       programNames: programs.map((program) => program.name),
     });
@@ -211,6 +291,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       success: true,
       value: {
         ...base,
+        ...(selected.value === null ? {} : { selectedProgram: selected.value }),
         outputPath: programs.find((program) => program.name === defaultName)?.path ?? null,
         programs: programs.map((program) => ({ name: program.name, outputPath: program.path })),
         isRunnableOnHost: opened.value.programRoute.kind === 'native',

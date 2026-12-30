@@ -672,8 +672,9 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 
 The result of `bell build` holds:
 
-- `programs`: each program of the project with its `name` and its `outputPath`, the path of its file; empty for a library without a program.
-- `outputPath`: the path of the program `bell run` starts [without a name and without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
+- `programs` holds each program built with its `name` and its `outputPath`, the path of its file. It is empty for a library without a program.
+- With [`--bin`](/docs/building#build-one-program), `selectedProgram` names the one program in `programs` and `outputPath` holds the path of its file.
+- Without `--bin`, the result omits `selectedProgram`. Then `outputPath` is the path of the program `bell run` starts [without a name and without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
 - `target`: the target of the build, `x86_64-linux` or `aarch64-darwin`.
 - `compilerFolderPath` holds the absolute path of the [local compiler](/docs/building#with-a-compiler-from-a-folder) or `null` for the pinned toolchain.
 - `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.

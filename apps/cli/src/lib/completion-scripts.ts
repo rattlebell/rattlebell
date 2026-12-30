@@ -65,7 +65,7 @@ const buildCompletionFlags = (options: CommandOptions, command?: string): Comple
       const flag: CompletionFlag = { name: name, short: null, takesValue: true, valueName: option.valueName };
 
       // Other commands with --bin, such as x, take the program of a published package.
-      if (name === 'bin' && (command === 'run' || command === 'test'))
+      if (name === 'bin' && (command === 'build' || command === 'run' || command === 'test'))
       {
         flag.projectList = 'programs';
       }
