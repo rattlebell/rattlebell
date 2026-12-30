@@ -63,18 +63,33 @@ export type UnmutatedFunction = {
   reason: 'no-contract' | 'no-body' | 'unreadable-body' | 'no-mutant';
 };
 
-export type ReportedMutant = Pick<Mutant, 'kind' | 'place' | 'original' | 'replacement'> & {
+export type ListedMutant = Pick<Mutant, 'kind' | 'place' | 'original' | 'replacement'> & {
   functionPath: string;
+};
+
+export type ReportedMutant = ListedMutant & {
   // null for one left untried.
   outcome: MutantOutcome | null;
 };
 
-export type MutateResult = {
+type MutationReport = {
   name: PackageName;
   version: Version;
+  unmutatedFunctions: UnmutatedFunction[];
+};
+
+export type MutationList = MutationReport & {
+  listed: true;
+  // Before --max-mutants.
+  availableCount: number;
+  // The chosen changes, in the order bell takes them.
+  mutants: ListedMutant[];
+};
+
+export type MutateResult = MutationReport & {
+  listed?: false;
   // Every one of the selected functions, in the order of the source.
   mutants: ReportedMutant[];
-  unmutatedFunctions: UnmutatedFunction[];
   // What left mutants untried; null where each was tried.
   stoppedBy: 'max-mutants' | 'timeout' | 'interrupt' | null;
   failsOnSurvivors: boolean;

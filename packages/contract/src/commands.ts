@@ -865,8 +865,14 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Change the code in small ways, prove each change again, and list those the contracts still accept.',
-    usage: 'bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--fail-on-survivors]',
+    usage:
+      'bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
     options: {
+      'list': {
+        type: 'boolean',
+        default: false,
+        description: 'List the changes bell would select, without a proof or a proof kit.',
+      },
       'max-mutants': {
         type: 'string',
         default: null,
@@ -976,7 +982,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which bell check, bell prove, bell lint, and bell mutate need; it takes several gigabytes.',
+          'Also install the proof kit for bell check, bell prove, bell lint and bell mutate without --list. It takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

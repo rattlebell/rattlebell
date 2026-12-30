@@ -6,6 +6,7 @@ import type { MutantOutcome, MutateResult, ReportedMutant } from '../resolve/mut
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
@@ -18,7 +19,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const MUTATE = {
-  options: { 'max-mutants': null, 'timeout': null, 'fail-on-survivors': false },
+  options: { 'list': false, 'max-mutants': null, 'timeout': null, 'fail-on-survivors': false },
   positionals: [],
 };
 
@@ -56,7 +57,132 @@ describe('mutateCommand', () =>
     expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
   });
 
+  it('lists the chosen changes without building a mutant, proving the project or fetching a proof kit', async () =>
+  {
+    const prover = createSpecMutationProver();
+    const project = await setUpSpecMutatedProject(prover);
+
+    const run = await runSpecBellInContext(project.context, ['mutate', '--list', '--json', '--max-mutants', '1']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({
+      ok: true,
+      result: {
+        listed: true,
+        name: 'app',
+        version: '1.0.0',
+        availableCount: 2,
+        mutants: [{
+          functionPath: 'app::add',
+          kind: 'arithmetic',
+          place: { path: SPEC_MUTATED_PATH, line: 1, column: 35 },
+          original: '+',
+          replacement: '-',
+        }],
+        unmutatedFunctions: [{
+          path: 'app::bare',
+          place: { path: SPEC_MUTATED_PATH, line: 3, column: 1 },
+          reason: 'no-contract',
+        }],
+      },
+    });
+    expect(prover.functionsRuns).toMatchObject([{ toolchain: { integrities: { proofKitIntegrity: null } } }]);
+    expect(prover.proofRuns).toEqual([]);
+    expect(prover.buildRuns).toEqual([]);
+  });
+
+  it('shows the location, kind and proposed change for the function named', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+
+    const run = await runSpecBellInContext(project.context, ['mutate', 'scale', '--list']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('1 change to try');
+    expect(run.stdout).toContain('src/main.rt:2:');
+    expect(run.stdout).toContain('app::scale');
+    expect(run.stdout).toContain('arithmetic');
+    expect(run.stdout).toContain('`*` to `/`');
+    expect(run.stdout).toContain('No proof ran');
+    expect(run.stdout).not.toContain('app::add');
+    expect(run.stdout).not.toContain('survived');
+  });
+
+  it('tells how many changes the limit left out', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+
+    const run = await runSpecBellInContext(project.context, ['mutate', '--list', '--max-mutants', '1']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('1 of 2 changes');
+    expect(run.stdout).toContain('app::add');
+    expect(run.stdout).not.toContain('app::scale');
+    expect(run.stdout).toContain('app::bare');
+  });
+
+  it('explains why a selection has no changes and makes no claim about the proof', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+
+    const run = await runSpecBellInContext(project.context, ['mutate', 'bare', '--list']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('Nothing to change');
+    expect(run.stdout).toContain('for want of a contract');
+    expect(run.stdout).toContain('app::bare');
+    expect(run.stdout).toContain('No proof ran');
+  });
+
+  it('keeps an unknown selector an error in the list', async () =>
+  {
+    const prover = createSpecMutationProver();
+    const project = await setUpSpecMutatedProject(prover);
+
+    const run = await runSpecBellInContext(project.context, ['mutate', 'scal', '--list', '--json']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: 'function-not-found' } });
+    expect(run.stdout).toContain('bell mutate --list');
+    expect(prover.proofRuns).toEqual([]);
+  });
+
+  it('keeps --list in the suggested retry when the compiler rejects a source', async () =>
+  {
+    const prover = createSpecMutationProver({
+      loadFunctions: () =>
+        Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a pattern' })),
+    });
+    const project = await setUpSpecMutatedProject(prover);
+
+    const run = await runSpecBellInContext(project.context, ['mutate', '--list', '--json']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: 'build-failed' } });
+    expect(run.stdout).toContain('expected a pattern');
+    expect(run.stdout).toContain('bell mutate --list');
+    expect(prover.proofRuns).toEqual([]);
+  });
+
+  it('bounds reading the contracts and asks for more time without suggesting a proof', async () =>
+  {
+    const prover = createSpecMutationProver({
+      loadFunctions: () => Promise.resolve({ success: true, value: { kind: 'timed-out', timeoutSeconds: 7 } }),
+    });
+    const project = await setUpSpecMutatedProject(prover);
+
+    const run = await runSpecBellInContext(project.context, ['mutate', '--list', '--timeout', '7', '--json']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(JSON.parse(run.stdout)).toMatchObject({ error: { code: 'build-failed' } });
+    expect(run.stdout).toContain('bell mutate --list');
+    expect(run.stdout).toContain('above 7');
+    expect(prover.functionsRuns).toMatchObject([{ timeoutSeconds: 7 }]);
+    expect(prover.proofRuns).toEqual([]);
+  });
+
   it.each([
+    { argv: ['--list', '--fail-on-survivors'], text: 'bell mutate --list takes no --fail-on-survivors' },
     { argv: ['--max-mutants', '0'], text: '--max-mutants takes a whole number of count from 1' },
     { argv: ['--timeout', '1.5'], text: '--timeout takes a whole number of seconds from 1' },
   ])('refuses $argv before it runs the compiler', async (testCase) =>
