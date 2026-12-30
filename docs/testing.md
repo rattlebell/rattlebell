@@ -97,6 +97,8 @@ bell test --ignored
 - **`--include-ignored`** also runs the tests marked `#[ignore]`, which are left out otherwise, such as one that takes an hour. An example in the docs marked `ignore` stays left out, so `--doc` takes no `--include-ignored`.
 - **`--ignored`** runs only the test functions marked `#[ignore]`. Choose one of `--ignored` and `--include-ignored`.
 
+In [VS Code Test Explorer](/docs/vscode#test-explorer), choose the **Run with bell including ignored tests** profile for the effect of `--include-ignored` on the selected tests.
+
 Both `--exact` and `--ignored` leave out examples in the docs and cannot go with `--doc`. You can combine them. For example, `bell test --lib --ignored --exact tests::slow` runs only the ignored functions called `tests::slow` in the library and the internal crates.
 
 `bell` hands nothing on to the program that runs the tests: a call such as `bell test -- --nocapture` ends with `invalid-request`. What a failed test printed stands in the output without it.
