@@ -972,7 +972,7 @@ The result of `bell lint` holds the `projectName`, the `projectFolder`, and the 
 
 ## What contract strength measures
 
-[bell strength](/docs/contract-strength) returns the `projectName`, the absolute `projectFolder` and an array of `functions`. With `--fail-on-loose` it adds `failOnLoose: true`. A status of `2` or `3` still gives the full result.
+[bell strength](/docs/contract-strength) returns the `projectName`, the absolute `projectFolder` and an array of `functions`. With `--fail-on-loose` it adds `failOnLoose: true`. With [`--sarif`](/docs/contract-strength#save-a-sarif-report), `sarifFile` holds the absolute path of the report. A status of `2` or `3` still gives the full result.
 
 Each function has a `name`, a `place` relative to the project, a `total` flag and a `markedLoose` reason or `null`. The compiler gives a line alone, so the column is `1`. A `fixed` verdict needs no more fields. An `open` verdict gives the compiler's `reason`. A `loose` verdict gives a `witness` with the inputs and two outcomes as text. For a function without arguments, `inputs` is the empty string.
 

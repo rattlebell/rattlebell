@@ -32,6 +32,7 @@ const strengthResultSchema = z.object({
   projectFolder: z.string().min(1),
   functions: z.array(functionStrengthSchema),
   failOnLoose: z.literal(true).optional(),
+  sarifFile: z.string().min(1).optional(),
 });
 
 export type StrengthResult = z.infer<typeof strengthResultSchema>;

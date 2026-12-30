@@ -120,6 +120,8 @@ describe('measure_strength', () =>
     { failOnLoose: false },
     { defaultTactic: true },
     { 'default-tactic': true },
+    { sarif: 'results.sarif' },
+    { overwrite: true },
   ])(
     'refuses a call with %j',
     (input) =>

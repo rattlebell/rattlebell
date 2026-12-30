@@ -5,15 +5,14 @@ import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
 import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
 
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { getLintExitStatus, getLintGroupName } from '@rattlebell/contract/lint-command';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
-import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { saveNewFile } from '../lib/new-file.ts';
+import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
 import { formatLintSarif } from '../output/lint-sarif.ts';
@@ -76,16 +75,11 @@ const buildLintAnnotation = (params: {
 export const lintCommand: Command<'lint', LintResult> = {
   run: async (input, context) =>
   {
-    const { sarif, overwrite } = input.options;
+    const report = parseSarifPath('lint', context.cwd, input.options);
 
-    if (sarif === '')
+    if (!report.success)
     {
-      return refuseArguments('lint', '--sarif needs the path of a file.');
-    }
-
-    if (overwrite && sarif === null)
-    {
-      return refuseArguments('lint', 'Only --sarif writes a file, so --overwrite needs --sarif.');
+      return report;
     }
 
     return runProjectCommand({
@@ -127,22 +121,17 @@ export const lintCommand: Command<'lint', LintResult> = {
           ...(input.options['allow-code-warnings'] ? { allowCodeWarnings: true } : {}),
         };
 
-        if (sarif === null)
+        const filePath = report.value;
+        if (filePath === null)
         {
           return { success: true, value: result };
         }
 
-        const filePath = resolve(context.cwd, sarif);
-        const saved = await saveNewFile({
+        const saved = await saveSarifReport({
+          command: 'lint',
           filePath: filePath,
-          createParent: true,
           content: formatLintSarif(result.lints, context.bellVersion),
-          isReplacing: overwrite,
-          exists: {
-            code: 'lint-report-exists',
-            commandText: 'bell lint',
-            fix: `Choose a different path for --sarif or add --overwrite to replace ${filePath}.`,
-          },
+          overwrite: input.options.overwrite,
         });
 
         return saved.success ? { success: true, value: { ...result, sarifFile: filePath } } : saved;

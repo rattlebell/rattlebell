@@ -102,6 +102,20 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
+const sarifOptions = {
+  sarif: {
+    type: 'string',
+    default: null,
+    valueName: 'file',
+    description: 'Write a SARIF 2.1.0 report to this file after a complete run, also when a finding fails the job.',
+  },
+  overwrite: {
+    type: 'boolean',
+    default: false,
+    description: 'Replace an existing file at the path given to --sarif.',
+  },
+} as const satisfies CommandOptions;
+
 const outputFolderOptions = {
   'output-dir': {
     type: 'string',
@@ -962,7 +976,8 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Ask whether the contract of each public function fixes its result for a given input.',
-    usage: 'bell strength [<function>...] [--default-tactic] [--timeout <seconds>] [--fail-on-loose]',
+    usage:
+      'bell strength [<function>...] [--default-tactic] [--timeout <seconds>] [--fail-on-loose] [--sarif <file> [--overwrite]]',
     options: {
       'default-tactic': {
         type: 'boolean',
@@ -982,6 +997,7 @@ export const commandCatalogue = {
         description:
           'Fail for a loose contract unless the author marked it loose on purpose. Report an incomplete check too.',
       },
+      ...sarifOptions,
     },
     allowPositionals: true,
     guide: strengthGuide,
@@ -1022,18 +1038,7 @@ export const commandCatalogue = {
     summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
     usage: 'bell lint [--allow-code-warnings] [--sarif <file> [--overwrite]]',
     options: {
-      'sarif': {
-        type: 'string',
-        default: null,
-        valueName: 'file',
-        description:
-          'Write a SARIF 2.1.0 report to this file after a complete lint run, also when a lint fails the job.',
-      },
-      'overwrite': {
-        type: 'boolean',
-        default: false,
-        description: 'Replace an existing file at the path given to --sarif.',
-      },
+      ...sarifOptions,
       'allow-code-warnings': {
         type: 'boolean',
         default: false,

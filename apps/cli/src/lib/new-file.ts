@@ -28,8 +28,8 @@ export const saveNewFile = async (params: {
   isReplacing: boolean;
   // What the error of a file that stands there says beside its path.
   exists: {
-    code: 'docs-exists' | 'lint-report-exists' | 'tarball-exists' | 'test-report-exists';
-    commandText: 'bell docs' | 'bell lint' | 'bell pack' | 'bell test';
+    code: 'docs-exists' | 'lint-report-exists' | 'strength-report-exists' | 'tarball-exists' | 'test-report-exists';
+    commandText: 'bell docs' | 'bell lint' | 'bell pack' | 'bell strength' | 'bell test';
     fix: string;
   };
 }): Promise<BellResult<null>> =>
