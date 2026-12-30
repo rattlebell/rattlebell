@@ -27,6 +27,12 @@ code --install-extension rattlebell-vscode.vsix
 
 Or open the view Extensions in VS Code, and choose "Install from VSIX..." in its menu. An extension installed from a file does not update itself: install a newer file over it.
 
+The id of the extension is `rattlebell.rattlebell`. An older file has the id `rattlebell.rattlebell-vscode`, and VS Code runs both beside each other. Where `code --list-extensions` names both, remove the older one:
+
+```sh
+code --uninstall-extension rattlebell.rattlebell-vscode
+```
+
 ## The language Rattle
 
 The extension knows the manifest alone. For the Rattle sources, install `RattleFoundation.rattle`. Each works without the other.

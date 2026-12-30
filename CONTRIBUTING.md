@@ -42,7 +42,7 @@ To build the extension for VS Code and start a window of VS Code with it:
 
 ```sh
 pnpm --filter rattlebell-vscode run build
-code --extensionDevelopmentPath="$PWD/apps/vscode"
+code --extensionDevelopmentPath="$PWD/apps/vscode/dist/extension"
 ```
 
 `pnpm --filter rattlebell-vscode run package` packs it into `apps/vscode/dist/rattlebell-vscode.vsix`, and `pnpm --filter rattlebell-vscode run test:start` then tests that file in a real VS Code, which it downloads.

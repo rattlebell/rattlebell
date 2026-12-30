@@ -1,66 +1,101 @@
 # Releasing the extension
 
-Nothing is published yet: the extension is in neither the Visual Studio Marketplace nor Open VSX, and no workflow publishes it. This page says how a release would go. The job `vscode` of the workflow `CI`, `.github/workflows/ci.yml`, packs the `.vsix` on each run, for a tag of the CLI or by hand, and keeps it as the artifact `rattlebell-vscode`.
+A tag is the whole release: it starts the workflow `Publish VS Code extension`, `.github/workflows/publish-vscode.yml`, which publishes one `.vsix` to the Visual Studio Marketplace and to Open VSX. VS Code takes extensions from the first, Cursor and other editors built on VS Code from the second.
 
-## Open: the publisher
-
-The publisher is not decided. Its one place is the field `publisher` in `apps/vscode/package.json`, and the value there now is a placeholder. The id of the extension is `<publisher>.rattlebell-vscode`, so settle the publisher before the first release: a Marketplace publisher never changes its id.
+The id of the extension is `rattlebell.rattlebell` at both stores: the field `publisher` in `apps/vscode/package.json`, and the name that `apps/vscode/build.ts` writes into the packed manifest. Neither changes after the first release, because a store takes another id for another extension.
 
 ## Once: the publisher at each store
 
-- **Marketplace:** create the publisher on its [management page](https://marketplace.visualstudio.com/manage/publishers/), with the ID that `publisher` names.
-- **Open VSX:** sign the Publisher Agreement of the Eclipse Foundation, which takes an account there, as [its guide](https://github.com/eclipse/openvsx/wiki/Publishing-Extensions) describes. Then create the namespace of the same name, with an access token made for this one step. Delete the token after it:
+- **Marketplace:** the publisher `rattlebell` on the [management page](https://marketplace.visualstudio.com/manage/publishers/). A Microsoft account signs in there, and more accounts can join the publisher as members.
+- **Open VSX:** the namespace `rattlebell`. It takes an account at the Eclipse Foundation that names the GitHub account, and the Publisher Agreement, signed in the [profile](https://open-vsx.org/user-settings/profile). Whoever creates the namespace may publish to it and does not own it yet. [Claim the ownership](https://github.com/EclipseFdn/open-vsx.org/issues/new/choose) before the first release: only an owner registers a trusted publisher, and an extension that is in the Marketplace too stays under review at Open VSX until an owner publishes it.
 
-  ```sh
-  pnpm dlx ovsx@1.5.0 create-namespace <publisher> -p <token>
-  ```
+## Once: the environment on GitHub
 
-  Creating a namespace does not make you its verified owner. Claim the ownership, since only an owner registers a trusted publisher.
+The job `publish` runs in the environment `vscode-stores`, which lets in the tags `vscode-v*` alone, and both stores trust no run outside it. Without that limit, a branch that changes the workflow could publish. Make it before the first tag, since GitHub makes a missing environment by itself, open to every branch:
+
+```sh
+echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+  gh api --method PUT repos/rattlebell/rattlebell/environments/vscode-stores --input -
+gh api --method POST repos/rattlebell/rattlebell/environments/vscode-stores/deployment-branch-policies -f name='vscode-v*' -f type=tag
+```
+
+## Once: the first version
+
+Open VSX registers a trusted publisher only for an extension with an active version, so the first version goes up by hand. Whether the Marketplace would take a first version from the workflow was not tried; by hand, both stores get the same file.
+
+1. Push the tag of the version, as [below](#2-the-tag). The jobs before `publish` pass. Both jobs `publish` fail, because no trusted publisher is registered yet; for this one version that is expected.
+2. Download the file that run tested:
+
+   ```sh
+   gh run list --workflow publish-vscode.yml
+   gh run download <run id> --name rattlebell-vscode
+   ```
+
+3. Upload `rattlebell-vscode.vsix` in the browser: at the Marketplace on the management page, under New extension, and at [Open VSX](https://open-vsx.org) under Publish, Publish Extension.
+4. Once each store shows the version, register the trusted publisher there, as the next section says. Do not run the failed jobs again: both stores hold the version now. The next version is the first the workflow publishes.
+5. Say in `README.md` and `docs/vscode.md` that the extension is in the stores. Both say until then that it is in none.
 
 ## Once: the trusted publisher at each store
 
-Both stores take a version from a workflow of GitHub Actions through trusted publishing, with no token stored anywhere. The workflow has to be written first; its file name goes into both.
+Both stores take a version from the workflow through trusted publishing, with no token stored anywhere.
 
 - **Marketplace:** on the management page, open the publisher, select Trusted Publishing, expand Create, and enter:
 
-  | Field            | Value                         |
-  | ---------------- | ----------------------------- |
-  | Policy name      | a name of your choice         |
-  | Repository owner | `rattlebell`                  |
-  | Repository       | `rattlebell`                  |
-  | Workflow         | the file name of the workflow |
-  | Environment      | left empty                    |
+  | Field            | Value                 |
+  | ---------------- | --------------------- |
+  | Policy name      | a name of your choice |
+  | Repository owner | `rattlebell`          |
+  | Repository       | `rattlebell`          |
+  | Workflow         | `publish-vscode.yml`  |
+  | Environment      | `vscode-stores`       |
 
-- **Open VSX:** register the same repository and workflow under [trusted publishers](https://open-vsx.org/user-settings/trusted-publishers).
+- **Open VSX:** under [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers), pick the namespace and the provider GitHub Actions, and enter:
+
+  | Field                     | Value                |
+  | ------------------------- | -------------------- |
+  | Organization or User name | `rattlebell`         |
+  | Repository name           | `rattlebell`         |
+  | Workflow filename         | `publish-vscode.yml` |
+  | Environment name          | `vscode-stores`      |
+
+With the environment, both trust the workflow for a tag `vscode-v*` alone. Whoever may push such a tag may release the extension.
 
 ## 1. The version
 
-Set `version` in `apps/vscode/package.json` to the new version, and merge it into main through a pull request.
+Set `version` in `apps/vscode/package.json` to the new version, and merge it into main through a pull request. The version is three numbers, without a prerelease part, which the Marketplace refuses.
 
-## 2. The publish
+## 2. The tag
 
-The workflow would have three jobs, in the way of `publish-cli.yml`:
-
-- One packs the `.vsix` with the script `package`, as CI does, and hands it on as an artifact. It runs the code of every dependency, so it holds no token.
-- One publishes that file to the Marketplace, and one publishes the same file to Open VSX. Each has the permission `id-token: write`, and builds nothing.
-
-The two commands, where `<file>` is the path of the `.vsix`:
+No pull request and no push to main runs a check. To find a fault before the tag, pack and test the extension by hand on main:
 
 ```sh
-pnpm --filter rattlebell-vscode exec vsce publish --oidc --packagePath <file>
-pnpm dlx ovsx@1.5.0 publish --trusted-publishing --packagePath <file>
+gh workflow run vscode.yml --ref main
 ```
 
-`vsce` takes `--oidc` from version 4 on, and refuses it together with `--pat`. The `ovsx` of version 1.5.0 has `--trusted-publishing`, and fails with it where it gets no OIDC token. `--skip-duplicate` of both passes over a version the store already holds, so a job that failed can run again.
+On main, at the merged commit of the version, from the root of the repository:
 
-## Not checked yet
+```sh
+git tag vscode-v<version>
+git push origin vscode-v<version>
+```
 
-The flags are read from the help of `vsce` 4.1.1 and `ovsx` 1.5.0, and the steps at the stores from their documentation. No publish was tried. Open are:
+The jobs of the run:
 
-- whether the publisher in `package.json` is free at both stores;
-- whether each store takes the first version of a new extension through trusted publishing, or wants that one by hand;
-- which fields the form of Open VSX asks for.
+- `check` runs `pnpm run check`, and holds the tag to the version in `apps/vscode/package.json` and its commit to main.
+- `extension` calls the workflow `VS Code extension`, which packs the `.vsix` and tests it in the lowest VS Code the extension takes.
+- `publish` runs once for each store, on that file.
 
-## The licence
+## When a job fails
 
-The build copies `LICENSE` and `NOTICE` from the root of the repository into `apps/vscode` and writes `THIRD-PARTY-NOTICES` there, all ignored by git, so the `.vsix` ships them beside the bundle. It fails when a bundled package has no notice; [the part on the CLI](../cli/RELEASING.md#the-licence) says how the notices are found.
+- **`check` or `extension`:** nothing was published. Delete the tag, fix the cause through a pull request, and tag its merged commit.
+- **`publish`:** look at the store first. Where it lacks the version, run the job again through "Re-run failed jobs"; the other store is not touched. Where it holds the version, the upload went through and only its answer was lost: a rerun fails, because no store takes a version twice, and nothing is left to do.
+
+Both stores scan an upload before they show it, so a new version can take a while to appear.
+
+## The icon
+
+The stores take no SVG, so `icon.png` is drawn from `icon.svg`. After a change of the SVG, on a Mac, in `apps/vscode`:
+
+```sh
+sips -s format png -z 256 256 icon.svg --out icon.png
+```

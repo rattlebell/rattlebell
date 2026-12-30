@@ -1,0 +1,73 @@
+name: Publish VS Code extension
+
+# A tag runs pnpm run check, tests the packed extension in a real VS Code, and publishes that very file to the Visual
+# Studio Marketplace and to Open VSX, from which Cursor and other editors built on VS Code take it.
+# The trusted publisher at both stores names this file and the environment below, so a rename of either breaks the
+# publish. It makes no release on GitHub, since the latest one there has to stay the one of bell, whose downloads the docs
+# link.
+on:
+  push:
+    tags:
+      - 'vscode-v*'
+
+permissions:
+  contents: read
+
+# One publish at a time; a running publish finishes, whatever tag comes after it.
+concurrency:
+  group: publish-vscode
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The whole history, so origin/main stands in the clone for the check below, without a fetch that needs a token.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/check-workspace
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: node apps/vscode/release/check-tag.ts "$TAG"
+
+  extension:
+    needs: check
+    uses: ./.github/workflows/vscode.yml
+
+  publish:
+    needs: extension
+    name: publish to ${{ matrix.store }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # It lets in the tags vscode-v* alone, so a branch that changes this file gets no token the stores trust.
+    environment: vscode-stores
+    strategy:
+      # Each store is a job of its own, so one that failed runs again alone.
+      fail-fast: false
+      matrix:
+        include:
+          - store: the Visual Studio Marketplace
+            command: vsce publish --oidc
+          - store: Open VSX
+            command: ovsx publish --trusted-publishing
+    # The OIDC token both stores trust goes to this job alone. It builds nothing, and of the packages it installs, whose
+    # install scripts stay off, it runs only the command of the store.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-workspace
+        with:
+          filter: rattlebell-vscode
+          arguments: --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rattlebell-vscode
+          path: ${{ runner.temp }}/extension
+      - run: pnpm --filter rattlebell-vscode exec ${{ matrix.command }} --packagePath "$RUNNER_TEMP/extension/rattlebell-vscode.vsix"
