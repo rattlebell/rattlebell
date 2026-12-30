@@ -45,6 +45,15 @@ export const listOptionWords = (options: CallOptions): string[] =>
       return [];
     }
 
+    if (Array.isArray(value))
+    {
+      return value.flatMap((word) =>
+        word.startsWith('-')
+          ? [`--${name}=${quoteShellArgument(word)}`]
+          : [`--${name}`, quoteShellArgument(word)]
+      );
+    }
+
     return value === true ? [`--${name}`] : [`--${name}`, quoteShellArgument(value)];
   });
 };

@@ -28,17 +28,21 @@ export type CommandOptionSwitch = {
 };
 
 // An option that takes a value, written as --<name> <valueName>.
-export type CommandOptionValue = {
-  type: 'string';
-  default: null;
-  valueName: string;
-  // Where a value is one of a fixed set of plain words, the shell can offer the same set the command reads.
-  choices?: readonly string[];
-  // Set for an option whose one value holds a whole list. The command line refuses a second one, which would otherwise
-  // take the place of the first without a word.
-  holdsList?: true;
-  description: string;
-};
+export type CommandOptionValue =
+  & {
+    type: 'string';
+    default: null;
+    valueName: string;
+    // Where a value is one of a fixed set of plain words, the shell can offer the same set the command reads.
+    choices?: readonly string[];
+    description: string;
+  }
+  & (
+    // One value can hold a whole list. Refuse a second one, which would otherwise replace the first without a word.
+    | { holdsList?: true; multiple?: never; }
+    // With a repeatable option each occurrence contributes one value, in order.
+    | { holdsList?: never; multiple: true; }
+  );
 
 export type CommandOption = CommandOptionFlag | CommandOptionSwitch | CommandOptionValue;
 
@@ -790,7 +794,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
+      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]',
     options: {
       'release': {
         type: 'boolean',
@@ -838,6 +842,14 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description: 'Run only test functions marked with #[ignore]. Leave out the examples in the docs.',
+      },
+      'skip': {
+        type: 'string',
+        default: null,
+        valueName: 'filter',
+        multiple: true,
+        description:
+          'Exclude functions whose names contain this text. Repeat for more exclusions. With --exact, match full names. Leave out examples in the docs.',
       },
       'exact': {
         type: 'boolean',

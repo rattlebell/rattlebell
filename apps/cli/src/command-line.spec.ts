@@ -254,6 +254,16 @@ describe('parseCommandArguments', () =>
     });
   });
 
+  it('keeps every occurrence of a repeatable option and leaves an omitted one null', () =>
+  {
+    const argv = ['test', '--skip', 'slow', 'other', '--skip=network', '--skip=-x'];
+    const parsed = getSpecValue(parseSpecLine(argv, entriesWithLaunch));
+
+    expect(parsed.input.options['skip']).toEqual(['slow', 'network', '-x']);
+    expect(parsed.input.positionals).toEqual(['other']);
+    expect(getSpecValue(parseSpecLine(['test'], entriesWithLaunch)).input.options['skip']).toBeNull();
+  });
+
   it('takes the last value of an option that holds no list', () =>
   {
     const argv = ['advisory', 'change', 'RATTLEBELL-2026-0001', '--severity', 'low', '--severity', 'high'];

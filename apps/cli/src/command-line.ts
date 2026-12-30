@@ -267,7 +267,7 @@ const parseOwnArguments = (
       tokens: true,
     });
     const optionNames = parsed.tokens.filter((token) => token.kind === 'option').map((token) => token.name);
-    // parseArgs keeps the last value alone. For any other option that is right, since a later one may override.
+    // For options that take one value parseArgs keeps only the last. Never silently replace a whole list.
     const repeatedList = optionNames.find((name, index) =>
     {
       return isListOption(entry.description.options[name]) && optionNames.indexOf(name) < index;
@@ -317,9 +317,14 @@ export const parseCommandArguments = (entry: CommandEntry, line: CommandLine): B
 
   const values = parsed.value.values;
   const options = Object.fromEntries(
-    Object.keys(entry.description.options).map((name) =>
+    Object.keys(entry.description.options).map((name): [string, ParsedCommandInput['options'][string]] =>
     {
       const value = values[name];
+
+      if (Array.isArray(value) && value.every((word) => typeof word === 'string'))
+      {
+        return [name, value];
+      }
 
       return [name, typeof value === 'string' || typeof value === 'boolean' ? value : null];
     }),

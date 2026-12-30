@@ -753,6 +753,7 @@ const listTestCommands = (params: {
       ...(params.run.ignored === 'include' ? ['--include-ignored'] : []),
       ...(params.run.ignored === 'only' ? ['--ignored'] : []),
       ...(params.run.exact ? ['--exact'] : []),
+      ...(params.run.skipFilters ?? []).flatMap((word) => ['--skip', word]),
       // --jobs limits the compiler and the doc tests. Test functions run in a separate pool.
       ...(jobs === undefined || params.run.list ? [] : ['--test-threads', String(jobs)]),
       ...listArguments,
@@ -760,8 +761,9 @@ const listTestCommands = (params: {
     targets: targets,
   };
 
-  // The tool cannot apply --exact or --ignored to examples. Running them would go beyond the selection.
-  const includesExamples = params.run.skipExamples !== true && !params.run.exact && params.run.ignored !== 'only';
+  // The tool cannot apply --exact, --ignored or --skip to examples. Running them would go beyond the selection.
+  const includesExamples = params.run.skipExamples !== true && !params.run.exact && params.run.ignored !== 'only'
+    && params.run.skipFilters === undefined;
 
   return includesExamples && params.run.target === null && hasLibrary(targets)
     ? [functionCommand, documentationCommand]

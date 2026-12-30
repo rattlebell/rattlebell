@@ -61,6 +61,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
       'include-ignored': false,
       'ignored': false,
       'exact': false,
+      'skip': null,
       'list': false,
       'fail-on-empty': false,
       'junit': null,
@@ -406,6 +407,60 @@ describe('testCommand', () =>
     const error = getSpecError(await testCommand.run(buildInput({ release: true }), project.context));
 
     expect(error.fix).toContain('bell test --release');
+  });
+
+  it('passes all exclusions to a run and reports the selection in JSON even when no test remains', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--skip',
+      'slow',
+      '--skip=network',
+      '--fail-on-empty',
+      'round',
+      '--json',
+    ]);
+
+    expect(run.exitStatus).toBe(2);
+    expect(project.proofSystem.testRuns).toMatchObject([{ nameFilter: 'round', skipFilters: ['slow', 'network'] }]);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { tests: [], nameFilter: 'round', skipFilters: ['slow', 'network'], emptyRunFailed: true },
+    });
+  });
+
+  it('keeps the exclusions when listing ignored functions', async () =>
+  {
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: [] } });
+    const run = await runSpecBellInContext(project.context, [
+      'test',
+      '--list',
+      '--ignored',
+      '--skip',
+      'slow',
+      '--skip',
+      'network',
+      '--json',
+    ]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.testRuns).toMatchObject([
+      { list: true, ignored: 'only', skipFilters: ['slow', 'network'] },
+    ]);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { listed: true, ignoredOnly: true, skipFilters: ['slow', 'network'] },
+    });
+  });
+
+  it('keeps each exclusion as one argument in the suggested retry', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({ crateName: 'app', message: 'expected a name' }));
+    const input = buildInput({ skip: ['one or two', '-x'], list: true }, ['rounds']);
+    const error = getSpecError(await testCommand.run(input, project.context));
+
+    expect(error.fix).toContain("bell test --list --skip 'one or two' --skip=-x rounds");
   });
 
   it('passes --no-doc on a test run and reports it in JSON', async () =>
@@ -1084,6 +1139,17 @@ Nothing here is proved, as far as bell knows: \`bell prove\` tries it
     expect(drawSpecResult(testCommand, ignored).plain).toContain('The project has no ignored test');
     expect(drawSpecResult(testCommand, exact).plain).toContain('No test of the library is named "x"');
     expect(drawSpecResult(testCommand, both).plain).toContain('No ignored test is named "tests::x"');
+  });
+
+  it('reports an empty selection after exclusions without claiming there are no tests', () =>
+  {
+    const skipped = buildResult([], { skipFilters: ['rounds'] });
+    const filtered = buildResult([], { nameFilter: 'tests::rounds', skipFilters: ['rounds'] });
+
+    for (const result of [skipped, filtered])
+    {
+      expect(drawSpecResult(testCommand, result).plain).toContain('No test matches the selection after --skip');
+    }
   });
 
   it('warns where no test has the name, which is most likely mistyped', () =>

@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
+bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -92,11 +92,13 @@ bell test --doc larger_half
 bell test --bin serve
 bell test --release --bin serve
 bell test --test volume
+bell test --skip network --skip slow
 bell test --exact tests::rounds_an_odd_number_up
 bell test --ignored
 ```
 
 - **A name** keeps the tests whose name holds that text, wherever it stands in it: `rounds` runs `tests::rounds_an_odd_number_up`.
+- **`--skip`** excludes test functions whose names contain the given text. Repeat it to exclude several groups. For example, `bell test --list --skip network --skip slow rounds` lists functions with `rounds` in their name unless it also contains `network` or `slow`. With `--exact`, both the name and each exclusion match full names.
 - **`--exact`** requires the full name of a test function, including any module names. If several targets have a function with that name, give a target too. `--lib` takes the library and every internal crate, so two of these can still share a name.
 - **`--lib`** keeps the tests of the library and of every internal crate, **`--bin`** those of one program, by the name [bell run](/docs/running#several-programs) knows it by, and **`--test`** those of one file of `tests/`, named without its ending. Each leaves the examples in the docs out.
 - **`--doc`** runs only the examples in the docs of the library and of every internal crate. You can give it a name to narrow the selection, just as with `--lib`, `--bin`, or `--test`. Choose one of those four targets per call. The examples in the docs of a program never run.
@@ -106,9 +108,9 @@ bell test --ignored
 
 In [VS Code Test Explorer](/docs/vscode#test-explorer), choose the **Run with bell including ignored tests** profile for the effect of `--include-ignored` on the selected tests.
 
-Both `--exact` and `--ignored` leave out examples in the docs and cannot go with `--doc`. You can combine them. For example, `bell test --lib --ignored --exact tests::slow` runs only the ignored functions called `tests::slow` in the library and the internal crates.
+`--skip`, `--exact` and `--ignored` leave out examples in the docs and cannot go with `--doc`. You can combine them. For example, `bell test --lib --ignored --exact tests::slow` runs only the ignored functions called `tests::slow` in the library and the internal crates.
 
-`bell` hands nothing on to the program that runs the tests: a call such as `bell test -- --nocapture` ends with `invalid-request`. What a failed test printed stands in the output without it.
+Use the options of `bell test` before `--`. A call such as `bell test -- --nocapture` ends with `invalid-request`. What a failed test printed stands in the output without it.
 
 A script named `test` in [`rattlebell.json`](/docs/manifest#scripts) runs as before with `bell run test`.
 
@@ -190,6 +192,7 @@ A run with `--json` returns the following fields.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `release` is `true` with `--release` and absent otherwise, for a run or a list.
 - `jobs` gives the requested limit for a run or list. It is absent without `--jobs`.
+- `skipFilters` lists the values of `--skip` in order. A run or listing without exclusions omits the field. Excluded tests are absent from the results, counts and JUnit report. A selected test marked `#[ignore]` can still count as `leftOut`.
 - `exact` is `true` only with `--exact`, `ignoredOnly` only with `--ignored` and `skipExamples` only with `--no-doc`. Each field is absent otherwise.
 - `durationMs`: how long the run took, in milliseconds;
 - With `--junit`, `junitFile` gives the absolute path of the [JUnit report](#save-a-junit-report).

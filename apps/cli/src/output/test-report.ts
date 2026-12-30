@@ -192,6 +192,11 @@ const formatNoTestTitle = (report: TestResult | TestListing): string =>
 {
   const test = report.ignoredOnly === true ? 'ignored test' : 'test';
 
+  if (report.skipFilters !== undefined)
+  {
+    return `No ${test} matches the selection after --skip`;
+  }
+
   if (report.nameFilter !== null)
   {
     const targetText = report.target === null ? '' : ` of ${formatTarget(report.target)}`;

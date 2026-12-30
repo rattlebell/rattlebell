@@ -1022,6 +1022,33 @@ describe('testProject', () =>
     ]);
   });
 
+  it.each([true, false])('excludes each name before running or listing functions (list=%s)', async (list) =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+
+    await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: list,
+      nameFilter: 'loud',
+      skipFilters: ['slow', 'integration::network'],
+    });
+
+    expect(watched.commands).toEqual([[
+      'test',
+      'loud',
+      '--no-fail-fast',
+      ...(list ? [] : ['--json']),
+      '--no-doc',
+      '--',
+      '--skip',
+      'slow',
+      '--skip',
+      'integration::network',
+      ...(list ? ['--list'] : []),
+    ]]);
+  });
+
   it.each<{ exact: boolean; ignored: TestRun['ignored']; options: string[]; }>([
     { exact: true, ignored: 'exclude', options: ['--exact'] },
     { exact: false, ignored: 'only', options: ['--ignored'] },
