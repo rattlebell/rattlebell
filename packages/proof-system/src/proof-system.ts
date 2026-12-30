@@ -278,6 +278,8 @@ export type TestFilter = {
   nameFilter: string | null;
   exact: boolean;
   ignored: 'exclude' | 'include' | 'only';
+  // Match exclusions as the compiler matches the name filter. Examples cannot take exclusions.
+  skipFilters?: string[];
   // A separate run may take the examples alone.
   skipExamples?: true;
 };

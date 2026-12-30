@@ -245,6 +245,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       ...(call.value.filter.exact ? { exact: true } : {}),
       ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
       ...(call.value.filter.skipExamples === true ? { skipExamples: true } : {}),
+      ...(call.value.filter.skipFilters === undefined ? {} : { skipFilters: call.value.filter.skipFilters }),
       durationMs: context.now().getTime() - startedAtMs,
     };
 

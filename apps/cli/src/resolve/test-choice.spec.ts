@@ -27,6 +27,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
       'include-ignored': false,
       'ignored': false,
       'exact': false,
+      'skip': null,
       'list': false,
       'fail-on-empty': false,
       'junit': null,
@@ -93,6 +94,16 @@ describe('parseTestCall', () =>
   });
 
   it.each([
+    {
+      title: 'a blank exclusion among other filters',
+      input: buildInput({ skip: ['slow', '  '] }),
+      message: '--skip needs a nonempty test name or part of one.',
+    },
+    {
+      title: 'an exclusion for examples',
+      input: buildInput({ doc: true, skip: ['slow'] }),
+      message: 'bell test --doc takes no --skip. Only test functions can be excluded by name.',
+    },
     {
       title: 'an option for the test program',
       input: buildInput({}, ['--nocapture']),
@@ -172,7 +183,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

@@ -181,7 +181,7 @@ export type CommandContext = {
 
 // An option whose description has no default is null when the arguments leave it out.
 type CommandOptionParsedValue<TOption extends CommandOption> =
-  | (TOption extends { type: 'boolean'; } ? boolean : string)
+  | (TOption extends { type: 'boolean'; } ? boolean : TOption extends { multiple: true; } ? string[] : string)
   | (TOption extends { default: null; } ? null : never);
 
 export type CommandOptionValues<TOptions extends CommandOptions> = {
@@ -388,6 +388,11 @@ export const toCommandEntry = <
 // An option without a default of its description takes none in parseArgs, so it stays absent when left out.
 const buildParseArgsOption = (option: CommandOption): ParseArgsOptionDescriptor =>
 {
+  if (option.type === 'string' && option.multiple === true)
+  {
+    return { type: option.type, multiple: true };
+  }
+
   if (option.default === null)
   {
     return { type: option.type };

@@ -62,6 +62,7 @@ export const formatTestCommand = (input: TestCallInput, target: TargetOption | n
       'list': options.list,
       'fail-on-empty': options['fail-on-empty'],
       'exact': options.exact,
+      'skip': options.skip,
     }),
     ...input.positionals.map(quoteShellArgument),
   );
@@ -139,6 +140,18 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', 'Choose either --ignored or --include-ignored for bell test.');
   }
 
+  const skip = input.options.skip;
+
+  if (skip !== null && skip.some((word) => word.trim() === ''))
+  {
+    return refuseArguments('test', '--skip needs a nonempty test name or part of one.');
+  }
+
+  if (input.options.doc === true && skip !== null)
+  {
+    return refuseArguments('test', 'bell test --doc takes no --skip. Only test functions can be excluded by name.');
+  }
+
   if (input.options.doc === true && input.options.exact)
   {
     return refuseArguments('test', 'bell test --doc takes no --exact. Only test functions can match a full name.');
@@ -181,6 +194,7 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
         exact: input.options.exact,
         ignored: input.options.ignored ? 'only' : ignored,
         ...(input.options.doc === false ? { skipExamples: true } : {}),
+        ...(skip === null ? {} : { skipFilters: skip }),
       },
     },
   };
