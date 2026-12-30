@@ -1,6 +1,6 @@
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { Result } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
 
 import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
 import type { ToolPath } from './tool-places.ts';
@@ -8,6 +8,7 @@ import type { ToolPlace, ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { internalCrateNameSchema } from '@rattlebell/contract/names';
 import { z } from 'zod';
 
 import { findAnsweringPackageName, findAnsweringPackageNameOfFile, findSourcePlace } from './tool-project.ts';
@@ -291,6 +292,17 @@ const missingFilePattern = /^can't read (.*): .* \(os error (?:2|20|21|36|40)\)$
 export const findMissingFilePath = (message: string): string | null =>
 {
   return missingFilePattern.exec(message)?.[1] ?? null;
+};
+
+const unknownNamePattern = /^nothing named `([^`]+)` is in scope/u;
+
+// The internal crate an error says is not in reach; null for every other error, also for one that only quotes such a
+// name.
+export const findUnknownInternalCrateName = (message: string): InternalCrateName | null =>
+{
+  const crateName = internalCrateNameSchema.safeParse(unknownNamePattern.exec(message)?.[1]);
+
+  return crateName.success ? crateName.data : null;
 };
 
 // How the proof checker of the compiler words such a call on its own cache, a folder whose name ends in `.cache`. It gives

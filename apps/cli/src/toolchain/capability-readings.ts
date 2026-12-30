@@ -31,7 +31,7 @@ import type { SourcesTexts } from './project-build.ts';
 import type { OpenedBuildRun, ToolchainRun } from './project-run.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { loadSourceCrate } from '../lib/installed-crates.ts';
+import { loadSourceCrate } from '../lib/installed-packages.ts';
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadStoredPackage } from '../lib/stored-package.ts';
 import { startTimeBound, toWholeSeconds } from '../lib/time-bound.ts';
@@ -192,6 +192,7 @@ const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise
       {
         const error = buildRejectedSourcesError({
           ...graph.getSourcesTexts(getRootCrate(project)),
+          project: project,
           errors: outcome.value.errors,
         });
         const rejectedNames = outcome.value.errors.map((sourceError) => sourceError.crateName);

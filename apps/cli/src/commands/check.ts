@@ -57,7 +57,7 @@ export const checkCommand: Command<'check', CheckResult> = {
 
     const { project, proofSystem, run } = opened.value;
 
-    await reportIgnoredLogic({ project: run.project, report: context.report, reportedLink: null });
+    await reportIgnoredLogic({ project: run.project, report: context.report, reportedLinks: [] });
 
     context.report({
       kind: 'activity',

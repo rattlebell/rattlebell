@@ -1,6 +1,6 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { ProjectRunUnanswered, SourceError, SourcesRejected } from '../proof-system.ts';
+import type { ProjectRunUnanswered, RejectedSourceError, SourceError, SourcesRejected } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolPath } from './tool-places.ts';
@@ -11,6 +11,7 @@ import {
   errorLineExpression,
   errorPrefixPattern,
   findMissingFilePath,
+  findUnknownInternalCrateName,
   isCompileRejection,
   locateSourceError,
   NO_MORE_TEXT,
@@ -44,7 +45,10 @@ const buildRejectionPatterns = [
 
 export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null =>
 {
-  const [firstError, ...otherErrors] = errors;
+  const [firstError, ...otherErrors] = errors.map((error): RejectedSourceError =>
+  {
+    return { ...error, unknownInternalCrateName: findUnknownInternalCrateName(error.message) };
+  });
 
   return firstError === undefined ? null : { kind: 'sources-rejected', errors: [firstError, ...otherErrors] };
 };

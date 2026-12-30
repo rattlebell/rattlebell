@@ -71,7 +71,7 @@ const newFunction: ContractChange = {
 };
 
 const LIMIT_LINES = `This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names
+Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and the definitions a clause names
 `;
 
 describe('listContractChangeBlocks', () =>

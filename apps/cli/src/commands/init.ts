@@ -1,4 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
 
 import { basename, join } from 'node:path';
 
@@ -14,8 +15,10 @@ import type { CreatedProject, NewProjectFields } from './create-project.ts';
 import { buildInvalidArgumentsError } from '../command.ts';
 import { findLinkedSourcePath } from '../lib/package-files.ts';
 import { loadSourceRootPath } from '../lib/package-sources.ts';
+import { loadProject, toProjectRelativePath } from '../lib/project.ts';
 import { importManifest } from '../manifest-import/import-manifest.ts';
 import { listImportBlocks } from '../output/import-report.ts';
+import { formatLeftPackageNotice } from '../resolve/left-package.ts';
 import { buildProjectScaffold } from '../scaffold/project-scaffold.ts';
 import {
   buildNewProjectFields,
@@ -80,7 +83,7 @@ const draftFolderProject = async (folderPath: string): Promise<BellResult<Projec
     };
   }
 
-  const sourceRootPath = await loadSourceRootPath(folderPath);
+  const sourceRootPath = await loadSourceRootPath(folderPath, name.value);
 
   if (!sourceRootPath.success)
   {
@@ -110,6 +113,20 @@ const draftImportedProject = async (
   const imported = await importManifest({ context: context, from: from });
 
   return imported.success ? { success: true, value: { ...imported.value, scaffoldFiles: [] } } : imported;
+};
+
+// null also where the manifest around the folder does not say the name of its package.
+const loadLeftPackageNotice = async (folderPath: string, packageName: PackageName): Promise<string | null> =>
+{
+  const outerProject = await loadProject(folderPath);
+
+  return outerProject.success
+    ? formatLeftPackageNotice({
+      outerPackageName: outerProject.value.manifest.name,
+      folderPath: toProjectRelativePath(outerProject.value.folderPath, folderPath),
+      packageName: packageName,
+    })
+    : null;
 };
 
 export const initCommand: Command<'init', InitResult> = {
@@ -157,6 +174,8 @@ export const initCommand: Command<'init', InitResult> = {
       return { success: false, error: buildSourcesLinkedError(join(context.cwd, linkedPath.value)) };
     }
 
+    // Before the folder has a manifest of its own, which would be the nearest one.
+    const leftPackageNotice = await loadLeftPackageNotice(context.cwd, draft.value.fields.name);
     const project = await createProject({
       context: context,
       folderPath: context.cwd,
@@ -164,9 +183,17 @@ export const initCommand: Command<'init', InitResult> = {
       scaffoldFiles: draft.value.scaffoldFiles,
     });
 
-    return project.success
-      ? { success: true, value: { ...project.value, imported: draft.value.report } }
-      : project;
+    if (!project.success)
+    {
+      return project;
+    }
+
+    if (leftPackageNotice !== null)
+    {
+      context.report({ kind: 'notice', text: leftPackageNotice });
+    }
+
+    return { success: true, value: { ...project.value, imported: draft.value.report } };
   },
   blocks: (result) =>
   {

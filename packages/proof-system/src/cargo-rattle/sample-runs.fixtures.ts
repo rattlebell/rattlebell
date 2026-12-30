@@ -965,6 +965,7 @@ const buildRuns: SampleRun[] = [
       crateName: shoutName,
       message: 'nothing named `acme__shout___scale` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 5 },
+      unknownInternalCrateName: 'acme__shout___scale',
     }),
   }),
   buildProjectSample({
@@ -976,6 +977,7 @@ const buildRuns: SampleRun[] = [
       crateName: shoutName,
       message: 'nothing named `acme__greeting___tone` is in scope',
       place: { path: 'src/lib.rt', line: 1, column: 5 },
+      unknownInternalCrateName: 'acme__greeting___tone',
     }),
   }),
   buildProjectSample({

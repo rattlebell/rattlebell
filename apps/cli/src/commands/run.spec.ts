@@ -37,6 +37,7 @@ import {
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/internal-crates.ts';
 import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import {
   buildSpecAppLockfile,
@@ -292,6 +293,18 @@ echo "${run.mode} $1"`,
     expect(requested).toEqual([['app'], ['serve'], ['serve']]);
   });
 
+  it('builds the program with the internal crates of the project and of a package below it', async () =>
+  {
+    const proofSystem = createSpecProofSystem({
+      buildProject: (run) => buildSpecProgram(run, '#!/bin/sh\nexit 3'),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
+    expect(proofSystem.buildRuns).toMatchObject([{ project: specInternalCratesProject }]);
+  });
+
   it('refuses a program the project does not have before it builds', async () =>
   {
     const proofSystem = createSpecProofSystem({});
@@ -338,6 +351,37 @@ echo "${run.mode} $1"`,
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');
+  });
+
+  it.each([
+    { title: 'without a name', input: INPUT },
+    { title: 'by its name', input: { ...INPUT, positionals: ['serve'] } },
+  ])('says that a program in crates/ belongs below bins/ for a run $title', async ({ input }) =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) =>
+        {
+          const [fault] = getRootCrate(run.project).internalCrates.faults;
+
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: fault ?? 'no fault' }));
+        },
+      }),
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/lib.rt',
+        dependencies: { geometry: '^1.0.0' },
+        rattle: specAppManifest.rattle ?? null,
+      }),
+    });
+
+    await writeEmptyFolderFiles(project.projectFolderPath, ['src/lib.rt', 'crates/serve/src/main.rt']);
+
+    const error = getSpecError(await runCommand.run(input, project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('"crates/serve"');
+    expect(error.message).toContain('bins/');
   });
 
   it.each([
@@ -710,6 +754,19 @@ describe('bell run --list', () =>
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('bins/broken');
     expect(error.fix).toContain(call);
+  });
+
+  it('names a program that stands below crates/ by mistake instead of leaving it out of the list', async () =>
+  {
+    const project = await setUpNamedProject();
+
+    await writeEmptyFolderFiles(project.projectFolderPath, ['crates/migrate/src/main.rt']);
+
+    const error = getSpecError(await runCommand.run(listInput, project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('"crates/migrate"');
+    expect(error.fix).toContain('bell run --list');
   });
 
   it.each([
@@ -1519,7 +1576,12 @@ describe('runCommand with a program of a dependency', () =>
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'acme__http', message: 'expected `;`' }));
+          return Promise.resolve(buildSpecSourcesRejected({
+            crateName: 'acme__http',
+            message: 'nothing named `acme__http___codec` is in scope',
+            place: { path: 'bins/sync/src/main.rt', line: 1, column: 5 },
+            unknownInternalCrateName: 'acme__http___codec',
+          }));
         },
       }),
     });
@@ -1528,6 +1590,10 @@ describe('runCommand with a program of a dependency', () =>
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('the source of @acme/http 1.2.0');
+    expect(error.message).toContain('@acme/http bins/sync/src/main.rt:1:5: nothing named');
+    expect(error.fix).toMatch(
+      /^@acme\/http has no internal crate acme__http___codec: .* Install another version of the package each error names/u,
+    );
     expect(error.fix).toContain('run `bell run --release sync` again');
     expect(project.reportedEvents.filter((event) => event.kind === 'notice')).toEqual([]);
   });

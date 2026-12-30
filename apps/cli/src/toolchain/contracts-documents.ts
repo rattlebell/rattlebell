@@ -103,7 +103,14 @@ const buildDocument = async (
 
   if (outcome.value.kind !== 'loaded')
   {
-    return { success: false, error: buildUnansweredRunError(outcome.value, params) };
+    return {
+      success: false,
+      error: buildUnansweredRunError(outcome.value, {
+        sourcesText: params.sourcesText,
+        rejectedFix: params.rejectedFix,
+        project: params.run.project,
+      }),
+    };
   }
 
   const document = buildContractsDocument(
