@@ -1,4 +1,4 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -61,6 +61,8 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
       'exact': false,
       'list': false,
       'fail-on-empty': false,
+      'junit': null,
+      'overwrite': false,
       ...options,
     },
     positionals: positionals,
@@ -339,6 +341,72 @@ describe('testCommand', () =>
       { target: { kind: 'library' }, project: specInternalCratesProject },
     ]);
     expect(result.target).toEqual({ kind: 'library' });
+  });
+
+  it('writes JUnit beside JSON from the working folder, even when a test failed', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([...passedTests, failedTest, leftOutTest]));
+    const cwd = join(project.projectFolderPath, 'work');
+    const file = join('test output', 'nested', 'report.xml');
+    await mkdir(cwd);
+
+    const run = await runSpecBellInContext({ ...project.context, cwd: cwd }, ['test', '--junit', file, '--json']);
+    const path = join(cwd, file);
+
+    expect(run.exitStatus).toBe(2);
+    expect(readTestDocument(run)).toMatchObject({
+      ok: true,
+      result: { junitFile: path, counts: { passed: 2, failed: 1, leftOut: 1 } },
+    });
+    const xml = await readFile(path, 'utf8');
+    expect(xml).toContain('tests="4" failures="1" errors="0" skipped="1"');
+    expect(xml).toContain('src/lib.rt:22:9: assertion');
+    expect(xml).toContain('<system-out>before the panic</system-out>');
+    expect(run.stdout).not.toContain('<testsuite');
+  });
+
+  it('replaces only the named report, on request, and says where the file stands', async () =>
+  {
+    const project = await setUp(buildTestedOutcome(passedTests));
+    const file = join(project.projectFolderPath, 'report.xml');
+    const args = ['test', '--junit', file];
+    await writeFile(file, 'previous');
+
+    const refused = await runSpecBellInContext(project.context, [...args, '--json']);
+
+    expect(refused.exitStatus).toBe(1);
+    expect(readTestDocument(refused)).toMatchObject({ ok: false, error: { code: 'test-report-exists' } });
+    expect(await readFile(file, 'utf8')).toBe('previous');
+
+    const written = await runSpecBellInContext(project.context, [...args, '--plain', '--overwrite']);
+
+    expect(written.exitStatus).toBe(0);
+    expect(written.stdout).toContain('2 tests passed');
+    expect(written.stdout).toContain(file);
+    expect(await readFile(file, 'utf8')).toContain('tests="2" failures="0"');
+  });
+
+  it('saves an empty report when --fail-on-empty gives the run its status', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    const file = join(project.projectFolderPath, 'empty.xml');
+    const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--junit', file, '--json']);
+
+    expect(run.exitStatus).toBe(2);
+    expect(readTestDocument(run)).toMatchObject({ ok: true, result: { junitFile: file, emptyRunFailed: true } });
+    expect(await readFile(file, 'utf8')).toContain('--fail-on-empty');
+  });
+
+  it('leaves the report folder alone when the compiler could not run the tests', async () =>
+  {
+    const failure = { code: 'build-failed', message: 'No space.', fix: 'Free some space.' } as const;
+    const project = await setUp({ success: false, error: failure });
+    const args = ['test', '--junit', 'reports/tests.xml', '--overwrite', '--json'];
+    const run = await runSpecBellInContext(project.context, args);
+
+    expect(run.exitStatus).toBe(1);
+    expect(readTestDocument(run)).toMatchObject({ ok: false, error: { code: 'build-failed' } });
+    expect(await readdir(project.projectFolderPath)).not.toContain('reports');
   });
 
   it('annotates just the failed tests at the sources of this package, once per failure', async () =>

@@ -86,6 +86,7 @@ export const bellErrorStatus = {
   'invalid-package-folder': null,
   'tarball-exists': null,
   'docs-exists': null,
+  'test-report-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,
   // For a request that must not simply run again, unlike one that ends with registry-unreachable.

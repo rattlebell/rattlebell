@@ -45,6 +45,10 @@ describe('testCommandJsonDocumentSchema', () =>
   it.each([
     { title: 'every kind of target', result: listing },
     { title: 'a failure in an internal crate', result: run },
+    {
+      title: 'a run with a JUnit report',
+      result: { ...run, projectFolder: '/app', junitFile: '/work/reports/tests.xml' },
+    },
     { title: 'a list with no match', result: { ...listing, tests: [] } },
     { title: 'a run with no match', result: empty },
     { title: 'a run that failed for being empty', result: { ...empty, emptyRunFailed: true } },
@@ -88,6 +92,8 @@ describe('testCommandJsonDocumentSchema', () =>
   });
 
   it.each([
+    { title: 'a JUnit file for a listing', result: { ...listing, junitFile: '/reports/tests.xml' } },
+    { title: 'an empty JUnit file name', result: { ...run, junitFile: '' } },
     { title: 'an outcome in a list', result: { ...listing, tests: run.tests } },
     { title: 'counts in a list', result: { ...listing, counts: run.counts } },
     { title: 'a proof in a list', result: { ...listing, proof: null } },

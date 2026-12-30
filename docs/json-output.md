@@ -742,7 +742,7 @@ The result of [bell x](/docs/published-programs) holds:
 
 ## What a test run leaves
 
-Both `bell test` and `bell test --list` give the absolute path of the project in `projectFolder`. Older versions can omit this field.
+Both `bell test` and `bell test --list` give the absolute path of the project in `projectFolder`. Older versions can omit this field. When the run saves a [JUnit report](/docs/testing#save-a-junit-report), the result gives its absolute path in `junitFile`.
 
 The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. A test of an [internal crate](/docs/manifest#internal-crates) has the target `{ "kind": "internal-crate", "name": "codec" }`. [Testing](/docs/testing#the-json-result) lists the fields.
 

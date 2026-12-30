@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { TestListing, TestResult, TestSelection } from '@rattlebell/contract/test-command';
@@ -22,6 +22,8 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
+import { saveNewFile } from '../lib/new-file.ts';
+import { formatTestJUnit } from '../output/test-junit.ts';
 import { formatFailureOrigin, formatFailureTitle, listTestBlocks } from '../output/test-report.ts';
 import { splitForeignLines } from '../resolve/answer-text.ts';
 import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
@@ -230,16 +232,33 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       proofInputDigest: proofInputDigest,
     });
 
-    return {
-      success: true,
-      value: {
-        ...selection,
-        ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
-        counts: counts,
-        tests: tests,
-        proof: knownProof === null ? null : { provedBy: knownProof.provedBy, packages: knownProof.packages },
-      },
+    const result: TestResult = {
+      ...selection,
+      ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
+      counts: counts,
+      tests: tests,
+      proof: knownProof === null ? null : { provedBy: knownProof.provedBy, packages: knownProof.packages },
     };
+
+    if (input.options.junit === null)
+    {
+      return { success: true, value: result };
+    }
+
+    const filePath = resolve(context.cwd, input.options.junit);
+    const saved = await saveNewFile({
+      filePath: filePath,
+      createParent: true,
+      content: formatTestJUnit(result),
+      isReplacing: input.options.overwrite,
+      exists: {
+        code: 'test-report-exists',
+        commandText: COMMAND_TEXT,
+        fix: `Choose a different path for --junit or add --overwrite to replace ${filePath}.`,
+      },
+    });
+
+    return saved.success ? { success: true, value: { ...result, junitFile: filePath } } : saved;
   },
   blocks: listTestBlocks,
   annotations: listTestAnnotations,
