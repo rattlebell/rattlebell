@@ -58,6 +58,12 @@ it('keeps compiler errors apart from proof and lint findings', () =>
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());
+  expect(configuration.properties[settingNames.sourceCheckTarget]).toMatchObject({
+    type: 'string',
+    scope: 'machine',
+    default: 'x86_64-linux',
+    enum: compilerTargets,
+  });
   expect(configuration.properties[settingNames.macCompilerPath]).toMatchObject({
     type: 'string',
     scope: 'machine',

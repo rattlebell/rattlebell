@@ -39,7 +39,9 @@ Choose **rattlebell: Format the open file (bell fmt)** in a trusted local projec
 
 ## Source errors in Problems
 
-Save the files and choose **rattlebell: Check sources in Problems (bell build --check)**. The extension asks the pinned compiler to check the sources in each trusted local project offline. Choose an error to open the file at that line. This needs no proof kit and leaves built programs in place. Use **bell check** for a proof verdict.
+Save the files and choose **rattlebell: Check sources in Problems (bell build --check)**. The extension checks the sources in each trusted local project offline with the pinned Linux compiler by default. Choose an error to open the file at that line. This needs no proof kit and leaves built programs in place. Use **bell check** for a proof verdict.
+
+On Apple silicon, set `rattlebell.sourceCheckTarget` to `aarch64-darwin` in your user settings to check the saved sources without Docker. This uses the same `rattlebell.macCompilerPath` setting as native build tasks. Leave the path empty to use the locked Mac toolchain. See [Source errors in Problems](https://rattlebell.com/docs/vscode#source-errors-in-problems).
 
 ## Lints in Problems
 
