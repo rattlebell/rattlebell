@@ -108,9 +108,9 @@ A package can stay back for another one. If `http 2.1.0` needs a `json` whose co
     bell update json takes 1.1.0 anyway
 ```
 
-The last command takes the version anyway. It names every package that has to move with it, and it counts from the project after the update, also in the report of a `--dry-run`. To take every newest version at once, run `bell update` without the option.
+The last command takes the version anyway. It names every package that has to move with it, and it counts from the project after the update, also in the report of a `--dry-run`. Where `bell` cannot tell which version left out keeps a package back, the command names the package of each of them. To take every newest version at once, run `bell update` without the option.
 
-**The option can keep a security fix out.** Where the version held back fixes an [advisory](/docs/advisories) that reaches the one you keep, the report says both, and the choice is yours.
+**The option can keep a security fix out.** Where the version held back fixes an [advisory](/docs/advisories) that reaches the one you keep, the report says both, and the choice is yours. It also says so of an advisory for another package, which the version held back drops or moves.
 
 If the other packages fit together only with a version that was left out, the update ends with [resolution-conflict](/docs/errors#install-errors) and changes nothing.
 

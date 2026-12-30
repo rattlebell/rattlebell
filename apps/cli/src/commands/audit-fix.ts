@@ -284,9 +284,13 @@ export const installAdvisoryFix = async (params: {
     return installed;
   }
 
-  const { lockfile, review } = installed.value;
-
-  return { success: true, value: { fix: { ...fix, capabilities: review }, lockfile: lockfile } };
+  return {
+    success: true,
+    value: {
+      fix: { ...fix, capabilities: installed.value.review },
+      lockfile: installed.value.plan.lockfile,
+    },
+  };
 };
 
 // None for a project no advisory reached, whose audit says it all.

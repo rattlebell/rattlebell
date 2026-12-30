@@ -1,5 +1,14 @@
+import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageDocument, VersionAdvisory } from '@rattlebell/contract/package-document';
 import type { RangeRequirement } from '@rattlebell/resolver/search';
 
+import { buildSpecProjectManifest } from '@rattlebell/contract/manifest.fixtures';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
+} from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
@@ -18,8 +27,16 @@ import {
 } from './contract-review.fixtures.ts';
 import { listHeldBackPackages } from './held-back-packages.ts';
 
-// The version of each package with the ranges it asks for; app is the project.
-type SpecGraph = Record<string, { version: string; asks?: Record<string, string>; }>;
+type SpecGraphPackage = {
+  version: string;
+  // The ranges it asks for.
+  asks?: Record<string, string>;
+  // The combinations the platform accepted it with; any, where left out.
+  acceptedWith?: Record<string, string>[];
+  advisories?: VersionAdvisory[];
+};
+
+type SpecGraph = Record<string, SpecGraphPackage>;
 
 const buildGraph = (packages: SpecGraph): ResolvedGraph =>
 {
@@ -45,6 +62,34 @@ const buildGraph = (packages: SpecGraph): ResolvedGraph =>
   };
 };
 
+// The document of each package of the graphs, which lists the versions they hold.
+const buildDocuments = (graphs: SpecGraph[]): Map<PackageName, PackageDocument> =>
+{
+  const names = new Set(graphs.flatMap((graph) => Object.keys(graph)));
+
+  return new Map([...names].map((name) =>
+  {
+    const held = new Map(graphs.flatMap((graph) =>
+    {
+      const entry = graph[name];
+
+      return entry === undefined ? [] : [[entry.version, entry] as const];
+    }));
+    const versions = [...held.values()].map(({ version, asks = {}, acceptedWith = [{}], advisories = [] }) =>
+    {
+      return buildSpecPackageVersion({
+        name: name,
+        version: version,
+        dependencies: asks,
+        platform: [buildSpecAcceptedCheck(acceptedWith)],
+        advisories: advisories,
+      });
+    });
+
+    return [toSpecName(name), buildSpecPackageDocumentFromVersions({ name: name, versions: versions })];
+  }));
+};
+
 const buildWeaker = (name: string, version: string): HeldBackPackage['causes'][number] =>
 {
   return buildSpecReviewedPackage(
@@ -58,16 +103,20 @@ const listHeldBack = (params: {
   plan: SpecGraph;
   unrestricted: SpecGraph;
   hidden: HeldBackPackage['causes'];
+  // The names of unsafeDependencies in the manifest.
+  waivedNames?: string[];
 }): HeldBackPackage[] =>
 {
   const plan = buildGraph(params.plan);
+  const waivedEntries = (params.waivedNames ?? []).map((name): [string, string] => [name, '*']);
 
   return listHeldBackPackages({
     previous: plan.lockfile,
     unrestricted: buildGraph(params.unrestricted),
     plan: plan,
+    root: buildSpecProjectManifest('app', { unsafeDependencies: Object.fromEntries(waivedEntries) }),
     hidden: params.hidden,
-    documents: new Map(),
+    documents: buildDocuments([params.plan, params.unrestricted]),
     updateOptions: {},
     registry: null,
   });
@@ -164,17 +213,10 @@ describe('listHeldBackPackages', () =>
 
   it('takes the entry of a locked version without contracts for every other version', () =>
   {
-    const compared = buildSpecUncomparedPackage({ name: 'json', previousVersion: '1.0.0', version: '1.1.0' });
-    const missing: HeldBackPackage['causes'][number] = {
-      ...compared,
-      comparison: {
-        kind: 'not-compared',
-        reason: 'The registry holds no contracts of json 1.0.0.',
-        missingVersion: toSpecVersion('1.0.0'),
-        cause: 'none',
-        fix: 'Build them.',
-      },
-    };
+    const missing = buildSpecUncomparedPackage(
+      { name: 'json', previousVersion: '1.0.0', version: '1.1.0' },
+      { missingVersion: toSpecVersion('1.0.0') },
+    );
     const heldBack = listHeldBack({
       plan: { json: { version: '1.0.0' } },
       unrestricted: { json: { version: '1.3.0' } },
@@ -201,15 +243,186 @@ describe('listHeldBackPackages', () =>
     ]);
   });
 
-  it('names every version left out where no range tells the cause', () =>
+  it('names every version left out, and its package in the command, where nothing tells the cause', () =>
   {
     const hidden: HeldBackPackage['causes'] = [buildWeaker('json', '1.1.0'), buildWeaker('yaml', '1.1.0')];
     const heldBack = listHeldBack({
-      plan: { http: { version: '1.0.0' } },
-      unrestricted: { http: { version: '1.1.0' } },
+      plan: { http: { version: '1.0.0' }, json: { version: '1.0.0' }, yaml: { version: '1.0.0' } },
+      unrestricted: { http: { version: '1.1.0' }, json: { version: '1.1.0' }, yaml: { version: '1.1.0' } },
       hidden: hidden,
     });
 
-    expect(heldBack).toMatchObject([{ name: 'http', causes: hidden, updateCommand: 'bell update http' }]);
+    expect(findHeldBack(heldBack, 'http')).toMatchObject({
+      causes: hidden,
+      isCauseKnown: false,
+      updateCommand: 'bell update http json yaml',
+    });
+    expect(findHeldBack(heldBack, 'json')).toMatchObject({ isCauseKnown: true, updateCommand: 'bell update json' });
+  });
+});
+
+describe('listHeldBackPackages with accepted combinations', () =>
+{
+  const codec = buildWeaker('codec', '1.1.0');
+  const json = buildWeaker('json', '1.1.0');
+
+  it('names the package the platform accepted the version with, and no other one left out', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        codec: { version: '1.0.0' },
+        http: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        json: { version: '1.0.0' },
+      },
+      unrestricted: {
+        codec: { version: '1.1.0' },
+        http: { version: '1.1.0', asks: { json: '^1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
+        json: { version: '1.1.0' },
+      },
+      hidden: [codec, json],
+    });
+
+    expect(findHeldBack(heldBack, 'http')).toMatchObject({
+      causes: [json],
+      isCauseKnown: true,
+      updateCommand: 'bell update http json',
+    });
+    expect(findHeldBack(heldBack, 'http')?.causes).toHaveLength(1);
+    expect(findHeldBack(heldBack, 'json')?.updateCommand).toBe('bell update json');
+  });
+
+  it('names a package of the plan that the platform accepted only with the older version', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        http: { version: '1.0.0', asks: { json: '>=1.0.0' }, acceptedWith: [{ json: '1.0.0' }] },
+        json: { version: '1.0.0' },
+      },
+      unrestricted: {
+        http: { version: '1.1.0', asks: { json: '>=1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
+        json: { version: '1.1.0' },
+      },
+      hidden: [json],
+    });
+
+    expect(findHeldBack(heldBack, 'json')?.updateCommand).toBe('bell update json http');
+    expect(findHeldBack(heldBack, 'http')?.updateCommand).toBe('bell update http json');
+  });
+
+  it('names what has to move beside the version for a package above both to stay accepted', () =>
+  {
+    const asks = { json: '^1.0.0', codec: '^1.0.0' };
+    const acceptedWith = [{ json: '1.0.0', codec: '1.0.0' }, { json: '1.1.0', codec: '1.1.0' }];
+    const heldBack = listHeldBack({
+      plan: {
+        codec: { version: '1.0.0' },
+        http: { version: '1.0.0', asks: asks, acceptedWith: acceptedWith },
+        json: { version: '1.0.0' },
+      },
+      unrestricted: {
+        codec: { version: '1.1.0' },
+        http: { version: '1.0.0', asks: asks, acceptedWith: acceptedWith },
+        json: { version: '1.1.0' },
+      },
+      hidden: [codec],
+    });
+
+    expect(heldBack).toMatchObject([
+      { name: 'codec', causes: [codec], updateCommand: 'bell update codec json' },
+      { name: 'json', causes: [codec], isCauseKnown: true, updateCommand: 'bell update json codec' },
+    ]);
+  });
+
+  it('follows no combination of a package the manifest waives', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: { http: { version: '1.0.0' }, json: { version: '1.0.0' } },
+      unrestricted: {
+        http: { version: '1.1.0', asks: { json: '^1.0.0' }, acceptedWith: [{ json: '1.1.0' }] },
+        json: { version: '1.1.0' },
+      },
+      hidden: [json],
+      waivedNames: ['http'],
+    });
+
+    expect(findHeldBack(heldBack, 'http')).toMatchObject({ causes: [json], isCauseKnown: false });
+  });
+});
+
+describe('listHeldBackPackages with advisories', () =>
+{
+  const advisory = buildSpecVersionAdvisory();
+
+  it('names one of a package the version held back drops', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        http: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        json: { version: '1.0.0', advisories: [advisory] },
+      },
+      unrestricted: { http: { version: '2.0.0' } },
+      hidden: [buildWeaker('http', '2.0.0')],
+    });
+
+    expect(heldBack).toMatchObject([
+      { name: 'http', fixedAdvisories: [{ name: 'json', version: '1.0.0', advisory: advisory }] },
+    ]);
+  });
+
+  it('names one of a package that only follows the version held back to an older one', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        codec: { version: '1.2.0', advisories: [advisory] },
+        json: { version: '1.2.0', asks: { codec: '^1.2.0' } },
+      },
+      unrestricted: { codec: { version: '1.1.0' }, json: { version: '1.1.0', asks: { codec: '~1.1.0' } } },
+      hidden: [{ ...buildWeaker('json', '1.1.0'), previousVersion: toSpecVersion('1.2.0') }],
+    });
+
+    expect(heldBack).toMatchObject([
+      { name: 'json', fixedAdvisories: [{ name: 'codec', version: '1.2.0', advisory: advisory }] },
+    ]);
+  });
+
+  it('names one at the entry of its own package alone, and none that reaches the version held back too', () =>
+  {
+    const remaining = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+    const heldBack = listHeldBack({
+      plan: {
+        http: { version: '1.0.0', asks: { json: '^1.0.0' } },
+        json: { version: '1.0.0', advisories: [advisory, remaining] },
+      },
+      unrestricted: {
+        http: { version: '1.1.0', asks: { json: '^1.1.0' } },
+        json: { version: '1.1.0', advisories: [remaining] },
+      },
+      hidden: [buildWeaker('json', '1.1.0')],
+    });
+
+    expect(findHeldBack(heldBack, 'json')?.fixedAdvisories).toEqual([
+      { name: 'json', version: '1.0.0', advisory: advisory },
+    ]);
+    expect(findHeldBack(heldBack, 'http')?.fixedAdvisories).toEqual([]);
+  });
+
+  it('names one at every entry where nothing ties its package to one of them', () =>
+  {
+    const heldBack = listHeldBack({
+      plan: {
+        http: { version: '1.0.0' },
+        json: { version: '1.0.0' },
+        yaml: { version: '1.0.0', advisories: [advisory] },
+      },
+      unrestricted: { http: { version: '1.1.0' }, json: { version: '1.1.0' } },
+      hidden: [buildWeaker('http', '1.1.0'), buildWeaker('json', '1.1.0')],
+    });
+
+    const fixedAdvisories = [{ name: 'yaml', version: '1.0.0', advisory: advisory }];
+
+    expect(heldBack).toMatchObject([
+      { name: 'http', fixedAdvisories: fixedAdvisories },
+      { name: 'json', fixedAdvisories: fixedAdvisories },
+    ]);
   });
 });

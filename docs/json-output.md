@@ -1095,8 +1095,8 @@ One that is `not-compared` tells nothing about its contracts, so never read it a
 
 - `name`, `lockedVersion`, `tookVersion`, and `heldBackVersion`: the package, the version the lockfile held before, the one the update took, and the one it takes without the option.
 - `causes`: the versions left out that keep it back, at least one, each in the form of an entry of `packages`. One of another `name` means that this package has to move with the one held back. Where the locked version of a package could not be compared, one entry stands for all of its versions.
-- `isCauseKnown`: `false` where nothing tells which version left out keeps the package back. Then `causes` holds every version left out.
-- `fixedAdvisories`: the [security advisories](#security-advisories) the update fixes without the option and leaves with it. Each stands with the `name` and `version` it reaches and the `advisory` itself. The `name` can be another package, one that `heldBackVersion` drops or moves.
+- `isCauseKnown`: `false` where nothing tells which version left out keeps the package back. Then `causes` holds every version left out, and `updateCommand` names the package of each.
+- `fixedAdvisories`: the [security advisories](#security-advisories) the update fixes without the option and leaves with it. Each stands with the `name` and `version` it reaches and the `advisory` itself. The `name` can be another package, one that `heldBackVersion` drops or moves. An advisory stands at one entry of `heldBack`, or at each where nothing ties it to one.
 - `updateCommand`: the command that takes `heldBackVersion` once the update ran.
 
 ```json

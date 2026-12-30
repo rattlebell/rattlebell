@@ -6,27 +6,26 @@ import { listOptionWords } from '../../lib/shell-arguments.ts';
 
 export const DIFF_COMMAND_TEXT = 'bell diff';
 
-const formatDiffCall = (registry: string | null, versionArguments: string[]): string =>
+const formatVersionArgument = (name: PackageName | null, version: Version | null): string =>
 {
-  return [DIFF_COMMAND_TEXT, ...listOptionWords({ registry: registry }), ...versionArguments].join(' ');
+  const nameText = name === null ? '<name>' : formatPackageArgument(name, null);
+
+  return `${nameText}@${version ?? '<version>'}`;
 };
 
+// null stands for a part the person fills in, as in a text that speaks of several packages.
 export const formatDiffCommand = (params: {
-  name: PackageName;
-  before: Version;
-  after: Version;
+  name: PackageName | null;
+  before: Version | null;
+  after: Version | null;
   // The value of --registry the call needs, null for none.
   registry: string | null;
 }): string =>
 {
-  return formatDiffCall(params.registry, [
-    formatPackageArgument(params.name, params.before),
-    formatPackageArgument(params.name, params.after),
-  ]);
-};
-
-// The call for any package, for a text that stands for several.
-export const formatDiffCommandForm = (registry: string | null): string =>
-{
-  return formatDiffCall(registry, ['<name>@<version>', '<name>@<version>']);
+  return [
+    DIFF_COMMAND_TEXT,
+    ...listOptionWords({ registry: params.registry }),
+    formatVersionArgument(params.name, params.before),
+    formatVersionArgument(params.name, params.after),
+  ].join(' ');
 };

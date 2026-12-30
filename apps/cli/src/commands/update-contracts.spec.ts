@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
-import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandContext } from '../command.ts';
 import type { SpecPackageDocumentDetails } from '../testing/dependency-commands.ts';
-import type { UpdateResult } from './update.ts';
 
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import {
@@ -13,7 +10,7 @@ import {
   buildSpecContracts,
   buildSpecFunction,
 } from '@rattlebell/contract/contracts-document.fixtures';
-import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecAcceptedCheck, buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -33,6 +30,7 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { runSpecUpdate } from '../testing/project-updates.ts';
 import { updateCommand } from './update.ts';
 
 // kept: the function promises its result. weak: it promises nothing. null: the registry holds no contracts.
@@ -80,25 +78,15 @@ const lockHttpWithJson = (): void =>
   });
 };
 
-const runUpdate = (params: {
-  names?: string[];
-  latest?: boolean;
-  dryRun?: boolean;
-  weakerContracts?: false | null;
-  context?: CommandContext;
-} = {}): Promise<BellResult<UpdateResult>> =>
+// In the project of the spec, whose registry also serves contracts, unless a case gives another context.
+const runUpdate = (
+  params: Partial<Parameters<typeof runSpecUpdate>[0]> = {},
+): ReturnType<typeof runSpecUpdate> =>
 {
-  return updateCommand.run(
-    {
-      options: {
-        'latest': params.latest ?? false,
-        'weaker-contracts': params.weakerContracts ?? null,
-        'dry-run': params.dryRun ?? false,
-      },
-      positionals: params.names ?? [],
-    },
-    params.context ?? buildSpecCommandContext({}, buildSpecContractsFetch(fakeRegistry.fetch)),
-  );
+  return runSpecUpdate({
+    context: buildSpecCommandContext({}, buildSpecContractsFetch(fakeRegistry.fetch)),
+    ...params,
+  });
 };
 
 // Each version the registry was asked for, in order.
@@ -433,6 +421,72 @@ describe('bell update --no-weaker-contracts', () =>
         causes: [{ name: 'json', version: '1.1.0' }],
         updateCommand: 'bell update --registry https://r.test json',
       },
+    ]);
+  });
+
+  it('asks for no version the ranges exclude, and names none as left out', async () =>
+  {
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0-rc.1': 'weak', '1.1.0': 'weak' });
+    lockJson('^1.0.0');
+
+    const updated = getSpecValue(await runUpdate({ weakerContracts: false }));
+
+    expect(updated.heldBack).toMatchObject([{ heldBackVersion: '1.1.0', causes: [{ version: '1.1.0' }] }]);
+    expect(updated.heldBack?.[0]?.causes).toHaveLength(1);
+    expect(listAskedVersions()).toEqual(['json@1.0.0', 'json@1.1.0']);
+  });
+
+  it('names the package the platform accepted the version with, and not another one left out', async () =>
+  {
+    publishPromises('codec', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    publishPromises('http', { '1.0.0': 'kept', '1.1.0': 'kept' }, {
+      dependencies: { '1.0.0': { json: '^1.0.0' }, '1.1.0': { json: '^1.0.0' } },
+      platforms: { '1.1.0': [buildSpecAcceptedCheck([{ json: '1.1.0' }])] },
+    });
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    specWorld.manifest = buildSpecManifest({ codec: '^1.0.0', http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      codec: buildLockedRegistryPackage('codec', '1.0.0'),
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const heldBack = getSpecValue(await runUpdate({ weakerContracts: false })).heldBack ?? [];
+    const http = heldBack.find(({ name }) => name === 'http');
+
+    expect(http).toMatchObject({
+      heldBackVersion: '1.1.0',
+      causes: [{ name: 'json', version: '1.1.0' }],
+      isCauseKnown: true,
+      updateCommand: 'bell update --registry https://r.test http json',
+    });
+    expect(http?.causes).toHaveLength(1);
+  });
+
+  it('names every package in a --latest command whose combinations keep one another back', async () =>
+  {
+    publishPromises('http', { '1.0.0': 'kept', '2.0.0': 'kept' }, {
+      dependencies: { '1.0.0': { json: '>=1.0.0' }, '2.0.0': { json: '>=1.0.0' } },
+      platforms: {
+        '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
+        '2.0.0': [buildSpecAcceptedCheck([{ json: '2.0.0' }])],
+      },
+    });
+    publishPromises('json', { '1.0.0': 'kept', '2.0.0': 'weak' });
+    lockHttpWithJson();
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
+
+    const updated = getSpecValue(await runUpdate({ weakerContracts: false, latest: true }));
+
+    expect(updated.changes).toEqual([]);
+    expect(updated.heldBack).toMatchObject([
+      { name: 'http', updateCommand: 'bell update --latest --registry https://r.test http json' },
+      { name: 'json', updateCommand: 'bell update --latest --registry https://r.test json http' },
+    ]);
+    // The call the report names takes both.
+    expect(getSpecValue(await runUpdate({ latest: true, names: ['http', 'json'] })).changes).toMatchObject([
+      { name: 'http', tookVersion: '2.0.0' },
+      { name: 'json', tookVersion: '2.0.0' },
     ]);
   });
 

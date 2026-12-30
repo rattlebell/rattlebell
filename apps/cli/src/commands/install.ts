@@ -17,7 +17,7 @@ import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
-import type { HiddenVersions } from '../resolve/hidden-versions.ts';
+import type { IsVersionHidden } from '../resolve/hidden-versions.ts';
 import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
@@ -498,10 +498,8 @@ export const loadFrozenInstall = async (params: {
 export type ProjectInstall<TPlan extends InstallPlan = InstallPlan> = {
   // The files of the project as the install found them.
   previous: InstallFiles;
+  // Its manifest and its lockfile are the ones the project holds now.
   plan: TPlan;
-  // Each the one the project holds now.
-  manifest: ProjectManifest;
-  lockfile: LockfileFormat2;
   result: InstallResult;
   // The part of the result for a command whose own result leaves the packages out.
   report: InstallReport;
@@ -512,7 +510,7 @@ export type ResolveInstall = (params: {
   released: Set<PackageName>;
   young: YoungVersionRule;
   // Versions the resolution takes as never published. The check of the locked versions still finds them.
-  hiddenVersions?: HiddenVersions;
+  isVersionHidden?: IsVersionHidden;
 }) => Promise<BellResult<ResolvedInstallPlan>>;
 
 // The plan can carry what its caller hangs on it.
@@ -554,7 +552,7 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
     },
     prepare: async (inputs) =>
     {
-      const plan = await params.planInstall(inputs, async ({ released, young, hiddenVersions }) =>
+      const plan = await params.planInstall(inputs, async ({ released, young, isVersionHidden }) =>
       {
         const manifest = await loadMovedDraft(inputs, loadToolchains);
 
@@ -565,7 +563,7 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
 
         return planResolvedInstall({
           context: params.context,
-          loadDocument: hiddenVersions === undefined ? loadDocument : hideVersions(loadDocument, hiddenVersions),
+          loadDocument: isVersionHidden === undefined ? loadDocument : hideVersions(loadDocument, isVersionHidden),
           loadToolchains: loadToolchains,
           manifest: manifest.value,
           lockfile: inputs.lockfile,
@@ -647,8 +645,6 @@ export const previewProjectInstall = async <TPlan extends InstallPlan>(
     value: {
       previous: inputs.value,
       plan: plan,
-      manifest: plan.manifest,
-      lockfile: plan.lockfile,
       wouldChangeLockfile: wouldChangeLockfile(inputs.value, plan.lockfile),
       report: buildInstallReport({ context: params.context, plan: plan, lockedVersions: checked.report.value }),
     },
@@ -666,8 +662,7 @@ export type PlannedChange<TPlan extends ProjectFilesPlan = ProjectFilesPlan> = {
 };
 
 // What an install writes, beside what it says of it.
-type PreparedInstall<TPlan extends InstallPlan, TReview> = ProjectFilesPlan & {
-  plan: TPlan;
+type PreparedInstall<TPlan extends InstallPlan, TReview> = TPlan & {
   lockedVersions: LockedVersionReport;
   review: TReview;
 };
@@ -748,13 +743,7 @@ export const installReviewedProject = async <TPlan extends InstallPlan, TReview>
 
       return {
         success: true,
-        value: {
-          manifest: plan.manifest,
-          lockfile: plan.lockfile,
-          plan: plan,
-          lockedVersions: report.value,
-          review: review.value,
-        },
+        value: { ...plan, lockedVersions: report.value, review: review.value },
       };
     },
     finish: async (update) =>
@@ -788,21 +777,18 @@ export const installReviewedProject = async <TPlan extends InstallPlan, TReview>
     return updated;
   }
 
-  const { previous, lockfileChanged, links } = updated.value;
-  const { plan, lockedVersions, review } = updated.value.plan;
+  const { previous, plan, lockfileChanged, links } = updated.value;
   const installedDownloads = listLockedRegistryVersions(plan.lockfile).filter((locked) =>
   {
     return downloadedVersions.some((downloaded) => isDeepStrictEqual(downloaded, locked));
   });
-  const report = buildInstallReport({ context: params.context, plan: plan, lockedVersions: lockedVersions });
+  const report = buildInstallReport({ context: params.context, plan: plan, lockedVersions: plan.lockedVersions });
 
   return {
     success: true,
     value: {
       previous: previous,
       plan: plan,
-      manifest: plan.manifest,
-      lockfile: plan.lockfile,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
@@ -811,7 +797,7 @@ export const installReviewedProject = async <TPlan extends InstallPlan, TReview>
         ...report,
       },
       report: report,
-      review: review,
+      review: plan.review,
     },
   };
 };
@@ -948,7 +934,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       return installed;
     }
 
-    const { manifest, previous, result } = installed.value;
+    const { previous, plan, result } = installed.value;
 
     if (previous.conflictText !== undefined)
     {
@@ -958,7 +944,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       });
     }
 
-    return { success: true, value: { ...result, move: buildInstallMove(previous.move, manifest.rattle) } };
+    return { success: true, value: { ...result, move: buildInstallMove(previous.move, plan.manifest.rattle) } };
   },
   blocks: (result, reader) =>
   {

@@ -8,7 +8,7 @@ import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-
 import type { ServedContracts, ServedContractsServed, UnservedContractsCause } from '../loaded-contracts.ts';
 import type { PackageComparisonCompared, PackageComparisonNotCompared } from './versions-comparison.ts';
 
-import { formatDiffCommand, formatDiffCommandForm } from './diff-command.ts';
+import { formatDiffCommand } from './diff-command.ts';
 import { compareLoadedContracts } from './versions-comparison.ts';
 
 export type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
@@ -56,6 +56,13 @@ export const isPreviousVersionMissing = ({ comparison, previousVersion }: Review
   return comparison.kind === 'not-compared' && comparison.missingVersion === previousVersion;
 };
 
+// Whether the version is one that --no-weaker-contracts leaves out for this entry, which stands for every version but
+// the locked one where that one has no contracts.
+export const isVersionLeftOut = (reviewed: ReviewedPackage, version: Version): boolean =>
+{
+  return isPreviousVersionMissing(reviewed) ? version !== reviewed.previousVersion : version === reviewed.version;
+};
+
 const formatUnservedReason = (
   cause: Exclude<UnservedContractsCause, 'offline'>,
   versionText: string,
@@ -75,7 +82,9 @@ const formatUnservedReason = (
 // One text for every package, so a report names it once.
 const formatLaterDiffAdvice = (registry: string | null): string =>
 {
-  return `compare the two versions of each package with \`${formatDiffCommandForm(registry)}\`.`;
+  const diffCommand = formatDiffCommand({ name: null, before: null, after: null, registry: registry });
+
+  return `compare the two versions of each package with \`${diffCommand}\`.`;
 };
 
 const buildNotServedComparison = (params: {
@@ -170,11 +179,10 @@ export const reviewPackageMove = (params: {
   registry: string | null;
 }): ReviewedPackage =>
 {
-  const { name, previousVersion, version } = params.move;
   const diffCommand = formatDiffCommand({
-    name: name,
-    before: previousVersion,
-    after: version,
+    name: params.move.name,
+    before: params.move.previousVersion,
+    after: params.move.version,
     registry: params.registry,
   });
   const readMoveSide = (
@@ -183,7 +191,7 @@ export const reviewPackageMove = (params: {
   ): ServedContractsServed | ReviewComparisonNotCompared =>
   {
     return readSide({
-      name: name,
+      name: params.move.name,
       version: sideVersion,
       answer: answer,
       diffCommand: diffCommand,
@@ -192,13 +200,13 @@ export const reviewPackageMove = (params: {
   };
 
   return {
-    name: name,
-    previousVersion: previousVersion,
-    version: version,
+    name: params.move.name,
+    previousVersion: params.move.previousVersion,
+    version: params.move.version,
     diffCommand: diffCommand,
     comparison: compareSides(
-      readMoveSide(previousVersion, params.before),
-      readMoveSide(version, params.after),
+      readMoveSide(params.move.previousVersion, params.before),
+      readMoveSide(params.move.version, params.after),
     ),
   };
 };
