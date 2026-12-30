@@ -118,16 +118,27 @@ const listPrintedLines = (printedText: string, isVerbose: boolean): RichText[] =
   ];
 };
 
-const listMessageLines = (failure: TestFailure, projectName: PackageName, isVerbose: boolean): RichText[] =>
+export const formatFailureOrigin = (failure: TestFailure, projectName: PackageName): string =>
 {
   // A place is relative to its package, so one of another package is named with it.
   const packageText = failure.crateName === projectName ? '' : `${formatPackageDisplayName(failure.crateName)} `;
   const placeText = failure.place === null ? '' : formatSourcePlace(failure.place);
-  const originText = `${packageText}${placeText}`.trim();
+
+  return `${packageText}${placeText}`.trim();
+};
+
+const listMessageLines = (failure: TestFailure, projectName: PackageName, isVerbose: boolean): RichText[] =>
+{
+  const originText = formatFailureOrigin(failure, projectName);
   const shownText = boundForeignText(failure.message, messageBound, isVerbose);
   const messageText = formatSourceMessage(shownText.lines.join('\n'));
 
   return [originText === '' ? messageText : `${originText}: ${messageText}`, ...shownText.hiddenNotes];
+};
+
+export const formatFailureTitle = (test: ListedTest): string =>
+{
+  return `${toOneLine(test.name)} in ${formatTarget(test.target)} failed`;
 };
 
 const listFailureBlocks = (report: TestResult, reader: OutputReader): Block[] =>
@@ -137,7 +148,7 @@ const listFailureBlocks = (report: TestResult, reader: OutputReader): Block[] =>
     return test.outcome === 'failed'
       ? [buildStatus({
         state: 'broken',
-        title: `${toOneLine(test.name)} in ${formatTarget(test.target)} failed`,
+        title: formatFailureTitle(test),
         lines: [
           ...listMessageLines(test.failure, report.name, reader.isVerbose),
           ...listPrintedLines(test.failure.printedText, reader.isVerbose),

@@ -1,5 +1,8 @@
+import { join } from 'node:path';
+
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { TestListing, TestResult, TestSelection } from '@rattlebell/contract/test-command';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 import type {
   PackageTestFiles,
   TestAnswer,
@@ -13,12 +16,14 @@ import type { Command, CommandContext } from '../command.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { cutMessage } from '@rattlebell/contract/reported-text';
 import { loadPackageTestFiles } from '@rattlebell/proof-system/package/tests';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
-import { listTestBlocks } from '../output/test-report.ts';
+import { formatFailureOrigin, formatFailureTitle, listTestBlocks } from '../output/test-report.ts';
+import { splitForeignLines } from '../resolve/answer-text.ts';
 import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
 import {
   buildProjectSourcesTexts,
@@ -99,6 +104,46 @@ const countTests = (tests: TestAnswer[], outcome: TestAnswer['outcome']): number
   return tests.filter((test) => test.outcome === outcome).length;
 };
 
+const listTestAnnotations = (report: TestResult | TestListing): WorkflowAnnotation[] =>
+{
+  if (report.listed === true)
+  {
+    return [];
+  }
+
+  if (report.emptyRunFailed === true)
+  {
+    return [{ level: 'error', title: 'No test ran', message: '--fail-on-empty requires at least one test to run' }];
+  }
+
+  return report.tests.flatMap((test): WorkflowAnnotation[] =>
+  {
+    if (test.outcome !== 'failed')
+    {
+      return [];
+    }
+
+    const { crateName, place } = test.failure;
+    const message = splitForeignLines(cutMessage(test.failure.message)).join('\n');
+    const title = cutMessage(formatFailureTitle(test));
+
+    // A package the project depends on may have a source at the very same path.
+    if (place === null || crateName !== report.name || report.projectFolder === undefined)
+    {
+      const origin = formatFailureOrigin(test.failure, report.name);
+
+      return [{ level: 'error', title: title, message: origin === '' ? message : `${origin}: ${message}` }];
+    }
+
+    return [{
+      level: 'error',
+      title: title,
+      message: message,
+      place: { filePath: join(report.projectFolder, place.path), line: place.line, column: place.column },
+    }];
+  });
+};
+
 export const testCommand: Command<'test', TestResult | TestListing> = {
   run: async (input, context) =>
   {
@@ -159,6 +204,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
 
     const selection: TestSelection = {
       name: project.manifest.name,
+      projectFolder: project.folderPath,
       target: target.value,
       nameFilter: call.value.filter.nameFilter,
       ...(call.value.filter.exact ? { exact: true } : {}),
@@ -196,6 +242,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     };
   },
   blocks: listTestBlocks,
+  annotations: listTestAnnotations,
   exitStatus: (result) =>
   {
     if (result.listed === true)

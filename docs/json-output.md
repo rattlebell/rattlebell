@@ -742,6 +742,8 @@ The result of [bell x](/docs/published-programs) holds:
 
 ## What a test run leaves
 
+Both `bell test` and `bell test --list` give the absolute path of the project in `projectFolder`. Older versions can omit this field.
+
 The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. A test of an [internal crate](/docs/manifest#internal-crates) has the target `{ "kind": "internal-crate", "name": "codec" }`. [Testing](/docs/testing#the-json-result) lists the fields.
 
 With `bell test --list`, `listed` is `true`. Each entry in `tests` has only a `target` and a `name`. A list has no `counts` or `proof`.

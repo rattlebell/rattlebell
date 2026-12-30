@@ -50,6 +50,8 @@ const countSchema = z.int().nonnegative();
 
 const testSelectionSchema = z.object({
   name: packageNameSchema,
+  // The root for places in this package. Earlier versions of bell did not write it.
+  projectFolder: z.string().min(1).optional(),
   // What the call asked for, null for every target and for every name.
   target: testTargetSchema.nullable(),
   nameFilter: z.string().nullable(),
