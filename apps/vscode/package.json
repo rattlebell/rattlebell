@@ -77,6 +77,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.checkSources",
+        "title": "Check sources in Problems (bell build --check)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.checkProjects",
         "title": "Check contracts and show results in Problems (bell check)",
         "category": "rattlebell",
