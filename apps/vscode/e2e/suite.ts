@@ -265,8 +265,22 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
   });
   await workspace.openTextDocument(Uri.joinPath(folder.uri, '.vscode/settings.json'));
   report.isActiveAtOtherFile = await waitFor(() => extension.isActive, (active) => active);
+  await attempt('discover tests', async () =>
+  {
+    await commands.executeCommand('rattlebell.discoverTests');
+  });
+  // Discovery also leaves the manifest features asleep. VS Code publishes new test items in batches.
   await setTimeout(NO_START_WAIT_MS);
   report.isLoadedAtOtherFile = hasLoadedFeatures();
+
+  await attempt('Test Explorer', async () =>
+  {
+    if (workspace.isTrusted)
+    {
+      await commands.executeCommand('testing.runAll');
+      await commands.executeCommand('testing.reRunFailTests');
+    }
+  });
 
   const document = await workspace.openTextDocument(Uri.joinPath(folder.uri, 'rattlebell.json'));
 

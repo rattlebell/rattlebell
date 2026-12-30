@@ -3,7 +3,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 import { expect, it } from 'vitest';
 
 import manifest from '../package.json' with { type: 'json' };
-import { bellCommandKinds, PROJECT_TASK_TYPE } from './core/bell-command.ts';
+import { bellCommandKinds, DISCOVER_TESTS_COMMAND, PROJECT_TASK_TYPE } from './core/bell-command.ts';
 import { projectTaskActions } from './core/project-task.ts';
 import { settingNames } from './core/setting-names.ts';
 
@@ -28,7 +28,7 @@ it('puts the schema on the file name of the manifest', () =>
 it('contributes each command the extension registers', () =>
 {
   expect(commands.map((entry) => entry.command).toSorted())
-    .toEqual(bellCommandKinds.map((kind) => `rattlebell.${kind}`).toSorted());
+    .toEqual([...bellCommandKinds.map((kind) => `rattlebell.${kind}`), DISCOVER_TESTS_COMMAND].toSorted());
   expect(commands.every((entry) => entry.enablement === 'isWorkspaceTrusted')).toBe(true);
 });
 

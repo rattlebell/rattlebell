@@ -1,27 +1,13 @@
 import type { CancellationToken, WorkspaceFolder } from 'vscode';
 
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
-import { FileType, ProcessExecution, Task, TaskGroup, TaskScope, Uri, workspace } from 'vscode';
+import { ProcessExecution, Task, TaskGroup, TaskScope, workspace } from 'vscode';
 
 import type { ExtensionSettings } from './settings.ts';
 
 import { PROJECT_TASK_TYPE } from '../core/bell-command.ts';
 import { buildProjectTaskArguments, projectTaskActions } from '../core/project-task.ts';
+import { isProjectFolder } from './manifest-document.ts';
 import { readExtensionSettings } from './settings.ts';
-
-// Asking for tasks reads no manifest and starts no program.
-const isProjectFolder = async (folder: WorkspaceFolder, token: CancellationToken): Promise<boolean> =>
-{
-  if (!workspace.isTrusted || token.isCancellationRequested || folder.uri.scheme !== 'file')
-  {
-    return false;
-  }
-
-  const manifest = Uri.joinPath(folder.uri, MANIFEST_FILE_NAME);
-  const stat = await workspace.fs.stat(manifest).then((value) => value, () => undefined);
-
-  return stat !== undefined && (stat.type & FileType.File) !== 0 && !token.isCancellationRequested;
-};
 
 const planExecution = (
   folder: WorkspaceFolder,

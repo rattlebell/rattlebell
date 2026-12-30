@@ -1,0 +1,131 @@
+import type { ListedTest } from '@rattlebell/contract/test-command';
+
+import { internalCrateFolderNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { describe, expect, it } from 'vitest';
+
+import { describeTestCase, matchTestAnswers } from './test-answers.ts';
+import { groupProjectTests, planTestCalls, testCaseIdOf } from './test-plan.ts';
+
+const projectId = 'file:///project';
+const library: ListedTest = { target: { kind: 'library' }, name: 'tests::rounds' };
+const internal: ListedTest = {
+  target: { kind: 'internal-crate', name: internalCrateFolderNameSchema.parse('codec') },
+  name: library.name,
+};
+const other: ListedTest = { ...internal, name: 'tests::rounds_again' };
+const program: ListedTest = { target: { kind: 'program', name: programNameSchema.parse('serve') }, name: 'smoke' };
+const file: ListedTest = { target: { kind: 'test-file', name: testFileNameSchema.parse('serve') }, name: 'smoke' };
+const example: ListedTest = { target: { kind: 'documentation' }, name: 'src/lib.rt - halve (line 4)' };
+const tests = [library, internal, other, program, file, example];
+const groups = groupProjectTests(tests);
+const plan = (include?: string[], exclude: string[] = []): string[][] =>
+{
+  const calls = planTestCalls({
+    projectId: projectId,
+    groups: groups,
+    include: include === undefined ? undefined : new Set(include),
+    exclude: new Set(exclude),
+  });
+
+  return calls.map((call) => call.args);
+};
+
+describe('groupProjectTests', () =>
+{
+  it('shows as one choice the functions that --lib --exact can only run together', () =>
+  {
+    expect(groups.map((group) => group.label)).toEqual([
+      'Library and internal crates',
+      'Program serve',
+      'Test file serve',
+      'Documentation',
+    ]);
+    expect(groups[0]?.cases).toMatchObject([
+      { name: library.name, tests: [library, internal] },
+      { name: other.name, tests: [other] },
+    ]);
+    expect(testCaseIdOf(program)).not.toBe(testCaseIdOf(file));
+  });
+});
+
+describe('matchTestAnswers', () =>
+{
+  const cases = groupProjectTests([library, internal, other]).flatMap((group) => group.cases);
+
+  it('keeps the origins and each reason when a shared name covers several tests', () =>
+  {
+    expect(cases.map(describeTestCase)).toEqual(['library, crates/codec', 'crates/codec']);
+    expect(matchTestAnswers(cases, [
+      { ...other, outcome: 'left-out', reason: 'Unsupported' },
+      { ...internal, outcome: 'left-out', reason: null },
+      { ...library, outcome: 'passed' },
+    ])).toEqual([
+      { id: testCaseIdOf(library), passed: true, reasons: ['Ignored'], failures: [] },
+      { id: testCaseIdOf(other), passed: false, reasons: ['Unsupported'], failures: [] },
+    ]);
+  });
+
+  it.each([
+    { title: 'missing', answers: [library, other] },
+    { title: 'extra', answers: [...tests] },
+    { title: 'replaced', answers: [library, library, other] },
+    { title: 'renamed', answers: [library, internal, { ...other, name: 'changed' }] },
+  ])('refuses to assign the result where a test is $title', ({ answers }) =>
+  {
+    expect(() => matchTestAnswers(cases, answers.map((test) => ({ ...test, outcome: 'passed' })))).toThrow('Refresh');
+  });
+});
+
+describe('planTestCalls', () =>
+{
+  it('runs a whole project once, also when a child is selected too', () =>
+  {
+    expect(plan()).toEqual([[]]);
+    expect(plan([projectId, testCaseIdOf(program)])).toEqual([[]]);
+    expect(plan([projectId], [projectId])).toEqual([]);
+  });
+
+  it('never promotes a single selection to the whole group', () =>
+  {
+    expect(plan([testCaseIdOf(library), testCaseIdOf(internal)])).toEqual([
+      ['--lib', '--exact', '--', library.name],
+    ]);
+    expect(plan([testCaseIdOf(file)])).toEqual([['--test', 'serve', '--exact', '--', file.name]]);
+    expect(plan([testCaseIdOf(program)])).toEqual([['--bin', 'serve', '--exact', '--', program.name]]);
+    expect(plan([testCaseIdOf(example)])).toEqual([['--doc', '--', example.name]]);
+  });
+
+  it('respects exclusions in whole projects and individual targets', () =>
+  {
+    expect(plan(undefined, [testCaseIdOf(other), 'program:serve'])).toEqual([
+      ['--lib', '--exact', '--', library.name],
+      ['--test', 'serve'],
+      ['--doc'],
+    ]);
+    expect(plan(['library', testCaseIdOf(other)], [testCaseIdOf(library)])).toEqual([
+      ['--lib', '--exact', '--', other.name],
+    ]);
+    expect(plan([testCaseIdOf(library)], ['library'])).toEqual([]);
+  });
+
+  it('starts nothing for an empty selection or a folder with no tests', () =>
+  {
+    expect(plan([])).toEqual([]);
+    expect(plan(['other folder'])).toEqual([]);
+    expect(planTestCalls({ projectId: projectId, groups: [], include: undefined, exclude: new Set() })).toEqual([]);
+  });
+
+  it('refuses a filter that would also run an unselected example', () =>
+  {
+    const examples = [example, { ...example, name: `crates/codec/${example.name}` }];
+    const selection = {
+      projectId: projectId,
+      groups: groupProjectTests(examples),
+      include: new Set([testCaseIdOf(example)]),
+      exclude: new Set<string>(),
+    };
+
+    expect(() => planTestCalls(selection)).toThrow('another example');
+    expect(planTestCalls({ ...selection, include: undefined })).toMatchObject([{ args: [] }]);
+  });
+});

@@ -3,13 +3,15 @@ import type { ExtensionContext, TextDocument } from 'vscode';
 import { commands, tasks, window, workspace } from 'vscode';
 
 import type { ManifestFeatures } from './editor/manifest-features.ts';
+import type { TestExplorer } from './editor/test-explorer.ts';
 
-import { bellCommandKinds, PROJECT_TASK_TYPE } from './core/bell-command.ts';
+import { bellCommandKinds, DISCOVER_TESTS_COMMAND, PROJECT_TASK_TYPE } from './core/bell-command.ts';
 import { isManifestDocument } from './editor/manifest-document.ts';
 
 export const activate = (context: ExtensionContext): void =>
 {
   let loading: Promise<ManifestFeatures> | null = null;
+  let explorer: TestExplorer | undefined;
   let isFailureReported = false;
 
   const startFeatures = async (): Promise<ManifestFeatures> =>
@@ -71,6 +73,26 @@ export const activate = (context: ExtensionContext): void =>
     }));
   }
 
+  // Listing tests builds them. Only an explicit command enables the controller for this window.
+  context.subscriptions.push(commands.registerCommand(DISCOVER_TESTS_COMMAND, async () =>
+  {
+    if (!workspace.isTrusted)
+    {
+      void window.showErrorMessage('rattlebell discovers tests only in a trusted workspace.');
+
+      return;
+    }
+
+    const { startTestExplorer } = await import('./editor/test-explorer.ts');
+
+    if (explorer === undefined)
+    {
+      explorer = startTestExplorer();
+      context.subscriptions.push(explorer);
+    }
+
+    await explorer.discover();
+  }));
   context.subscriptions.push(tasks.registerTaskProvider(PROJECT_TASK_TYPE, {
     provideTasks: async (token) =>
     {

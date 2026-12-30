@@ -177,12 +177,49 @@ type EditorRun = {
   // The folder, the arguments, and the rattlebell.json the program of the user settings found, null where it never ran.
   bellRecord: string | null;
   testRecord: string | null;
+  explorerRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
   // Of the program the workspace names.
   workspaceBellRecord: string | null;
   registry: SpecRegistry;
   workspaceRegistry: SpecRegistry;
+};
+
+// Only the first project has a failure. Running that failure again should ask for just the one function.
+const buildTestAnswers = (recordFolder: string, firstPath: string): string =>
+{
+  const first = { target: { kind: 'library' }, name: 'tests::rounds' };
+  const second = { target: { kind: 'program', name: 'serve' }, name: 'smoke' };
+  const result = { name: 'app', target: null, nameFilter: null, durationMs: 42 };
+  const listing = { ...result, listed: true, tests: [first, second] };
+  const counts = { passed: 1, failed: 0, leftOut: 1 };
+  const passed = { ...first, outcome: 'passed' };
+  const ignored = { ...second, outcome: 'left-out', reason: null };
+  const run = { ...result, counts: counts, proof: null, tests: [passed, ignored] };
+  const failure = { crateName: 'app', message: 'assertion failed', place: null, printedText: 'before the panic' };
+  const failed = {
+    ...run,
+    counts: { ...counts, passed: 0, failed: 1 },
+    tests: [{ ...first, outcome: 'failed', failure: failure }, ignored],
+  };
+  const retry = { ...run, counts: { ...counts, leftOut: 0 }, tests: [passed] };
+  const answer = (value: unknown) => JSON.stringify({ ok: true, result: value });
+
+  return `if [ "$1" = test ] && [ "$2" = --json ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/explorer.txt'
+  case "$*" in
+    *--list) echo '${answer(listing)}' ;;
+    *--exact*) echo '${answer(retry)}' ;;
+    *)
+      if [ "$PWD" = '${firstPath}' ]; then
+        echo '${answer(failed)}'
+        exit 2
+      fi
+      echo '${answer(run)}' ;;
+  esac
+  exit 0
+fi`;
 };
 
 const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
@@ -203,7 +240,8 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   // In a folder below paired it succeeds only while the one beside it runs too.
   const bellFolder = await createSpecProgram(
     'bell',
-    `case "$PWD" in
+    `${buildTestAnswers(recordFolder, workspacePath)}
+case "$PWD" in
 */paired/*)
   touch started
   for _ in $(seq 100); do
@@ -312,6 +350,7 @@ ${outputChunks.join('')}`);
     secondProjectPath: secondProjectPath,
     bellRecord: await readFileText(bellRecordPath),
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
+    explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
@@ -384,6 +423,14 @@ it('helps in a trusted workspace and starts bell on the saved file', async () =>
   const run = await runEditor(true);
 
   expect(run.report.isTrusted).toBe(true);
+  expect(run.report.failures).toEqual([]);
+  const call = `test --json --offline --registry ${run.registry.url}`;
+  expect(run.explorerRecord).toBe(`${run.workspacePath}|${call} --list
+${run.secondProjectPath}|${call} --list
+${run.workspacePath}|${call}
+${run.secondProjectPath}|${call}
+${run.workspacePath}|${call} --lib --exact -- tests::rounds
+`);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     { folder: folder, name: 'bell check', group: null },
@@ -431,6 +478,7 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   const run = await runEditor(false);
 
   expect(run.report.isTrusted).toBe(false);
+  expect(run.explorerRecord).toBeNull();
   expect(run.testRecord).toBeNull();
   expect(run.report.installExitCodes).toEqual([]);
   expect(run.report.graphExitCodes).toEqual([]);

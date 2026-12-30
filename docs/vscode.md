@@ -1,6 +1,6 @@
 # VS Code
 
-This page explains how to install the extension of rattlebell for VS Code, which helps you edit `rattlebell.json`.
+This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks and use Test Explorer.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
@@ -69,6 +69,18 @@ To make `bell build` the default build task, put this in the project's `.vscode/
   ]
 }
 ```
+
+## Test Explorer
+
+1. Open a trusted folder with `rattlebell.json` at its root. Use a version of `bell` with [test listing](/docs/testing#choose-the-tests). Run `bell install` and make sure the [toolchain is available offline](/docs/offline).
+2. Save your changes. In the Command Palette, choose **rattlebell: Discover tests in Test Explorer (bell test --list)**. This builds and lists the tests in each local project without running them. Opening a folder by itself starts no test discovery.
+3. In Test Explorer, run a project, group or individual test. A failed assertion shows its message and links to the source when the compiler gives a location. Use **Rerun Failed Tests** to try the failures again.
+
+Discovery and runs use the files on disk and call `bell test` with `--offline`. The tests themselves run project code. Ignored tests stay skipped. Use **Refresh Tests** to pick up a new, renamed or removed test. After reopening the workspace, run the discovery command again.
+
+The library and its internal crates share `--lib`. Where several have a function with the same full name, `--exact` runs them together. They appear as one item with the crates listed beside it. Programs and test files each get a separate group.
+
+A documentation example uses its full name as a text filter. If that would also run a different example, the extension asks you to run the Documentation group together.
 
 ## The language Rattle
 

@@ -67,6 +67,12 @@
     ],
     "commands": [
       {
+        "command": "rattlebell.discoverTests",
+        "title": "Discover tests in Test Explorer (bell test --list)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.install",
         "title": "Install the dependencies (bell install)",
         "category": "rattlebell",

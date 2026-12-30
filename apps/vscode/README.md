@@ -28,6 +28,12 @@ From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint o
 
 The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
+## Test Explorer
+
+Save your changes, then choose **rattlebell: Discover tests in Test Explorer (bell test --list)** in a trusted workspace. This builds and lists the tests of each local project. Choose a test, a group or the whole project to run it. Use **Refresh Tests** after adding or renaming tests.
+
+Discovery and test runs use the files on disk and run `bell` offline. Install the project's dependencies and toolchain first. The extension leaves ignored tests out. See [Test Explorer](https://rattlebell.com/docs/vscode#test-explorer) for the selection rules.
+
 ## The language itself
 
 This extension knows the manifest, not the language. For Rattle sources it recommends the extension `RattleFoundation.rattle`. It works without it: where that extension is absent, a message offers once to show it, and nothing is installed by itself.
@@ -52,7 +58,7 @@ The extension sends no telemetry.
 
 ## What it runs
 
-The extension starts `bell` only for a command or task in a trusted workspace. Listing tasks starts no program. Palette commands save any open manifest they need first. Tasks follow the save settings of VS Code. `bell tree` and `bell why` read the local dependency graph offline. Other commands and tasks can contact the registry.
+The extension starts `bell` only in a trusted workspace, for a command, task or Test Explorer request. Listing tasks starts no program. The dependency commands save any open manifest they need first. Tasks follow the save settings of VS Code. `bell tree` and `bell why` read the local dependency graph offline. Other dependency commands and tasks can contact the registry.
 
 The setting `rattlebell.bellPath` names the program. A workspace cannot change it.
 

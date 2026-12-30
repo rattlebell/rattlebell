@@ -66,6 +66,8 @@ An internal crate has no `tests/` of its own. `bell test` refuses a folder such 
 
 ## Choose the tests
 
+In VS Code, [Test Explorer](/docs/vscode#test-explorer) can list the tests and run your selection.
+
 Use `bell test --list` to see the full names and targets before running a test. The compiler builds the selected test programs and lists the functions and examples without running them. A build error can still end the command.
 
 ```sh
