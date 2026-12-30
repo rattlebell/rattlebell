@@ -7,7 +7,6 @@ import type {
   StatedCapability,
   UnknownCapabilityReason,
 } from '@rattlebell/contract/capabilities';
-import type { PackageName } from '@rattlebell/contract/names';
 
 import type { CapabilitiesResult, ListedPackage } from '../resolve/capabilities/capability-list.ts';
 import type { CapabilityReview, GainedPackage } from '../resolve/capabilities/capability-review.ts';
@@ -21,7 +20,7 @@ import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
 import { formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, parseAsideProse, shouldShowDetail } from './blocks.ts';
-import { listFindingBlocks, listUnreadBlocks } from './finding-blocks.ts';
+import { formatReadList, formatReviewNotice, listFindingBlocks, listUnreadBlocks } from './finding-blocks.ts';
 import { formatPackageCount, listUncheckedBlocks } from './install-report.ts';
 import { formatPackageMove } from './package-changes.ts';
 
@@ -37,9 +36,6 @@ const unknownReasonTexts: Record<UnknownCapabilityReason, string> = {
   'incomplete-contract': 'the compiler could not read a contract it inherits',
   'not-proved': 'it is not proved, and only a proof finds IO that nothing marks',
 };
-
-// A person reads this many names in a line without --verbose.
-const LISTED_NAME_MAX_COUNT = 5;
 
 // What a line calls a capability that is absent or unknown. What is known of any IO holds for the IO of a contract too,
 // so that one gets no line of its own, null, and where it is present any IO is the rest.
@@ -116,15 +112,6 @@ const listOwnNodes = (own: CapabilityFinding[], reader: OutputReader): TreeNode[
   return [...presentNodes, ...unknownNodes, ...listAbsentNodes(own)];
 };
 
-const formatNames = (names: PackageName[], reader: OutputReader): string =>
-{
-  return formatLimitedList({
-    texts: names.map(formatPackageDisplayName),
-    limit: shouldShowDetail(reader) ? names.length : LISTED_NAME_MAX_COUNT,
-    separator: ', ',
-  });
-};
-
 // None where nothing below the package does anything, as below one without a dependency.
 const listInheritedNodes = (inherited: InheritedCapability[], reader: OutputReader): TreeNode[] =>
 {
@@ -135,7 +122,7 @@ const listInheritedNodes = (inherited: InheritedCapability[], reader: OutputRead
       return [];
     }
 
-    const namesText = formatNames(entry.packages, reader);
+    const namesText = formatReadList(entry.packages.map(formatPackageDisplayName), reader);
 
     if (entry.state === 'present')
     {
@@ -205,7 +192,7 @@ const formatGainedPackage = (gained: GainedPackage): string =>
 
   return gained.previousVersion === gained.version
     ? `${versionText}, with other sources in or below it`
-    : formatPackageMove(gained.name, gained.previousVersion, gained.version);
+    : formatPackageMove({ name: gained.name, from: gained.previousVersion, to: gained.version });
 };
 
 // null for a gain another one of the package speaks for.
@@ -263,11 +250,6 @@ export const listCapabilityReviewBlocks = (review: CapabilityReview): Block[] =>
 // The one line before the files of the project are written; null where nothing was gained.
 export const formatCapabilityNotice = (review: CapabilityReview): string | null =>
 {
-  if (review.gained.length === 0)
-  {
-    return null;
-  }
-
   const packageTexts = review.gained.map((gained) =>
   {
     const gainTexts = gained.gains.map((gain) => findGainText(gain, gained.gains)).filter((text) => text !== null);
@@ -275,7 +257,5 @@ export const formatCapabilityNotice = (review: CapabilityReview): string | null 
     return `${formatGainedPackage(gained)} (${gainTexts.join(', ')})`;
   });
 
-  return `Gained a capability: ${
-    formatLimitedList({ texts: packageTexts, limit: LISTED_NAME_MAX_COUNT, separator: '; ' })
-  }`;
+  return formatReviewNotice('Gained a capability', packageTexts);
 };

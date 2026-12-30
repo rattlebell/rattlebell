@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { StatusState } from './blocks.ts';
+import type { OutputReader, StatusState } from './blocks.ts';
 import type { FindingGroup, GroupedFindings } from './finding-blocks.ts';
 
 import { buildStatus, parseAsideProse } from './blocks.ts';
 import {
+  formatReadList,
+  formatReviewNotice,
   getFindingsExitStatus,
   getGroupedFindingsExitStatus,
   groupFindings,
@@ -146,6 +148,37 @@ describe('listUnreadBlocks', () =>
   it('answers no block without an entry', () =>
   {
     expect(listUnreadBlocks('Could not read 0 packages', [])).toEqual([]);
+  });
+});
+
+describe('formatReadList', () =>
+{
+  const texts = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const personReader: OutputReader = { form: 'person', isVerbose: false, platform: 'linux' };
+  const verboseReader: OutputReader = { form: 'person', isVerbose: true, platform: 'linux' };
+
+  it('names the first five with the count of the rest for a person, and every text with --verbose', () =>
+  {
+    expect(formatReadList(texts, personReader)).toBe('a, b, c, d, e, and 1 more');
+    expect(formatReadList(texts, verboseReader)).toBe('a, b, c, d, e, f');
+  });
+});
+
+describe('formatReviewNotice', () =>
+{
+  it('names the packages after the label, and answers null for none', () =>
+  {
+    expect(formatReviewNotice('Gained a capability', ['a 1.0.0', 'b 2.0.0'])).toBe(
+      'Gained a capability: a 1.0.0; b 2.0.0',
+    );
+    expect(formatReviewNotice('Gained a capability', [])).toBeNull();
+  });
+
+  it('counts the packages past the limit', () =>
+  {
+    expect(formatReviewNotice('Weakens a contract, or may', ['a', 'b', 'c', 'd', 'e', 'f'])).toBe(
+      'Weakens a contract, or may: a; b; c; d; e, and 1 more',
+    );
   });
 });
 
