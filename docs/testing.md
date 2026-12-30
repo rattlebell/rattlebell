@@ -135,6 +135,8 @@ By default, `bell test` ends with 0 when a project has no tests, a name matches 
 
 Use `--fail-on-empty` in a CI job that needs to run at least one test. For example, `bell test --lib --fail-on-empty rounds` ends with 2 if the library no longer has a matching test or every match is marked `#[ignore]`. Add `--include-ignored` to run those matches too.
 
+On [GitHub Actions](/docs/ci#running-the-tests), the error annotation for a failed test gives its name, target and failure message. The log also shows what the test printed. With `--json`, both streams stay free of annotations.
+
 In a package named `app`, and in one that depends on such a package, directly or through another, the examples in the docs are left out, and a line says so. The toolchain builds each example under that very name, so none of them compiles there. The other tests run.
 
 ## Where a test runs
@@ -157,11 +159,11 @@ A test may run as long as it likes: `bell test` sets no limit, and Ctrl-C stops 
 
 ## The JSON result
 
-With `--list --json`, the result includes `listed` set to `true`, the project name, the selection and `durationMs`. Each entry in `tests` has just a `target` and a `name`. A listing has no outcomes, counts or proof.
+With `--list --json`, the result includes `listed` set to `true`, the project name, `projectFolder`, the selection and `durationMs`. Each entry in `tests` has just a `target` and a `name`. A listing has no outcomes, counts or proof.
 
 A run with `--json` returns the following fields.
 
-- `name`: the name of the project;
+- `name` gives the project name and `projectFolder` gives the absolute path to the folder containing its manifest. Resolve a failure path here only when its `crateName` matches `name`.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `exact` is `true` only with `--exact`, and `ignoredOnly` is `true` only with `--ignored`. Each field is absent otherwise.
 - `durationMs`: how long the run took, in milliseconds;

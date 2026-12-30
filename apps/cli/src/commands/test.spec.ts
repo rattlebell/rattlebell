@@ -25,6 +25,7 @@ import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sour
 
 import { buildErrorBlocks } from '../output/error-view.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecPerson, drawSpecPlain, drawSpecResult } from '../testing/drawn-output.ts';
 import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/internal-crates.ts';
@@ -39,6 +40,7 @@ import {
   specTrustingAnswer,
 } from '../testing/proof-system.ts';
 import { checkCommand } from './check.ts';
+import { commands } from './index.ts';
 import { testCommand } from './test.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -199,7 +201,7 @@ describe('testCommand', () =>
       await testCommand.run(buildInput(), { ...project.context, now: () => times.shift() ?? new Date(0) }),
     );
 
-    expect(result).toEqual(buildResult([...passedTests, leftOutTest]));
+    expect(result).toEqual(buildResult([...passedTests, leftOutTest], { projectFolder: project.projectFolderPath }));
     expect(result).toHaveProperty('counts', { passed: 2, failed: 0, leftOut: 1 });
     expect(testCommand.exitStatus?.(result)).toBe(0);
     expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test' }]);
@@ -268,7 +270,14 @@ describe('testCommand', () =>
     expect(run.exitStatus).toBe(0);
     expect(readTestDocument(run)).toMatchObject({
       ok: true,
-      result: { listed: true, exact: true, ignoredOnly: true, nameFilter: 'tests::rounds', tests: tests },
+      result: {
+        listed: true,
+        projectFolder: project.projectFolderPath,
+        exact: true,
+        ignoredOnly: true,
+        nameFilter: 'tests::rounds',
+        tests: tests,
+      },
     });
     expect(run.stdout).not.toContain('"proof"');
     expect(run.stdout).not.toContain('"counts"');
@@ -332,6 +341,96 @@ describe('testCommand', () =>
     expect(result.target).toEqual({ kind: 'library' });
   });
 
+  it('annotates just the failed tests at the sources of this package, once per failure', async () =>
+  {
+    const target = { kind: 'internal-crate', name: internalCrateFolderNameSchema.parse('codec') } as const;
+    const place = { path: 'crates/codec/src/lib.rt', line: 12, column: 3 };
+    const project = await setUp(buildTestedOutcome([
+      ...passedTests,
+      leftOutTest,
+      failedTest,
+      { ...failedTest, target: target, failure: { ...failedTest.failure, place: place } },
+    ]));
+    const result = getSpecValue(await testCommand.run(buildInput(), project.context));
+
+    expect(testCommand.annotations?.(result)).toEqual([
+      {
+        level: 'error',
+        title: 'tests::rounds in the library failed',
+        message: failedTest.failure.message,
+        place: { filePath: join(project.projectFolderPath, 'src/lib.rt'), line: 22, column: 9 },
+      },
+      {
+        level: 'error',
+        title: 'tests::rounds in the internal crate codec failed',
+        message: failedTest.failure.message,
+        place: { filePath: join(project.projectFolderPath, place.path), line: 12, column: 3 },
+      },
+    ]);
+  });
+
+  it('keeps failures without a local place on the step, naming the package of a dependency', () =>
+  {
+    const result = buildResult([
+      { ...failedTest, failure: { ...failedTest.failure, crateName: GEOMETRY } },
+      { ...failedTest, failure: { ...failedTest.failure, place: null, message: 'expected a panic' } },
+    ], { projectFolder: '/project' });
+
+    expect(testCommand.annotations?.(result)).toEqual([
+      {
+        level: 'error',
+        title: 'tests::rounds in the library failed',
+        message: `geometry src/lib.rt:22:9: ${failedTest.failure.message}`,
+      },
+      { level: 'error', title: 'tests::rounds in the library failed', message: 'expected a panic' },
+    ]);
+  });
+
+  it('annotates a requirement to run a test only when the run missed it', () =>
+  {
+    const listing: TestListing = {
+      name: APP,
+      target: null,
+      nameFilter: null,
+      durationMs: 20,
+      listed: true,
+      tests: [],
+    };
+    expect(testCommand.annotations?.(listing)).toEqual([]);
+    expect(testCommand.annotations?.(buildResult([]))).toEqual([]);
+    expect(testCommand.annotations?.(buildResult([...passedTests, leftOutTest]))).toEqual([]);
+    expect(testCommand.annotations?.(buildResult([leftOutTest], { emptyRunFailed: true }))).toEqual([
+      { level: 'error', title: 'No test ran', message: '--fail-on-empty requires at least one test to run' },
+    ]);
+  });
+
+  it('sends bounded test annotations to an Actions log, leaving JSON alone', async () =>
+  {
+    const message = 'left: 100%\nright: 99%\n' + 'x'.repeat(5000) + 'beyond the limit';
+    const project = await setUp(
+      buildTestedOutcome([{ ...failedTest, failure: { ...failedTest.failure, message: message } }]),
+    );
+    const run = (format: string) =>
+      runSpecBell({
+        argv: ['test', format],
+        env: { GITHUB_ACTIONS: 'true' },
+        commandEntries: commands,
+        buildContext: ({ report }) => Promise.resolve({ success: true, value: { ...project.context, report: report } }),
+      });
+    const text = await run('--plain');
+
+    expect(text.exitStatus).toBe(2);
+    expect(text.stderr).toContain('title=tests%3A%3Arounds in the library failed::left: 100%25%0Aright: 99%25%0A');
+    expect(text.stderr).not.toContain('beyond the limit');
+    expect(text.stderr).not.toContain('before the panic');
+    expect(text.stdout).not.toContain('::error');
+
+    const json = await run('--json');
+    expect(json.exitStatus).toBe(2);
+    expect(json.stderr).not.toContain('::error');
+    expect(readTestDocument(json)).toMatchObject({ ok: true, result: { tests: [{ failure: { message: message } }] } });
+  });
+
   it('answers a failed test with the exit status 2, and all it printed under --json', async () =>
   {
     const longFailedTest: TestAnswer = {
@@ -345,7 +444,7 @@ describe('testCommand', () =>
     expect(run.exitStatus).toBe(2);
     expect(readTestDocument(run)).toEqual({
       ok: true,
-      result: buildResult([longFailedTest], { durationMs: 0 }),
+      result: buildResult([longFailedTest], { projectFolder: project.projectFolderPath, durationMs: 0 }),
     });
   });
 
@@ -358,7 +457,10 @@ describe('testCommand', () =>
     expect(run.exitStatus).toBe(0);
     expect(readTestDocument(run)).toEqual({
       ok: true,
-      result: buildResult([...uncompiledExamples, leftOutTest], { durationMs: 0 }),
+      result: buildResult([...uncompiledExamples, leftOutTest], {
+        projectFolder: project.projectFolderPath,
+        durationMs: 0,
+      }),
     });
   });
 
@@ -391,7 +493,10 @@ describe('testCommand', () =>
     const run = await runSpecBellInContext(project.context, ['test', '--fail-on-empty', '--json']);
 
     expect(run.exitStatus).toBe(status);
-    expect(readTestDocument(run)).toEqual({ ok: true, result: buildResult(tests, { durationMs: 0 }) });
+    expect(readTestDocument(run)).toEqual({
+      ok: true,
+      result: buildResult(tests, { projectFolder: project.projectFolderPath, durationMs: 0 }),
+    });
   });
 
   it('answers with the proof bell check made of the same sources', async () =>
