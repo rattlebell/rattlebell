@@ -24,7 +24,9 @@ From the Command Palette, choose a command to run in a visible terminal.
 
 To see why a package is in the tree, put the cursor on its name or value in `rattlebell.json` and choose **Explain a dependency**. With no single entry selected, the command asks for a package name. You can also name an indirect dependency there.
 
-The commands need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
+From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint or check the formatting of a project. The extension offers tasks for each trusted local workspace folder with a `rattlebell.json` at its root. **Tasks: Run Build Task** and **Tasks: Run Test Task** also offer `bell build` and `bell test`. See [Project tasks](https://rattlebell.com/docs/vscode#project-tasks) to set a default.
+
+The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
 ## The language itself
 
@@ -50,7 +52,7 @@ The extension sends no telemetry.
 
 ## What it runs
 
-The extension starts `bell` only when you call a command in a trusted workspace. It saves any open manifest the command needs first. `bell tree` and `bell why` read the local dependency graph offline. The other commands can contact the registry.
+The extension starts `bell` only for a command or task in a trusted workspace. Listing tasks starts no program. Palette commands save any open manifest they need first. Tasks follow the save settings of VS Code. `bell tree` and `bell why` read the local dependency graph offline. Other commands and tasks can contact the registry.
 
 The setting `rattlebell.bellPath` names the program. A workspace cannot change it.
 

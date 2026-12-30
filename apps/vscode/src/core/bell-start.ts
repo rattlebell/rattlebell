@@ -21,6 +21,12 @@ type BellStartVariable = {
 
 export type BellStart = BellStartReady | BellStartVariable;
 
+// VS Code replaces a variable such as ${command:id} in a task, and has no way to escape one.
+export const holdsTaskVariable = (values: string[]): boolean =>
+{
+  return values.some((text) => text.includes('${'));
+};
+
 export const planBellStart = (params: {
   command: BellCommand;
   registryOrigin: string;
@@ -29,8 +35,7 @@ export const planBellStart = (params: {
 {
   const bellArguments = buildBellArguments(params.command, params.registryOrigin);
 
-  // VS Code replaces a variable such as ${command:id} in a task, and has no way to escape one.
-  if ([params.folderPath, ...bellArguments].some((text) => text.includes('${')))
+  if (holdsTaskVariable([params.folderPath, ...bellArguments]))
   {
     return { kind: 'holds-variable' };
   }

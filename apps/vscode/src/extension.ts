@@ -1,10 +1,10 @@
 import type { ExtensionContext, TextDocument } from 'vscode';
 
-import { commands, window, workspace } from 'vscode';
+import { commands, tasks, window, workspace } from 'vscode';
 
 import type { ManifestFeatures } from './editor/manifest-features.ts';
 
-import { bellCommandKinds } from './core/bell-command.ts';
+import { bellCommandKinds, PROJECT_TASK_TYPE } from './core/bell-command.ts';
 import { isManifestDocument } from './editor/manifest-document.ts';
 
 export const activate = (context: ExtensionContext): void =>
@@ -71,6 +71,20 @@ export const activate = (context: ExtensionContext): void =>
     }));
   }
 
+  context.subscriptions.push(tasks.registerTaskProvider(PROJECT_TASK_TYPE, {
+    provideTasks: async (token) =>
+    {
+      const { listProjectTasks } = await import('./editor/project-tasks.ts');
+
+      return listProjectTasks(token);
+    },
+    resolveTask: async (task, token) =>
+    {
+      const { resolveProjectTask } = await import('./editor/project-tasks.ts');
+
+      return resolveProjectTask(task, token);
+    },
+  }));
   context.subscriptions.push(workspace.onDidOpenTextDocument((document) => void loadForDocument(document)));
   workspace.textDocuments.forEach((document) => void loadForDocument(document));
 };

@@ -173,8 +173,10 @@ const readFileText = (path: string): Promise<string | null> =>
 type EditorRun = {
   report: SuiteReport;
   workspacePath: string;
+  secondProjectPath: string;
   // The folder, the arguments, and the rattlebell.json the program of the user settings found, null where it never ran.
   bellRecord: string | null;
+  testRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
   // Of the program the workspace names.
@@ -191,6 +193,9 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   const workspaceRegistry = await startSpecRegistry({});
   const recordFolder = await createTemporaryFolder();
   const workspacePath = await createTemporaryFolder();
+  const secondProjectPath = join(recordFolder, 'other project');
+  const emptyPath = join(recordFolder, 'empty');
+  const workspaceFile = join(recordFolder, 'projects.code-workspace');
   const userDataPath = await createTemporaryFolder();
   const reportPath = join(recordFolder, 'report.json');
   const bellRecordPath = join(recordFolder, 'bell.txt');
@@ -208,7 +213,7 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   exit 1;;
 esac
 case "$1" in
-tree|why)
+tree|why|test)
   { pwd;printf '%s\\n' "$@"; } > '${recordFolder}'/"$1".txt
   exit 0;;
 esac
@@ -237,6 +242,23 @@ esac
   await mkdir(join(workspacePath, '.vscode'));
   await writeFile(join(workspacePath, '.vscode/settings.json'), JSON.stringify(workspaceSettings));
   await writeFile(join(workspacePath, 'rattlebell.json'), manifestText);
+  await mkdir(join(secondProjectPath, '.vscode'), { recursive: true });
+  await writeFile(join(secondProjectPath, 'rattlebell.json'), '{}');
+  await writeFile(
+    join(secondProjectPath, '.vscode/tasks.json'),
+    JSON.stringify({
+      version: '2.0.0',
+      tasks: [{ type: 'rattlebell-project', action: 'build', group: { kind: 'build', isDefault: true } }],
+    }),
+  );
+  await mkdir(join(emptyPath, 'rattlebell.json'), { recursive: true });
+  await writeFile(
+    workspaceFile,
+    JSON.stringify({
+      folders: [workspacePath, secondProjectPath, emptyPath].map((path) => ({ path: path })),
+      settings: workspaceSettings,
+    }),
+  );
 
   for (const name of ['first', 'second'])
   {
@@ -265,7 +287,7 @@ esac
     // Off, VS Code trusts every workspace.
     enableWorkspaceTrust: !isTrusted,
     launchArgs: [
-      workspacePath,
+      isTrusted ? workspaceFile : workspacePath,
       '--disable-extensions',
       '--user-data-dir',
       userDataPath,
@@ -287,7 +309,9 @@ ${outputChunks.join('')}`);
     // The suite writes its report by this type.
     report: JSON.parse(reportText) as SuiteReport,
     workspacePath: workspacePath,
+    secondProjectPath: secondProjectPath,
     bellRecord: await readFileText(bellRecordPath),
+    testRecord: await readFileText(join(recordFolder, 'test.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
@@ -360,6 +384,21 @@ it('helps in a trusted workspace and starts bell on the saved file', async () =>
   const run = await runEditor(true);
 
   expect(run.report.isTrusted).toBe(true);
+  expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
+    { folder: folder, name: 'bell build', group: 'build' },
+    { folder: folder, name: 'bell check', group: null },
+    { folder: folder, name: 'bell fmt --check', group: null },
+    { folder: folder, name: 'bell lint', group: null },
+    { folder: folder, name: 'bell prove', group: null },
+    { folder: folder, name: 'bell test', group: 'test' },
+  ]));
+  expect(run.report.defaultBuildFolders).toEqual([1]);
+  expect(run.report.testExitCodes).toEqual([0]);
+  expect(run.testRecord).toBe(`${run.secondProjectPath}
+test
+--registry
+${run.registry.url}
+`);
   expect(run.report.installExitCodes).toEqual([0]);
   expect(run.report.graphExitCodes).toEqual([0, 0]);
   expect(run.report.pairedExitCodes).toEqual([0, 0]);
@@ -392,6 +431,7 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   const run = await runEditor(false);
 
   expect(run.report.isTrusted).toBe(false);
+  expect(run.testRecord).toBeNull();
   expect(run.report.installExitCodes).toEqual([]);
   expect(run.report.graphExitCodes).toEqual([]);
   expect(run.report.pairedExitCodes).toEqual([]);

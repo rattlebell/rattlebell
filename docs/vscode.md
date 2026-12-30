@@ -45,6 +45,31 @@ The id of the extension is `rattlebell.rattlebell`. An older file has the id `ra
 code --uninstall-extension rattlebell.rattlebell-vscode
 ```
 
+## Project tasks
+
+Open the folder that holds `rattlebell.json`. In a trusted workspace, choose **Tasks: Run Task** from the Command Palette, then **rattlebell**. Each local workspace folder with a manifest at its root gets its own tasks. Listing them starts no program.
+
+- `bell build` and `bell test` also appear under **Tasks: Run Build Task** and **Tasks: Run Test Task**.
+- `bell check` gives a proof verdict. `bell prove` shows the goals still open.
+- `bell lint` shows the lints of the compiler. `bell fmt --check` checks the formatting without rewriting a file.
+
+The tasks run in the folder of the project and read the files on disk. Save your changes first if VS Code does not save before a task. [Install the CLI](/docs/install-the-cli) and set `rattlebell.bellPath` in your user settings if `bell` is outside your path.
+
+To make `bell build` the default build task, put this in the project's `.vscode/tasks.json`. If you already have tasks, add the entry to the existing list.
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "rattlebell-project",
+      "action": "build",
+      "group": { "kind": "build", "isDefault": true }
+    }
+  ]
+}
+```
+
 ## The language Rattle
 
 The extension knows the manifest alone. For the Rattle sources, install `RattleFoundation.rattle`. Each works without the other.

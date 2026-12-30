@@ -31,7 +31,8 @@
   "main": "./extension.cjs",
   "activationEvents": [
     "onLanguage:json",
-    "onLanguage:jsonc"
+    "onLanguage:jsonc",
+    "onTaskType:rattlebell-project"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -44,6 +45,20 @@
     }
   },
   "contributes": {
+    "taskDefinitions": [
+      {
+        "type": "rattlebell-project",
+        "when": "processExecutionSupported && isWorkspaceTrusted",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["build", "test", "check", "prove", "lint", "fmt --check"],
+            "description": "What bell runs in the folder of the project."
+          }
+        }
+      }
+    ],
     "jsonValidation": [
       {
         "fileMatch": "rattlebell.json",
@@ -101,7 +116,7 @@
           "type": "string",
           "default": "bell",
           "scope": "machine",
-          "description": "The program the commands start: bell, or the path of it."
+          "description": "The program the commands and tasks start, either bell or the path of it."
         }
       }
     }
