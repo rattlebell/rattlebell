@@ -1,6 +1,6 @@
 # VS Code
 
-This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, format a file, inspect lints and proofs, and use Test Explorer.
+This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, format a file, find source errors, inspect lints and proofs, and use Test Explorer.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
@@ -91,6 +91,14 @@ Open the folder that holds `rattlebell.json` in a trusted workspace. With a `.rt
 The extension passes the text to [bell fmt --stdin](/docs/formatting#format-in-an-editor) offline, using the [toolchain of the project](/docs/toolchains). Install the toolchain first. The result is one edit. Review it, undo it or save it as usual.
 
 If you edit the file while the formatter runs, cancel the command or get an error, the extension leaves your text alone. The command keeps your default formatter and your format-on-save settings as they are.
+
+## Source errors in Problems
+
+Run `bell install` and [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests) before you go offline. Save the files and choose **rattlebell: Check sources in Problems (bell build --check)** in the Command Palette.
+
+The extension runs [bell build --check](/docs/building#check-the-sources-without-building-a-program) offline in each trusted local workspace folder with a `rattlebell.json` at its root. This checks the types of the saved sources, leaves built programs untouched and needs no proof kit. For the proof verdict use [bell check](#proofs-in-problems).
+
+Choose a source error in **Problems** to jump to the line. Look under **bell build --check** in **Output** for the suggested fix and errors in dependencies. Editing a file clears its errors. After saving, run the command again to replace the source errors without clearing lints or proof results.
 
 ## Lints in Problems
 

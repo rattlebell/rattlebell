@@ -46,6 +46,14 @@ it('contributes each command the extension registers', () =>
   expect(commands.every((entry) => entry.enablement === 'isWorkspaceTrusted')).toBe(true);
 });
 
+it('keeps compiler errors apart from proof and lint findings', () =>
+{
+  const id = 'rattlebell.checkSources';
+
+  expect(problemCommands).toContainEqual({ id: id, command: 'build --check', collection: 'sources' });
+  expect(commands.find((entry) => entry.command === id)?.title).toContain('bell build --check');
+});
+
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());

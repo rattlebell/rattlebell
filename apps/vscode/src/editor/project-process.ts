@@ -74,7 +74,7 @@ export const reportsSameFolder = async (folderPath: string, reported: string): P
 // Never infer success from the exit status alone. Several statuses carry usable results.
 export const callProjectCommand = async <TResult>(
   params: ProjectCall & {
-    command: 'test' | 'lint' | 'strength' | 'check' | 'prove' | 'fmt';
+    command: 'build --check' | 'test' | 'lint' | 'strength' | 'check' | 'prove' | 'fmt';
     inputText?: string;
     args: string[];
     read: (document: unknown) => Document<TResult> | undefined;
@@ -92,7 +92,7 @@ export const callProjectCommand = async <TResult>(
     gatherChildProcess({
       command: [
         params.bellPath,
-        params.command,
+        ...(params.command === 'build --check' ? ['build', '--check'] : [params.command]),
         '--json',
         '--offline',
         '--registry',

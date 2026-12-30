@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { checkedBuildJsonDocumentSchema } from '@rattlebell/contract/build-command';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
@@ -294,7 +295,7 @@ describe('buildCommand', () =>
     const run = await runSpecBellInContext(project.context, ['build', '--json', '--check', '--release', '--bin=serve']);
 
     expect(run.exitStatus).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({
+    expect(checkedBuildJsonDocumentSchema.parse(JSON.parse(run.stdout))).toMatchObject({
       ok: true,
       result: { checkOnly: true, mode: 'release', selectedProgram: 'serve', programs: [], outputPath: null },
     });

@@ -1,7 +1,7 @@
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
+import type { BuildResultBase, BuildResultChecked } from '@rattlebell/contract/build-command';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { BuildMode, FunctionCounts, ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProgramName } from '@rattlebell/contract/names';
+import type { FunctionCounts, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { BarPart, Block, NextStep, OutputReader } from '../output/blocks.ts';
@@ -27,20 +27,6 @@ import {
 } from '../toolchain/project-build.ts';
 import { openProgramBuild } from '../toolchain/project-run.ts';
 
-type BuildResultBase = {
-  // Of the package at the root of the project.
-  name: PackageName;
-  // release for bell build --release.
-  mode: BuildMode;
-  target: CompilerTarget;
-  // Absolute, the folder of --compiler; null for a build with the toolchain the project pins.
-  compilerFolderPath: string | null;
-  // Of the build alone, without what bell downloaded or waited for before it.
-  durationMs: number;
-  // null where the compiler did not say them in a form bell knows.
-  functions: FunctionCounts | null;
-};
-
 type BuildResultProgram = {
   name: ProgramName;
   outputPath: string;
@@ -61,13 +47,6 @@ type BuildResultPrograms = BuildResultBase & {
 
 // The project is a library without a program, so the build leaves none.
 type BuildResultLibrary = BuildResultBase & {
-  outputPath: null;
-  programs: [];
-};
-
-type BuildResultChecked = BuildResultBase & {
-  checkOnly: true;
-  selectedProgram?: ProgramName;
   outputPath: null;
   programs: [];
 };

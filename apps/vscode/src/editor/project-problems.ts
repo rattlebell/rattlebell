@@ -16,6 +16,7 @@ import { ProjectSourceError } from './project-process.ts';
 import { callBellProof } from './proof-process.ts';
 import { readProjectProgram } from './settings.ts';
 import { createSourceLocationReader } from './source-location.ts';
+import { checkBellSources } from './source-process.ts';
 import { callBellStrength } from './strength-process.ts';
 
 type Command = ProblemCommand['command'];
@@ -23,6 +24,7 @@ type Command = ProblemCommand['command'];
 export type ProjectProblems = Disposable & { refresh: (command: Command) => Promise<void>; };
 
 const done: Record<Command, string> = {
+  'build --check': 'bell build --check accepted the saved sources. Run bell check to verify contracts.',
   lint: 'bell lint found no lints in the saved sources.',
   strength: 'bell strength found no unmarked loose contracts or open questions. Run bell check to verify the code.',
   check: 'bell check accepted every package in the saved projects.',
@@ -88,6 +90,10 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
 
       switch (command)
       {
+        case 'build --check':
+          await checkBellSources(call);
+          problems = [];
+          break;
         case 'lint':
           problems = (await callBellLint(call)).lints.map(describeLint);
           break;
@@ -133,7 +139,13 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
 export const startProjectProblems = (kind: ProblemCommand['collection']): ProjectProblems =>
 {
   const collection = languages.createDiagnosticCollection(`rattlebell.${kind}`);
-  const output = window.createOutputChannel(kind === 'proof' ? 'bell proofs' : `bell ${kind}`);
+  const outputNames: Record<ProblemCommand['collection'], string> = {
+    proof: 'bell proofs',
+    lint: 'bell lint',
+    strength: 'bell strength',
+    sources: 'bell build --check',
+  };
+  const output = window.createOutputChannel(outputNames[kind]);
   let active: AbortController | undefined;
   const edited = new Set<string>();
 
@@ -167,7 +179,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
 
     if (active !== undefined)
     {
-      const activity = kind === 'proof' ? 'A proof' : `bell ${kind}`;
+      const activity = kind === 'proof' ? 'A proof' : output.name;
       void window.showWarningMessage(`${activity} is already running. Wait for it to finish or cancel it first.`);
 
       return;
