@@ -6,7 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
-import { findPrivatePackageRefusal } from '@rattlebell/archive/rules';
+import { findPrivatePackageRefusal, formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { fetchAnswer } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
@@ -75,21 +75,28 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
 // The allowlist applies below these folders too. Give one example of each from the archive itself.
 const reportPackedFiles = (paths: string[], report: ReportCommandEvent): void =>
 {
-  const examples = new Set([
+  const examples = [
     paths.find((path) => path.startsWith('node_modules/')),
     paths.find((path) => path.startsWith('target/')),
-    paths.find((path) => path.endsWith(`/${MANIFEST_FILE_NAME}`)),
-  ].filter((path) => path !== undefined));
+  ].filter((path) => path !== undefined);
 
-  if (examples.size > 0)
+  if (examples.length > 0)
   {
     report({
       kind: 'notice',
       text: `The package includes ${
-        [...examples].join(', ')
+        examples.join(', ')
       }. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run \`bell publish --dry-run\` to see every file.`,
     });
   }
+};
+
+const formatNestedPackagesLeftOutNotice = (nestedPackagePaths: string[]): string =>
+{
+  // Someone else may have named a folder, so no character of it may steer the terminal that shows the notice.
+  const pathsText = nestedPackagePaths.map((nestedPackagePath) => formatAsciiJsonString(nestedPackagePath)).join(', ');
+
+  return `The package is packed without ${pathsText}, since a folder with a ${MANIFEST_FILE_NAME} of its own is another package, which is published from there.`;
 };
 
 const findFailedProofRefusal = (manifest: ProjectManifest): BellError | null =>
@@ -310,6 +317,11 @@ export const packPublishableProject = async (params: {
   if (unsafeNames.length > 0)
   {
     params.report({ kind: 'notice', text: formatUnsafeDependenciesPackedNotice(unsafeNames) });
+  }
+
+  if (packed.value.nestedPackagePaths.length > 0)
+  {
+    params.report({ kind: 'notice', text: formatNestedPackagesLeftOutNotice(packed.value.nestedPackagePaths) });
   }
 
   return packed;
