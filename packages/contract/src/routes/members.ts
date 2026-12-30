@@ -33,7 +33,11 @@ const buildMemberRoute = <TRoute extends JsonRouteEntry & { method: 'GET'; maxAg
 };
 
 // A private package has no route of its downloads or its stars.
-const memberPackageListingSchema = packageListingSchema.omit({ weeklyDownloads: true, starCount: true });
+const memberPackageListingSchema = packageListingSchema.omit({
+  weeklyDownloads: true,
+  totalWeeklyDownloads: true,
+  starCount: true,
+});
 
 export type MemberPackageListing = z.infer<typeof memberPackageListingSchema>;
 
