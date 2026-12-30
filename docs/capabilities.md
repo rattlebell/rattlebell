@@ -91,7 +91,7 @@ http 2.1.0, new: any IO, by http::connect in src/client.rt:40:1, and 6 more
 A capability is no fault. Look at the function before you trust the version; `bell capabilities --verbose` names each one
 ```
 
-The warning refuses nothing and asks nothing: the command goes on and writes its files. The question of `bell audit --fix` comes before the download, so its plan does not hold the warning yet.
+The warning refuses nothing and asks nothing: the command goes on and writes its files. The question of `bell audit --fix` comes before the download, so its plan does not hold the warning yet. `bell update` lists the [contracts that got weaker](/docs/installing#contracts-that-got-weaker) right above it.
 
 It comes once, with the change that brings the capability. `rattlebell.lock` does not record what a package may do, so no later install stops for it, not even a [frozen one](/docs/lockfile#frozen-lockfile) in CI.
 

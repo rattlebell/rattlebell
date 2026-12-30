@@ -12,7 +12,6 @@ import type { ChangeLine } from './contract-changes.ts';
 import type { UnreadEntry } from './finding-blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { formatDiffCommand } from '../resolve/contracts/diff-command.ts';
 import { buildStatus, parseProse, shouldShowDetail } from './blocks.ts';
 import { buildChangeLine, comparisonLimitsNote, tierGroups } from './contract-changes.ts';
 import { groupFindings, listFindingBlocks, listGroupedFindingBlocks, listUnreadBlocks } from './finding-blocks.ts';
@@ -72,15 +71,12 @@ const buildWeakenedLines = (weakened: WeakenedPackage, reader: OutputReader): (R
     return lines;
   }
 
-  const callText = formatDiffCommand({
-    name: reviewed.name,
-    before: reviewed.previousVersion,
-    after: reviewed.version,
-    registry: null,
-  });
   const restText = formatCount(restCount, 'more change', 'more changes');
 
-  return [...lines, parseProse(`${formatReviewedMove(reviewed)}: ${restText}, which \`${callText}\` lists`)];
+  return [
+    ...lines,
+    parseProse(`${formatReviewedMove(reviewed)}: ${restText}, which \`${reviewed.diffCommand}\` lists`),
+  ];
 };
 
 const formatWeakenedCount = (items: WeakenedPackage[]): string =>
@@ -168,7 +164,7 @@ const listCauseLines = (heldBack: HeldBackPackage): RichText[] =>
         ? ''
         : `${formatCount(restChanges.length, 'more change', 'more changes')} may take something from a caller. `;
 
-      return [...worstLines, parseProse(`${restText}\`${heldBack.diffCommand}\` shows every change`)];
+      return [...worstLines, parseProse(`${restText}\`${cause.diffCommand}\` shows every change`)];
     }
     case 'not-compared':
       return [

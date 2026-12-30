@@ -18,7 +18,8 @@ import { listReachingAdvisories } from '../locked-versions.ts';
 import { listExcludingRequirements } from '../resolution-errors.ts';
 import { isPreviousVersionMissing } from './contract-review.ts';
 
-// A locked package the update leaves at an older version than it would take without --no-weaker-contracts.
+// A locked package --no-weaker-contracts keeps from the version the update would take: a newer one, or an older one, such
+// as off a yanked version.
 export type HeldBackPackage = {
   name: PackageName;
   lockedVersion: Version;
@@ -42,10 +43,37 @@ export type ResolvedGraph = {
 
 type HeldBackMove = Pick<HeldBackPackage, 'name' | 'lockedVersion' | 'tookVersion' | 'heldBackVersion'>;
 
+const findHiddenVersion = (
+  hidden: ReviewedPackage[],
+  name: PackageName,
+  version: Version,
+): ReviewedPackage | null =>
+{
+  return hidden.find((reviewed) =>
+  {
+    return reviewed.name === name
+      && (reviewed.version === version || (isPreviousVersionMissing(reviewed) && reviewed.previousVersion !== version));
+  }) ?? null;
+};
+
+const isHeldBackMove = (move: HeldBackMove, hidden: ReviewedPackage[]): boolean =>
+{
+  if (compareVersions(move.tookVersion, move.heldBackVersion) < 0)
+  {
+    return true;
+  }
+
+  // A package that only follows another one to an older version loses nothing where it stays.
+  return compareVersions(move.heldBackVersion, move.lockedVersion) < 0
+    && move.tookVersion !== move.heldBackVersion
+    && findHiddenVersion(hidden, move.name, move.heldBackVersion) !== null;
+};
+
 const listHeldBackMoves = (params: {
   previous: LockfileFormat2;
   unrestricted: ResolvedGraph;
   plan: ResolvedGraph;
+  hidden: ReviewedPackage[];
 }): HeldBackMove[] =>
 {
   return listLockedRegistryVersions(params.plan.lockfile).flatMap(({ name, version }): HeldBackMove[] =>
@@ -53,14 +81,19 @@ const listHeldBackMoves = (params: {
     const locked = findLockedRegistryPackage(params.previous, name);
     const unrestricted = findLockedRegistryPackage(params.unrestricted.lockfile, name);
 
-    return locked === null || unrestricted === null || compareVersions(version, unrestricted.version) >= 0
-      ? []
-      : [{
-        name: name,
-        lockedVersion: locked.version,
-        tookVersion: version,
-        heldBackVersion: unrestricted.version,
-      }];
+    if (locked === null || unrestricted === null)
+    {
+      return [];
+    }
+
+    const move: HeldBackMove = {
+      name: name,
+      lockedVersion: locked.version,
+      tookVersion: version,
+      heldBackVersion: unrestricted.version,
+    };
+
+    return isHeldBackMove(move, params.hidden) ? [move] : [];
   });
 };
 
@@ -91,19 +124,6 @@ const listNamesInTheWay = (params: {
   });
 
   return [...dependents, ...unmetDependencies.map((requirement) => requirement.name)];
-};
-
-const findHiddenVersion = (
-  hidden: ReviewedPackage[],
-  name: PackageName,
-  version: Version,
-): ReviewedPackage | null =>
-{
-  return hidden.find((reviewed) =>
-  {
-    return reviewed.name === name
-      && (reviewed.version === version || (isPreviousVersionMissing(reviewed) && reviewed.previousVersion !== version));
-  }) ?? null;
 };
 
 // Why the package stays behind; a version of its own that was left out tells more than one of another package.
@@ -188,7 +208,7 @@ export const listHeldBackPackages = (params: {
     return [];
   }
 
-  return listHeldBackMoves({ previous: previous, unrestricted: unrestricted, plan: plan }).map((move) =>
+  return listHeldBackMoves({ previous: previous, unrestricted: unrestricted, plan: plan, hidden: hidden }).map((move) =>
   {
     const movingNames = [
       ...collectReachableNames({

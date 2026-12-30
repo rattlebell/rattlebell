@@ -18,6 +18,7 @@ import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { specUnreadError } from '../testing/capability-readings.ts';
 import { buildSpecContractsRoute, serveSpecContracts } from '../testing/contracts.ts';
 import {
   buildLockedRegistryPackage,
@@ -29,7 +30,9 @@ import {
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
+  toSpecName,
 } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { updateCommand } from './update.ts';
 
 // kept: the function promises its result. weak: it promises nothing. null: the registry holds no contracts.
@@ -190,7 +193,7 @@ describe('bell update with the contracts of what it moves', () =>
     }]);
   });
 
-  it('updates and passes on the error of a registry that fails', async () =>
+  it('updates and says how to compare later where the registry fails', async () =>
   {
     publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'kept' });
     fakeRegistry.answerRoute(buildSpecContractsRoute('json', '1.1.0'), [UNREACHABLE_ANSWER]);
@@ -205,7 +208,8 @@ describe('bell update with the contracts of what it moves', () =>
         cause: 'request-failed',
         missingVersion: '1.1.0',
         reason: 'The registry did not answer at https://r.test/api/v1/packages/json/versions/1.1.0/contracts.',
-        fix: 'Check the network connection and the registry URL, then run the command again.',
+        fix:
+          'Check the network connection and the registry URL, then run the command again. Once the registry answers, compare the two versions of each package with `bell diff --registry https://r.test <name>@<version> <name>@<version>`.',
       },
     }]);
   });
@@ -237,7 +241,7 @@ describe('bell update with the contracts of what it moves', () =>
       cause: 'offline',
       reason: 'This run is offline, so nobody asked the registry for the contracts.',
       fix:
-        'Once the network is there, compare the two versions of each package with `bell diff <name>@<version> <name>@<version>`.',
+        'Once the network is there, compare the two versions of each package with `bell diff --registry https://r.test <name>@<version> <name>@<version>`.',
     };
 
     expect(packages).toMatchObject([
@@ -262,6 +266,58 @@ describe('bell update with the contracts of what it moves', () =>
     expect(specWorld.reviews.length).toBeGreaterThan(2);
     // Two runs, each with a reader of its own.
     expect(listAskedVersions()).toEqual(['json@1.0.0', 'json@1.1.0', 'json@1.0.0', 'json@1.1.0']);
+  });
+
+  it('says in one line before the lockfile is written what weakens, and lists it before the capabilities', async () =>
+  {
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    lockJson('^1.0.0');
+    specWorld.capabilityReview = { gained: [], unread: [{ name: toSpecName('json'), error: specUnreadError }] };
+
+    const updated = getSpecValue(await runUpdate());
+
+    expect(specWorld.events.filter((event) => event.kind === 'notice')).toEqual([
+      { kind: 'notice', text: 'Weakens a contract, or may: json 1.0.0 → 1.1.0 (promises less, or asks for more)' },
+    ]);
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+Lockfile  written
+json  1.0.0 → 1.1.0
+warning  Promises less, or asks for more: 1 change in 1 package
+  json 1.0.0 → 1.1.0: json::parse: clause ensures gone
+    was: result >= 0
+This compares texts and proves nothing: whether a new clause implies the old one stays unknown
+Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names
+warning  Could not read what 1 package may do
+  json: The compiler ended early.
+  Fix: Run \`bell capabilities\` again.
+`);
+  });
+
+  it('shows in a dry run what the option would hold back', async () =>
+  {
+    publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'weak' });
+    lockJson('^1.0.0');
+
+    const planned = getSpecValue(await runUpdate({ weakerContracts: false, dryRun: true }));
+
+    expect(specWorld.events.filter((event) => event.kind === 'notice')).toEqual([]);
+    expect(drawSpecResult(updateCommand, planned).person).toBe(`
+  Dry run. Project files unchanged. Skipped package downloads and the capability review.
+
+  ✓ Packages   none would move
+  ✓ Lockfile   unchanged
+
+  ▲ Held back for their contracts: 1 package
+    json would stay at 1.0.0, held back from 1.1.0
+      Promises less, or asks for more: json 1.0.0 → 1.1.0: json::parse: clause ensures gone
+      was: result >= 0
+      b diff --registry https://r.test json@1.0.0 json@1.1.0 shows every change
+      After the update, b update --registry https://r.test json takes 1.1.0 anyway
+
+  This compares texts and proves nothing: whether a new clause implies the old one stays unknown
+  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
+  names
+`);
   });
 
   it('reports one activity with a count for all versions', async () =>
@@ -418,6 +474,23 @@ describe('bell update --no-weaker-contracts', () =>
     expect(getSpecValue(await runUpdate({ weakerContracts: false })).heldBack).toMatchObject([
       { tookVersion: '1.0.0', heldBackVersion: '1.1.0', fixedAdvisories: [advisory] },
     ]);
+  });
+
+  it('names a package it keeps at a yanked version, since the older one weakens a contract', async () =>
+  {
+    publishPromises('json', { '1.1.0': 'weak', '1.2.0': 'kept' }, {
+      yanks: { '1.2.0': { message: 'Broken.', yankedAt: '2025-12-01T00:00:00.000Z' } },
+    });
+    lockJson('^1.0.0', '1.2.0');
+
+    expect(getSpecValue(await runUpdate()).changes).toMatchObject([{ tookVersion: '1.1.0' }]);
+    lockJson('^1.0.0', '1.2.0');
+
+    expect(getSpecValue(await runUpdate({ weakerContracts: false }))).toMatchObject({
+      changes: [],
+      heldBack: [{ tookVersion: '1.2.0', heldBackVersion: '1.1.0', causes: [{ version: '1.1.0' }] }],
+      yanks: { yanked: [{ name: 'json', version: '1.2.0' }] },
+    });
   });
 
   it('keeps --latest in the command, and the range at what it took', async () =>

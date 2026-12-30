@@ -184,6 +184,23 @@ describe('listHeldBackPackages', () =>
     expect(heldBack.map(({ causes }) => causes)).toEqual([[missing]]);
   });
 
+  it('names a package kept from an older version of its own, and none that only stays with it', () =>
+  {
+    const json: HeldBackPackage['causes'][number] = {
+      ...buildWeaker('json', '1.1.0'),
+      previousVersion: toSpecVersion('1.2.0'),
+    };
+    const heldBack = listHeldBack({
+      plan: { codec: { version: '1.2.0' }, json: { version: '1.2.0', asks: { codec: '^1.2.0' } } },
+      unrestricted: { codec: { version: '1.1.0' }, json: { version: '1.1.0', asks: { codec: '~1.1.0' } } },
+      hidden: [json],
+    });
+
+    expect(heldBack).toMatchObject([
+      { name: 'json', tookVersion: '1.2.0', heldBackVersion: '1.1.0', causes: [json] },
+    ]);
+  });
+
   it('names every version left out where no range tells the cause', () =>
   {
     const hidden: HeldBackPackage['causes'] = [buildWeaker('json', '1.1.0'), buildWeaker('yaml', '1.1.0')];

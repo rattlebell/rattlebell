@@ -63,7 +63,6 @@ const buildHeldBack = (fields: Partial<HeldBackPackage> = {}): HeldBackPackage =
         buildSpecLostClause('json::write'),
       ]),
     ],
-    diffCommand: 'bell diff json@1.4.0 json@2.0.0',
     fixedAdvisories: [],
     updateCommand: 'bell update json',
     ...fields,
@@ -227,7 +226,6 @@ ${LIMIT_LINES}`,
     const heldBack = [
       buildHeldBack({
         causes: [cause, ...furtherCauses],
-        diffCommand: 'bell diff @acme/http@1.0.0 @acme/http@1.1.0',
         updateCommand: 'bell update json @acme/http',
       }),
     ];

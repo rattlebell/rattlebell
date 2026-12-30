@@ -121,7 +121,7 @@ describe('listFindingBlocks', () =>
 
 describe('listUnreadBlocks', () =>
 {
-  it('answers one line for each reason with the same fix, and the fix below it', () =>
+  it('answers one line for each reason, and each fix once below the reasons it holds for', () =>
   {
     expect(listUnreadBlocks('Could not read 4 packages', [
       { nameText: 'first', reason: 'It broke.', fix: 'Run `bell check`.' },
@@ -134,7 +134,6 @@ describe('listUnreadBlocks', () =>
         title: 'Could not read 4 packages',
         lines: [
           'first, third: It broke.',
-          parseAsideProse('Fix: Run `bell check`.'),
           'second: It is gone.',
           parseAsideProse('Fix: Run `bell check`.'),
           'fourth: It broke.',

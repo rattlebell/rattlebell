@@ -82,23 +82,21 @@ export type UnreadEntry = {
   fix: string;
 };
 
-// One line for each reason, with every package it holds for and its fix.
+// Each fix once, below one line for each reason it holds for, which names every package of that reason.
 export const listUnreadBlocks = (title: string, entries: UnreadEntry[]): Block[] =>
 {
-  const groups = Map.groupBy(entries, (entry) => `${entry.reason}\n${entry.fix}`);
-
   return listFindingBlocks({
     state: 'attention',
-    items: [...groups.values()],
+    items: [...Map.groupBy(entries, (entry) => entry.fix)],
     formatTitle: () => title,
-    buildLines: (group) =>
+    buildLines: ([fix, fixedEntries]): RichText[] =>
     {
-      const namesText = group.map((entry) => entry.nameText).join(', ');
-
-      return group.slice(0, 1).flatMap((entry): RichText[] =>
+      const reasonLines = [...Map.groupBy(fixedEntries, (entry) => entry.reason)].map(([reason, group]) =>
       {
-        return [`${namesText}: ${entry.reason}`, parseAsideProse(`Fix: ${entry.fix}`)];
+        return `${group.map((entry) => entry.nameText).join(', ')}: ${reason}`;
       });
+
+      return [...reasonLines, parseAsideProse(`Fix: ${fix}`)];
     },
     note: null,
   });
