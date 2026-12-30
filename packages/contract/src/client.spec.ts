@@ -233,6 +233,8 @@ describe('createRegistryClient', () =>
     const downloads = {
       weeklyDownloads: 3,
       weeklyVersionDownloads: { '1.2.3': 3 },
+      totalWeeklyDownloads: 40,
+      totalWeeklyVersionDownloads: { '1.2.3': 40 },
       dailyDownloads: [{ day: '2026-12-19', downloads: 3 }],
     };
     const { client, seen } = createSpecClient([Response.json(downloads)]);
