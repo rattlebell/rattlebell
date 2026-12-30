@@ -53,14 +53,14 @@ const waivingManifest = buildSpecCrateManifest({
   rattle: SPEC_PIN,
 });
 
-const runFetch = (context: CommandContext): Promise<BellResult<FetchResult>> =>
+const runFetch = (context: CommandContext, isBuildOnly = false): Promise<BellResult<FetchResult>> =>
 {
-  return fetchCommand.run({ options: {}, positionals: [] }, context);
+  return fetchCommand.run({ options: { 'build-only': isBuildOnly }, positionals: [] }, context);
 };
 
-const runFetchOn = (machine: SpecMachine): Promise<BellResult<FetchResult>> =>
+const runFetchOn = (machine: SpecMachine, isBuildOnly = false): Promise<BellResult<FetchResult>> =>
 {
-  return runFetch(machine.buildContext({ isOffline: false }));
+  return runFetch(machine.buildContext({ isOffline: false }), isBuildOnly);
 };
 
 // Locks the toolchain for a Mac beside the one of the pin, as another machine did.
@@ -121,6 +121,52 @@ Proof kit                          downloaded
 `);
     expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'rattlebell.lock', 'src']);
     expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfileText);
+  });
+
+  it('fetches just the build for tests, then adds only the proof kit on a regular fetch', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    const lockfile = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+    const before = await readdir(folderPath, { recursive: true });
+    const fetched = getSpecValue(await runFetchOn(machine, true));
+
+    expect(fetched).toMatchObject({
+      isBuildOnly: true,
+      downloaded: ['geometry', 'shapes'],
+      toolchain: {
+        toolchain: specLockedRelease,
+        installed: true,
+        proofKit: null,
+      },
+    });
+    expect(listArchiveRequests()).toEqual([archivePaths[0]]);
+    const { person, plain } = drawSpecResult(fetchCommand, fetched);
+
+    for (const text of [person, plain])
+    {
+      expect(text).toContain('--build-only');
+      expect(text).not.toContain('locks no proof kit');
+    }
+
+    fakeRegistry.requests.splice(0);
+    expect(getSpecValue(await runFetchOn(machine, true))).toMatchObject({
+      downloaded: [],
+      toolchain: { installed: false, proofKit: null },
+    });
+    expect(listArchiveRequests()).toEqual([]);
+
+    const full = getSpecValue(await runFetchOn(machine));
+
+    expect(listArchiveRequests()).toEqual([archivePaths[1]]);
+    expect(full).not.toHaveProperty('isBuildOnly');
+    expect(full.toolchain).toMatchObject({ installed: false, proofKit: { installed: true } });
+
+    fakeRegistry.requests.splice(0);
+    expect(getSpecValue(await runFetchOn(machine, true)).toolchain?.proofKit).toBeNull();
+    expect(getSpecValue(await runFetchOn(machine)).toolchain?.proofKit).toEqual({ installed: false });
+    expect(listArchiveRequests()).toEqual([]);
+    expect(await readdir(folderPath, { recursive: true })).toEqual(before);
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfile);
   });
 
   it('fetches a version an advisory reaches, and warns of it', async () =>
@@ -229,6 +275,17 @@ Proof kit                          downloaded
     );
   });
 
+  it('can fetch a locked build when the registry no longer lists its proof kit', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    serveSpecToolchainList([{ ...specListedRelease, archives: { ...specListedRelease.archives, proofKit: null } }]);
+
+    expect(getSpecValue(await runFetchOn(machine, true)).toolchain).toMatchObject({ installed: true, proofKit: null });
+    expect(listArchiveRequests()).toEqual([archivePaths[0]]);
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('proof-kit-not-found');
+  });
+
   it('ends with the reason why an answer of the registry could not be saved', async () =>
   {
     const { machine } = await createSpecCheckout();
@@ -247,6 +304,26 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
   beforeEach(() =>
   {
     serveSpecLockedApp();
+  });
+
+  it('keeps the Mac build and the compiler image with --build-only', async () =>
+  {
+    const docker = await createSpecDocker(pullsImageScript);
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockMacToolchain(folderPath);
+
+    const fetched = getSpecValue(await runFetchOn(machine, true));
+
+    expect(fetched).toMatchObject({
+      isBuildOnly: true,
+      toolchain: { installed: true, proofKit: null },
+      macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
+      image: { reference: compilerImage.reference, isPulled: true },
+    });
+    expect(listArchiveRequests()).toEqual([archivePaths[2], archivePaths[0]]);
   });
 
   it('brings the image and, on a Mac, the toolchain for it that the project locks', async () =>

@@ -15,6 +15,7 @@ import type { CompilerRoute } from '../toolchain/host.ts';
 import type { ProjectStorage } from './doctor-project.ts';
 import type { ListedKeptPackage } from './ls-global.ts';
 
+import { refuseArguments } from '../command.ts';
 import { findCommandPath, isCommandFolderOnPath, loadCommandPlaceState } from '../lib/command-links.ts';
 import { listFolderEntries, loadRealPath } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -466,9 +467,14 @@ const buildKeptProgramsBlocks = (keptPrograms: KeptProgramsReport): Block[] =>
 const loadProjectReport = async (
   context: CommandContext,
   compiler: CompilerReport,
+  isBuildOnly: boolean,
 ): Promise<ProjectStorage | DoctorProblem> =>
 {
-  const storage = await loadProjectStorage(context, compiler.state === 'ok' && compiler.route === 'container');
+  const storage = await loadProjectStorage({
+    context: context,
+    usesDocker: compiler.state === 'ok' && compiler.route === 'container',
+    isBuildOnly: isBuildOnly,
+  });
 
   return storage.success ? storage.value : { state: 'problem', error: storage.error };
 };
@@ -491,6 +497,16 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
   return {
     run: async (input, context) =>
     {
+      const isBuildOnly = input.options['build-only'];
+
+      if (isBuildOnly && !input.options.project)
+      {
+        return refuseArguments(
+          'doctor',
+          'Use --build-only with --project to check the files needed for offline builds.',
+        );
+      }
+
       context.report({ kind: 'activity', label: 'Checking this machine', progress: null });
 
       const [compiler, nativePrograms, keptPrograms] = await Promise.all([
@@ -498,7 +514,7 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
         loadNativeProgramsReport(context, systemRelease),
         loadKeptProgramsReport(context),
       ]);
-      const project = input.options.project ? await loadProjectReport(context, compiler) : null;
+      const project = input.options.project ? await loadProjectReport(context, compiler, isBuildOnly) : null;
 
       return {
         success: true,

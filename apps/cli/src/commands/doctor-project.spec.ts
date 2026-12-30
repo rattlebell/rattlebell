@@ -29,10 +29,12 @@ import { toolchainInstallCommand } from './toolchain.ts';
 
 const doctor = buildDoctorCommand('24.0.0');
 
-const examineProject = async (machine: SpecMachine, isOffline = false) =>
+const examineProject = async (machine: SpecMachine, isOffline = false, isBuildOnly = false) =>
 {
   const context = machine.buildContext({ isOffline: isOffline });
-  const result = getSpecValue(await doctor.run({ options: { project: true }, positionals: [] }, context));
+  const result = getSpecValue(
+    await doctor.run({ options: { 'project': true, 'build-only': isBuildOnly }, positionals: [] }, context),
+  );
 
   expect(fakeRegistry.requests).toEqual([]);
 
@@ -45,10 +47,13 @@ const examineProject = async (machine: SpecMachine, isOffline = false) =>
   };
 };
 
-const fetchOn = async (machine: SpecMachine) =>
+const fetchOn = async (machine: SpecMachine, isBuildOnly = false) =>
 {
   const fetched = getSpecValue(
-    await fetchCommand.run({ options: {}, positionals: [] }, machine.buildContext({ isOffline: false })),
+    await fetchCommand.run(
+      { options: { 'build-only': isBuildOnly }, positionals: [] },
+      machine.buildContext({ isOffline: false }),
+    ),
   );
 
   fakeRegistry.requests.splice(0);
@@ -181,6 +186,69 @@ describe('bell doctor --project', () =>
     expect(project).toMatchObject({ state: 'ok', lockedToolchain: 'build', missing: [] });
     expect(plain).toContain('locks no proof kit');
     expect(exitStatus).toBe(0);
+
+    const build = await examineProject(machine, true, true);
+
+    expect(build.project).toMatchObject({ state: 'ok', lockedToolchain: 'build', isBuildOnly: true, missing: [] });
+    expect(build.plain).toContain('--build-only');
+  });
+
+  it('can check just the files of an offline build and suggest the matching fetch', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+
+    const before = await examineProject(machine, true, true);
+
+    expect(before.project).toMatchObject({
+      state: 'problem',
+      lockedToolchain: 'proof-kit',
+      isBuildOnly: true,
+      fetchCommand: 'bell fetch --no-offline --build-only --registry https://r.test',
+      missing: [
+        { kind: 'document', name: 'geometry' },
+        { kind: 'document', name: 'shapes' },
+        { kind: 'tarball', name: 'geometry' },
+        { kind: 'tarball', name: 'shapes' },
+        { kind: 'toolchain-list' },
+        { kind: 'build', compiler: specLockedRelease.compiler },
+      ],
+    });
+    expect(before.exitStatus).toBe(1);
+
+    await fetchOn(machine, true);
+    const after = await examineProject(machine, false, true);
+
+    expect(after.project).toMatchObject({
+      state: 'ok',
+      isBuildOnly: true,
+      lockedToolchain: 'proof-kit',
+      fetchCommand: null,
+      missing: [],
+    });
+    expect(after.exitStatus).toBe(0);
+    expect(after.plain).toContain('offline build files');
+    expect(after.person).toContain('--build-only');
+
+    const regular = await examineProject(machine);
+
+    expect(regular.exitStatus).toBe(1);
+    expect(regular.project).not.toHaveProperty('isBuildOnly');
+    expect(regular.project).toMatchObject({
+      missing: [{ kind: 'proof-kit', compiler: specLockedRelease.compiler }],
+      fetchCommand: 'bell fetch --no-offline --registry https://r.test',
+    });
+  });
+
+  it('requires --project to restrict the check to builds', async () =>
+  {
+    const { machine } = await createSpecCheckout();
+    const result = await doctor.run(
+      { options: { 'project': false, 'build-only': true }, positionals: [] },
+      machine.buildContext({ isOffline: false }),
+    );
+
+    expect(result).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(fakeRegistry.requests).toEqual([]);
   });
 
   it('asks only for the proof kit where the store still holds the build', async () =>

@@ -41,6 +41,7 @@ export type ProjectStorage = {
   projectName: PackageName;
   registryPackages: number;
   lockedToolchain: 'none' | 'build' | 'proof-kit';
+  isBuildOnly?: true;
   asOf: string | null;
   missing: MissingPart[];
   fetchCommand: string | null;
@@ -62,6 +63,7 @@ const checkProjectToolchains = async (params: {
   plan: FrozenInstall['plan'];
   folderPath: string;
   usesDocker: boolean;
+  isBuildOnly: boolean;
 }): Promise<BellResult<Pick<ProjectStorage, 'lockedToolchain' | 'missing'>>> =>
 {
   const { context, plan } = params;
@@ -71,7 +73,12 @@ const checkProjectToolchains = async (params: {
     return { success: true, value: { lockedToolchain: 'none', missing: [] } };
   }
 
-  const { key, mac } = getFetchToolchains({ context: context, pin: plan.manifest.rattle, lockfile: plan.lockfile });
+  const { key, mac, locked } = getFetchToolchains({
+    context: context,
+    pin: plan.manifest.rattle,
+    lockfile: plan.lockfile,
+    isBuildOnly: params.isBuildOnly,
+  });
   const missing: MissingPart[] = [];
 
   for (const archive of mac === null ? [key] : [key, toLockedBuild(mac)])
@@ -104,15 +111,17 @@ const checkProjectToolchains = async (params: {
 
   return {
     success: true,
-    value: { lockedToolchain: key.proofKitIntegrity === null ? 'build' : 'proof-kit', missing: missing },
+    value: { lockedToolchain: locked.proofKitIntegrity === null ? 'build' : 'proof-kit', missing: missing },
   };
 };
 
-export const loadProjectStorage = async (
-  context: CommandContext,
-  usesDocker: boolean,
-): Promise<BellResult<ProjectStorage>> =>
+export const loadProjectStorage = async (params: {
+  context: CommandContext;
+  usesDocker: boolean;
+  isBuildOnly: boolean;
+}): Promise<BellResult<ProjectStorage>> =>
 {
+  const { context, isBuildOnly } = params;
   const folder = await findProjectFolderPath(context.cwd);
 
   if (!folder.success)
@@ -171,7 +180,8 @@ export const loadProjectStorage = async (
     context: local,
     plan: plan,
     folderPath: folder.value,
-    usesDocker: usesDocker,
+    usesDocker: params.usesDocker,
+    isBuildOnly: isBuildOnly,
   });
 
   if (!toolchains.success)
@@ -181,7 +191,7 @@ export const loadProjectStorage = async (
 
   missing.push(...toolchains.value.missing);
 
-  const options = listOptionWords({ registry: findRegistryOption(context) });
+  const options = listOptionWords({ 'build-only': isBuildOnly, 'registry': findRegistryOption(context) });
 
   return {
     success: true,
@@ -190,6 +200,7 @@ export const loadProjectStorage = async (
       projectName: plan.manifest.name,
       registryPackages: answered.length,
       lockedToolchain: toolchains.value.lockedToolchain,
+      ...(isBuildOnly ? { isBuildOnly: true } : {}),
       asOf: local.offline?.getOldestLoadTime()?.toISOString() ?? null,
       missing: missing,
       fetchCommand: missing.length === 0 ? null : ['bell fetch --no-offline', ...options].join(' '),
@@ -218,14 +229,20 @@ const formatPart = (part: MissingPart): string =>
 export const buildStorageBlocks = (project: ProjectStorage): Block[] =>
 {
   const name = formatPackageDisplayName(project.projectName);
+  const files = project.isBuildOnly === true ? 'offline build files' : 'offline files';
   const storage = project.fetchCommand === null
-    ? buildStatus({ state: 'done', title: `The store holds the offline files for ${name}` })
+    ? buildStatus({ state: 'done', title: `The store holds the ${files} for ${name}` })
     : buildStatus({
       state: 'broken',
-      title: `Missing offline files for ${name}`,
+      title: `Missing ${files} for ${name}`,
       lines: project.missing.map(formatPart),
       body: [buildNote([{ role: 'input', text: project.fetchCommand }])],
     });
+
+  if (project.isBuildOnly === true && project.lockedToolchain !== 'none')
+  {
+    return [storage, buildNote(parseProse('With `--build-only`, this check leaves out the proof kit.'))];
+  }
 
   if (project.lockedToolchain === 'proof-kit')
   {

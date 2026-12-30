@@ -30,6 +30,7 @@ export type ProjectToolchainFetch = {
 type FetchParams = {
   context: CommandContext;
   projectFolderPath: string;
+  isBuildOnly: boolean;
 };
 
 // The same archives for a fetch and for a check of what the machine already holds.
@@ -37,7 +38,8 @@ export const getFetchToolchains = (params: {
   context: CommandContext;
   pin: CompilerPin;
   lockfile: LockfileFormat2;
-}): { key: LockedArchives; mac: LockedCompilerToolchain | null; } =>
+  isBuildOnly: boolean;
+}): { key: LockedArchives; mac: LockedCompilerToolchain | null; locked: LockedCompilerToolchain; } =>
 {
   const locked = findLockedToolchain(params.lockfile.toolchain ?? null, params.pin);
 
@@ -50,7 +52,13 @@ export const getFetchToolchains = (params: {
     ? findLockedMacToolchain(params.lockfile, locked.compiler)
     : null;
 
-  return { key: findLockedRelease(locked) ?? toLockedBuild(locked), mac: mac };
+  const release = findLockedRelease(locked);
+
+  return {
+    key: params.isBuildOnly || release === null ? toLockedBuild(locked) : release,
+    mac: mac,
+    locked: locked,
+  };
 };
 
 const fetchMacToolchain = async (
@@ -81,7 +89,7 @@ export const fetchProjectToolchain = async (
   },
 ): Promise<BellResult<ProjectToolchainFetch>> =>
 {
-  const { key, mac } = getFetchToolchains(params);
+  const { key, mac, locked } = getFetchToolchains(params);
   const macToolchain = await fetchMacToolchain(params.context, mac);
 
   if (!macToolchain.success)
@@ -119,7 +127,7 @@ export const fetchProjectToolchain = async (
     ? {
       success: true,
       value: {
-        toolchain: { toolchain: key, ...installed.value },
+        toolchain: { toolchain: locked, ...installed.value },
         macToolchain: macToolchain.value,
         image: image.value,
       },

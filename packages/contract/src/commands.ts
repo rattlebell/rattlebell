@@ -417,14 +417,19 @@ export const commandCatalogue = {
   fetch: {
     group: 'packages',
     alias: null,
-    summary:
-      'Load all that a later run with --offline needs: packages, their documents, the toolchain, and the proof kit.',
-    usage: 'bell fetch',
-    options: {},
+    summary: 'Prepare for offline work by loading the packages, their documents and the locked toolchains.',
+    usage: 'bell fetch [--build-only]',
+    options: {
+      'build-only': {
+        type: 'boolean',
+        default: false,
+        description: 'Prepare for builds and tests without downloading the proof kit.',
+      },
+    },
     allowPositionals: false,
     guide: offlineGuide,
     note:
-      'It takes rattlebell.lock as it stands and changes no file of the project. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
+      'It takes rattlebell.lock as it stands and changes no file of the project. By default it also loads the locked proof kit. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
   },
   update: {
     group: 'packages',
@@ -1525,9 +1530,14 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Look for problems of this machine that stop bell or a kept program.',
-    usage: 'bell doctor [--project]',
+    usage: 'bell doctor [--project [--build-only]]',
     options: {
-      project: {
+      'build-only': {
+        type: 'boolean',
+        default: false,
+        description: 'With --project, check the files needed by bell fetch --build-only. Skip the proof kit.',
+      },
+      'project': {
         type: 'boolean',
         default: false,
         description: 'Also check what this machine holds for the nearest project to work offline.',

@@ -29,9 +29,27 @@ On a machine that cannot run the compiler, such as one with Windows on ARM or on
 
 On Apple silicon, `bell fetch` brings the native Mac toolchain first if the lockfile names one. It [checks x86-64 emulation](/docs/building#faults-of-the-emulation) in the Docker image before downloading a missing Linux toolchain or proof kit. If that check fails, you can still use the native Mac toolchain.
 
+## Prepare for offline builds and tests
+
+When you plan to build and test a project, you can skip the proof kit. Run the first command while online. The next ones work after you disconnect.
+
+```sh
+bell fetch --build-only
+bell doctor --project --build-only
+bell install --offline
+bell test --offline
+bell mutate --list --offline
+```
+
+This still fetches the locked packages, documents, compiler and any required Docker image. On Apple silicon it also brings the locked Mac build. The lockfile stays as it was. A proof kit already in the store stays there too.
+
+To run `bell check`, `bell prove`, `bell lint`, `bell strength`, `bell bisect` or `bell mutate` without `--list`, prepare the full toolchain with `bell fetch`. It reuses the downloaded build. [Formatting](/docs/formatting#antt-files-it-skips) can use a proof kit when one is present.
+
 ## Check what is missing
 
-Before you go offline, run `bell doctor --project` in the project or a folder inside it. The [machine report](/docs/install-the-cli#look-for-problems-with-bell-doctor) then also lists what is missing from the items above. The check works without a network and leaves the project and store alone.
+Use `bell doctor --project --build-only` to check just what [a build needs](#prepare-for-offline-builds-and-tests). If any of those files are missing, the suggested fetch also uses `--build-only`.
+
+For the full check before you go offline, run `bell doctor --project` in the project or a folder inside it. The [machine report](/docs/install-the-cli#look-for-problems-with-bell-doctor) then also lists what is missing from the items above. The check works without a network and leaves the project and store alone.
 
 ```sh
 bell doctor --project
@@ -92,33 +110,34 @@ A command that has no use without the registry ends with `network-required` and 
 
 ## What each command does
 
-| Command                                                      | With `--offline`                                                                                      |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
-| `bell update --dry-run`                                      | Resolves from the saved documents without needing the package archives.                               |
-| `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
-| `bell toolchain ls --local`                                  | Reads stored builds, proof kits and unfinished downloads directly. No saved list is needed.           |
-| `bell audit`                                                 | Answers from the saved documents, says their age, and lists a package without one as not checked.     |
-| `bell audit --fix`                                           | Plans from the saved documents and links the packages of the store.                                   |
-| `bell capabilities`                                          | Takes the toolchain and the image of the machine, and the state of each version as it was saved.      |
-| `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
-| `bell fmt`                                                   | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
-| `bell diff`                                                  | Takes the saved documents, the packages, the toolchains, and the image of the machine.                |
-| `bell bisect`                                                | Takes the same with the proof kit, for both lockfiles, and leaves out a missing version between them. |
-| `bell docs`                                                  | [Builds the document](/docs/documenting#offline) from the store, so no function has a finding.        |
-| `bell new`, `bell init`                                      | Take the pin from the saved list, and write the project without one where no list is saved.           |
-| `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
-| `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
-| `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
-| `bell store ls`                                              | Reads the stored copies and the links of the recorded projects.                                       |
-| `bell store verify`                                          | Ends with `network-required` because it compares packages with fresh copies.                          |
-| `bell doctor --project`                                      | Lists missing offline files using the local store and the saved answers.                              |
-| `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
-| `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
-| `bell advisory change`, `withdraw`, `ls`, `info`             | End with `network-required`.                                                                          |
-| `bell advisory file`, `bell add --allow-failed-proof`        | End with `network-required`, or with `not-stored` where the document of the package is missing.       |
-| `bell logout`                                                | Deletes the token on this machine, but does not revoke it at the registry.                            |
-| `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
+| Command                                                                 | With `--offline`                                                                                      |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `bell install`, `bell add`, `bell remove`, `bell update`                | Resolve from the saved documents and link the packages of the store.                                  |
+| `bell update --dry-run`                                                 | Resolves from the saved documents without needing the package archives.                               |
+| `bell outdated`, `bell info`, `bell toolchain ls`                       | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
+| `bell toolchain ls --local`                                             | Reads stored builds, proof kits and unfinished downloads directly. No saved list is needed.           |
+| `bell audit`                                                            | Answers from the saved documents, says their age, and lists a package without one as not checked.     |
+| `bell audit --fix`                                                      | Plans from the saved documents and links the packages of the store.                                   |
+| `bell capabilities`                                                     | Takes the toolchain and the image of the machine, and the state of each version as it was saved.      |
+| `bell build`, `bell run`, `bell test`, `bell mutate --list`             | Use the stored compiler and the image where needed. These commands need no proof kit.                 |
+| `bell check`, `bell prove`, `bell lint`, `bell strength`, `bell mutate` | Also need the proof kit.                                                                              |
+| `bell fmt`                                                              | Takes the toolchain and the image of the machine, with the proof kit where the store holds it.        |
+| `bell diff`                                                             | Takes the saved documents, the packages, the toolchains, and the image of the machine.                |
+| `bell bisect`                                                           | Takes the same with the proof kit, for both lockfiles, and leaves out a missing version between them. |
+| `bell docs`                                                             | [Builds the document](/docs/documenting#offline) from the store, so no function has a finding.        |
+| `bell new`, `bell init`                                                 | Take the pin from the saved list, and write the project without one where no list is saved.           |
+| `bell toolchain install`                                                | Pins a toolchain the store holds.                                                                     |
+| `bell x`, `bell add -g`, `bell update -g`                               | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
+| `bell fetch`, `bell search`, `bell login`, `bell whoami`                | End with `network-required`.                                                                          |
+| `bell store ls`                                                         | Reads the stored copies and the links of the recorded projects.                                       |
+| `bell store verify`                                                     | Ends with `network-required` because it compares packages with fresh copies.                          |
+| `bell doctor --project`                                                 | Lists missing offline files. With `--build-only` it skips the proof kit.                              |
+| `bell publish`, `bell unpublish`, `bell yank`, `bell unyank`            | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
+| `bell deprecate`, `bell undeprecate`                                    | End with `network-required`.                                                                          |
+| `bell advisory change`, `withdraw`, `ls`, `info`                        | End with `network-required`.                                                                          |
+| `bell advisory file`, `bell add --allow-failed-proof`                   | End with `network-required`, or with `not-stored` where the document of the package is missing.       |
+| `bell logout`                                                           | Deletes the token on this machine, but does not revoke it at the registry.                            |
+| `bell ls`, `bell tree`, `bell why`, `bell pack`                         | Work as always, since they ask no registry.                                                           |
 
 `bell add`, `bell update`, and `bell audit --fix` also [read what the changed packages may do](/docs/capabilities#the-warning-of-a-gained-capability), with the toolchain and the image of the machine. They download neither for it, with a network or without one, and go on where one is missing.
 
