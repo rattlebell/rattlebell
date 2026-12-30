@@ -55,6 +55,7 @@
             "type": "string",
             "enum": [
               "build",
+              "build --check",
               "test",
               "check",
               "prove",
@@ -67,16 +68,16 @@
           },
           "bin": {
             "type": "string",
-            "description": "With build or test, choose one program by its name in bell run --list."
+            "description": "With build, build --check or test, choose one program by its name in bell run --list."
           },
           "target": {
             "type": "string",
             "enum": ["x86_64-linux", "aarch64-darwin"],
-            "description": "With build, choose the compiler target. The default is x86_64-linux, also on a Mac."
+            "description": "With build or build --check, choose the compiler target. The default is x86_64-linux, also on a Mac."
           },
           "release": {
             "type": "boolean",
-            "description": "With build or test, use release optimizations."
+            "description": "With build, build --check or test, use the release mode."
           }
         }
       }

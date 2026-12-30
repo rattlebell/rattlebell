@@ -484,6 +484,14 @@ esac
         { type: 'rattlebell-project', action: 'test', label: 'Test serve', bin: 'serve', group: 'test' },
         {
           type: 'rattlebell-project',
+          action: 'build --check',
+          label: 'Mac source check',
+          bin: 'serve',
+          release: true,
+          target: 'aarch64-darwin',
+        },
+        {
+          type: 'rattlebell-project',
           action: 'build',
           label: 'Mac release',
           bin: 'serve',
@@ -724,8 +732,24 @@ ${run.secondProjectPath}|prove ${proofArgs}
         { folder: folder, name: 'bell build --bin site', group: 'build' },
       ]
       : []),
+    { folder: folder, name: 'bell build --check', group: null },
+    ...(folder === 1
+      ? ['2048', 'serve', 'site'].map((bin) => ({
+        folder: folder,
+        name: `bell build --check --bin ${bin}`,
+        group: null,
+      }))
+      : []),
     ...(process.platform === 'darwin' && process.arch === 'arm64'
       ? [
+        { folder: folder, name: 'bell build --check --target aarch64-darwin', group: null },
+        ...(folder === 1
+          ? ['2048', 'serve', 'site'].map((bin) => ({
+            folder: folder,
+            name: `bell build --check --target aarch64-darwin --bin ${bin}`,
+            group: null,
+          }))
+          : []),
         { folder: folder, name: 'bell build --target aarch64-darwin', group: 'build' },
         ...(folder === 1
           ? ['2048', 'serve', 'site'].map((bin) => ({
@@ -748,12 +772,26 @@ ${run.secondProjectPath}|prove ${proofArgs}
         { folder: folder, name: 'bell test --bin 2048', group: 'test' },
         { folder: folder, name: 'bell test --bin site', group: 'test' },
         { folder: folder, name: 'Mac release', group: 'build' },
+        { folder: folder, name: 'Mac source check', group: null },
         { folder: folder, name: 'Test serve', group: 'test' },
       ]
       : []),
   ]));
   expect(run.report.macBuildArgs).toEqual([
     'build',
+    '--release',
+    '--target',
+    'aarch64-darwin',
+    '--compiler',
+    '/user/Rattle Compiler',
+    '--bin',
+    'serve',
+    '--registry',
+    run.registry.url,
+  ]);
+  expect(run.report.macCheckArgs).toEqual([
+    'build',
+    '--check',
     '--release',
     '--target',
     'aarch64-darwin',

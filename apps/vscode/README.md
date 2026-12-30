@@ -27,6 +27,8 @@ Put the cursor on a package name or its value in `rattlebell.json`. Choose **Sho
 
 From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint or check the formatting of a project. The extension offers tasks for each trusted local workspace folder with a `rattlebell.json` at its root. **Tasks: Run Build Task** and **Tasks: Run Test Task** also offer `bell build` and `bell test` for the whole project and for each program. See [Project tasks](https://rattlebell.com/docs/vscode#project-tasks) to set a default or choose one program with `"bin": "serve"`.
 
+From **Tasks: Run Task**, choose **bell build --check** to check the sources of a project or a single program. For Apple silicon, choose the task with **--target aarch64-darwin**. These checks leave earlier executables in place. Use **bell build** before running the new code.
+
 Two project tasks help review contracts. **bell strength --fail-on-loose** needs the proof kit and fails on an unmarked loose contract or an incomplete check. **bell mutate --list** previews the changes a mutation run would try without running a proof. Use the same actions, `"strength --fail-on-loose"` and `"mutate --list"`, in a `rattlebell-project` task in `.vscode/tasks.json`.
 
 On Apple silicon, choose **bell build --target aarch64-darwin** to build natively. Set `rattlebell.macCompilerPath` in your user settings to use a trusted compiler folder or leave it empty for the locked Mac toolchain. A build or test task in `tasks.json` can set `"release": true` to use release optimizations.
