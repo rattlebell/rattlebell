@@ -183,6 +183,19 @@ describe('buildProjectTaskArguments', () =>
     },
   );
 
+  it.each([
+    { action: 'mutate --list', args: ['mutate', '--list'] },
+    { action: 'strength --fail-on-loose', args: ['strength', '--fail-on-loose'] },
+  ])('plans $action for the whole project with the chosen registry', ({ action, args }) =>
+  {
+    const task = { ...project, action: action };
+
+    expect(buildProjectTaskArguments(task)).toEqual([...args, '--registry', project.registryOrigin]);
+    expect(buildProjectTaskArguments({ ...task, bin: 'serve' })).toBeNull();
+    expect(buildProjectTaskArguments({ ...task, release: true })).toBeNull();
+    expect(buildProjectTaskArguments({ ...task, target: 'aarch64-darwin' })).toBeNull();
+  });
+
   it('only checks the format', () =>
   {
     expect(buildProjectTaskArguments({ ...project, action: 'fmt --check' })).toEqual([
@@ -193,7 +206,17 @@ describe('buildProjectTaskArguments', () =>
     ]);
   });
 
-  it.each(['fmt', 'test --ignored', 'run', undefined, ['build'], false])('takes no other action such as %j', (action) =>
+  it.each([
+    'fmt',
+    'test --ignored',
+    'run',
+    'mutate',
+    'mutate --list --timeout 1',
+    'strength --default-tactic',
+    undefined,
+    ['build'],
+    false,
+  ])('takes no other action such as %j', (action) =>
   {
     expect(buildProjectTaskArguments({ ...project, action: action })).toBeNull();
   });

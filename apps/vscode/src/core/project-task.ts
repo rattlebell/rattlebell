@@ -11,7 +11,15 @@ import { PROJECT_TASK_TYPE } from './bell-command.ts';
 import { holdsTaskVariable } from './bell-start.ts';
 
 export const programTaskActions = ['build', 'test'] as const;
-export const projectTaskActions = [...programTaskActions, 'check', 'prove', 'lint', 'fmt --check'] as const;
+export const projectTaskActions = [
+  ...programTaskActions,
+  'check',
+  'prove',
+  'lint',
+  'fmt --check',
+  'strength --fail-on-loose',
+  'mutate --list',
+] as const;
 
 export const findTaskRootProgram = (text: string): ProgramName | null =>
 {
@@ -103,7 +111,8 @@ export const buildProjectTaskArguments = (params: {
   }
 
   const { action, release, target, bin } = params.task;
-  const command: string[] = action === 'fmt --check' ? ['fmt', '--check'] : [action];
+  // Only a fixed action from projectTaskActions can reach here. Its words are separate process arguments.
+  const command = action.split(' ');
 
   if (release === true)
   {

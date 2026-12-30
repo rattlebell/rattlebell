@@ -53,7 +53,16 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["build", "test", "check", "prove", "lint", "fmt --check"],
+            "enum": [
+              "build",
+              "test",
+              "check",
+              "prove",
+              "lint",
+              "fmt --check",
+              "strength --fail-on-loose",
+              "mutate --list"
+            ],
             "description": "What bell runs in the folder of the project."
           },
           "bin": {
