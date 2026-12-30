@@ -508,7 +508,7 @@ app → yaml 1.0.0 → text 2.0.3 (shown above)
       );
     });
 
-    it('shorten a package shown above also where a cut below it left a package out of the text', async () =>
+    it('show every dependency within the limit when a shorter path comes later', async () =>
     {
       arrangeProject(buildSpecManifest({ a: '^1.0.0', p: '^1.0.0' }), {
         a: buildLockedRegistryPackage('a', '1.0.0', ['p']),
@@ -517,9 +517,45 @@ app → yaml 1.0.0 → text 2.0.3 (shown above)
         r: buildLockedRegistryPackage('r', '1.0.0'),
       });
 
-      expect((await drawTree('3')).plain).toBe(
-        `app → a 1.0.0 → p 1.0.0 → q 1.0.0 (1 dependency not shown)
+      expect(await drawTree('3')).toEqual({
+        person: `
+  app
+  ├─ a 1.0.0
+  │  └─ p 1.0.0 (shown below)
+  └─ p 1.0.0
+     └─ q 1.0.0
+        └─ r 1.0.0
+`,
+        plain: `app → a 1.0.0 → p 1.0.0 (shown below)
+app → p 1.0.0 → q 1.0.0 → r 1.0.0
+`,
+      });
+
+      expect((await drawTree()).plain).toBe(
+        `app → a 1.0.0 → p 1.0.0 → q 1.0.0 → r 1.0.0
 app → p 1.0.0 (shown above)
+`,
+      );
+    });
+
+    it('expand at the shortest path from a named root once, even in a cycle', async () =>
+    {
+      arrangeProject(buildSpecManifest({ base: '^1.0.0' }), {
+        base: buildLockedRegistryPackage('base', '1.0.0', ['a', 'p', 'z']),
+        a: buildLockedRegistryPackage('a', '1.0.0', ['p']),
+        p: buildLockedRegistryPackage('p', '1.0.0', ['q']),
+        q: buildLockedRegistryPackage('q', '1.0.0', ['base', 'r']),
+        r: buildLockedRegistryPackage('r', '1.0.0', ['s']),
+        z: buildLockedRegistryPackage('z', '1.0.0', ['p']),
+      });
+
+      const result = getSpecValue(await runTree('3', 'base'));
+
+      expect(drawSpecResult(treeCommand, result).plain).toBe(
+        `base 1.0.0 → a 1.0.0 → p 1.0.0 (shown below)
+base 1.0.0 → p 1.0.0 → q 1.0.0 → base 1.0.0 (shown above)
+base 1.0.0 → p 1.0.0 → q 1.0.0 → r 1.0.0 (1 dependency not shown)
+base 1.0.0 → z 1.0.0 → p 1.0.0 (shown above)
 `,
       );
     });

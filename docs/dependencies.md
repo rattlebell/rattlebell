@@ -77,7 +77,7 @@ my_app → text 2.0.3 (in unsafeDependencies)
 
 A package whose platform check your project waives carries the list that waives it at every place it stands: `(in unsafeDependencies)` for an [unsafe dependency](/docs/platform-checks#unsafe-dependencies), and `(in failedProofDependencies)` for [a version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). `not installed` stands in place of the version when `rattlebell.lock` holds no entry for the package.
 
-The dependencies of a package are drawn once. Where the package comes again, its line ends in `(shown above)`.
+The dependencies of a package are drawn once. Later references end in `(shown above)`.
 
 `--depth <levels>` draws only so many levels, and `--depth 1` the direct dependencies alone. A package whose dependencies the depth cuts off says so on its line, such as `(2 dependencies not shown)`:
 
@@ -87,6 +87,8 @@ my_app → @acme/strings 2.1.0 (1 dependency not shown)
 my_app → serde 1.2.3 (2 dependencies not shown)
 my_app → text 2.0.3 (in unsafeDependencies)
 ```
+
+With a depth limit, a shared package expands on a shortest path from the start. If a longer path reaches it first and has room for more levels, `(shown below)` points to that expansion. This keeps every package within the requested depth visible in both the text and the DOT graph.
 
 To see what one package brings in, give its name, even for an indirect dependency. The tree starts at that package. `--depth` counts the levels below it.
 

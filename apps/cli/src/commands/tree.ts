@@ -85,12 +85,41 @@ const dotNode = (id: string, label: string, isRoot: boolean): string =>
   return `  "${id}" [label=${quoted}${isRoot ? ', penwidth=2' : ''}];`;
 };
 
+// Visit names in insertion order, one level at a time. A shared package belongs at its shortest
+// distance from the root, even where a longer path to it comes first in the text tree.
+const collectLevels = (
+  result: TreeResult,
+  roots: PackageName[],
+  getPackage: (name: PackageName) => TreePackage,
+): Map<PackageName, number> =>
+{
+  const levels = new Map<PackageName, number>(roots.map((name) => [name, result.rootName === undefined ? 1 : 0]));
+
+  for (const [name, level] of levels)
+  {
+    if (level === result.depth)
+    {
+      continue;
+    }
+
+    for (const dependency of getPackage(name).locked?.dependencies ?? [])
+    {
+      if (!levels.has(dependency))
+      {
+        levels.set(dependency, level + 1);
+      }
+    }
+  }
+
+  return levels;
+};
+
 const buildDependencyDot = (result: TreeResult): string =>
 {
   const lines = ['digraph dependencies {', '  rankdir=LR;', '  node [shape=box];'];
   const getPackage = buildPackageLookup(result);
   const roots = listRoots(result);
-  const levels = new Map<PackageName, number>(roots.map((name) => [name, result.rootName === undefined ? 1 : 0]));
+  const levels = collectLevels(result, roots, getPackage);
 
   if (result.rootName === undefined)
   {
@@ -102,8 +131,6 @@ const buildDependencyDot = (result: TreeResult): string =>
     }
   }
 
-  // Visit names in insertion order, one level at a time. Each gets the depth of its shortest path,
-  // even where a longer path to the same package comes first in the text tree.
   for (const [name, level] of levels)
   {
     const entry = getPackage(name);
@@ -123,26 +150,23 @@ const buildDependencyDot = (result: TreeResult): string =>
     for (const dependency of dependencies)
     {
       lines.push(`  "${name}" -> "${dependency}";`);
-
-      if (!levels.has(dependency))
-      {
-        levels.set(dependency, level + 1);
-      }
     }
   }
 
   return `${lines.join('\n')}\n}\n`;
 };
 
-// The selected roots with what stands below them. Each package is expanded once, at the first place that has room
-// for its dependencies, so a cycle ends and the text grows with the graph and not with its paths.
+// Expand each package once, so a cycle ends and the text grows with the graph. With a depth limit,
+// reserve that expansion for a shortest path so a longer path cannot hide a dependency within reach.
 const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 {
   const getPackage = buildPackageLookup(result);
+  const rootNames = listRoots(result);
+  const levels = result.depth === null ? null : collectLevels(result, rootNames, getPackage);
   const expandedNames = new Set<PackageName>();
   const roots: TreeNode[] = [];
   // Taking the last pending name first preserves the order of the lockfile when siblings go on in reverse.
-  const pending = listRoots(result).toReversed().map((name) =>
+  const pending = rootNames.toReversed().map((name) =>
   {
     return { name: name, level: result.rootName === undefined ? 1 : 0, siblings: roots };
   });
@@ -171,6 +195,12 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
     if (level === result.depth)
     {
       text.push(...buildAside(omittedText(dependencyNames.length)));
+      continue;
+    }
+
+    if (levels !== null && levels.get(name) !== level)
+    {
+      text.push(...buildAside(' (shown below)'));
       continue;
     }
 
