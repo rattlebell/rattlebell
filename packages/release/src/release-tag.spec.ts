@@ -70,12 +70,12 @@ describe('validateReleaseTag', () =>
       failure: { reason: 'version-not-as-printed', version: '0.2' },
     },
     {
-      name: 'a version with a leading v, which npm strips',
+      name: 'a version with a leading v',
       params: { tag: 'spec-vv0.2.0', manifestVersion: 'v0.2.0' },
       failure: { reason: 'version-not-as-printed', version: 'v0.2.0' },
     },
     {
-      name: 'build metadata, which npm drops',
+      name: 'build metadata',
       params: { tag: 'spec-v0.1.1+build.1', manifestVersion: '0.1.1+build.1' },
       failure: { reason: 'version-not-as-printed', version: '0.1.1+build.1' },
     },
@@ -133,7 +133,7 @@ describe('formatReleaseTagFailure', () =>
     },
     {
       failure: { reason: 'version-not-as-printed', version: '0.1.1+build.1' },
-      line: 'The version 0.1.1+build.1 is no semantic version as npm publishes it: no leading v, no build metadata.',
+      line: 'The version 0.1.1+build.1 is no semantic version as a release takes it: no leading v, no build metadata.',
     },
   ])('formats $failure.reason', (testCase) =>
   {

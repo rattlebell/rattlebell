@@ -9,6 +9,7 @@
   "include": [
     "src",
     "e2e",
+    "release",
     "build.ts",
     "vitest.config.ts",
     "vitest.start.config.ts"

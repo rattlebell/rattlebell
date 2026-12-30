@@ -62,22 +62,8 @@ jobs:
       - uses: ./.github/actions/install-workspace
       - run: pnpm --filter rattlebell run test:real-toolchain
 
-  # The artifact is the way to try the extension, which is in no store. Its spec reads the lowest VS Code from
-  # engines.vscode in apps/vscode/package.json and downloads it, so no version stands here.
   vscode:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - uses: ./.github/actions/install-workspace
-      - run: pnpm --filter rattlebell-vscode run package
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rattlebell-vscode
-          path: apps/vscode/dist/rattlebell-vscode.vsix
-          if-no-files-found: error
-      # VS Code opens a window, and the runner has no display.
-      - run: xvfb-run -a pnpm --filter rattlebell-vscode run test:start
+    uses: ./.github/workflows/vscode.yml
 
   # Everything of the CLI but what needs the compiler, which docker-on-windows.yml runs. A script runs in the shell of Git
   # for Windows, which the runner carries.

@@ -131,6 +131,6 @@ export const formatReleaseTagFailure = (failure: ReleaseTagFailure): string =>
     case 'not-on-main':
       return `The commit of the tag ${failure.tag} is not part of main.`;
     case 'version-not-as-printed':
-      return `The version ${failure.version} is no semantic version as npm publishes it: no leading v, no build metadata.`;
+      return `The version ${failure.version} is no semantic version as a release takes it: no leading v, no build metadata.`;
   }
 };

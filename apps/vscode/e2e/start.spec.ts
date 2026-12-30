@@ -348,6 +348,13 @@ const expectNamesAlone = (run: EditorRun): void =>
   expect(run.workspaceRegistry.requests).toEqual([]);
 };
 
+it('packs the extension under the id the stores know', async () =>
+{
+  const extension = await unpackExtension();
+
+  expect(extension.id).toBe('rattlebell.rattlebell');
+});
+
 it('helps in a trusted workspace and starts bell on the saved file', async () =>
 {
   const run = await runEditor(true);

@@ -13,6 +13,12 @@ it('gives the registry of bell as the default address', () =>
   expect(configuration.properties['rattlebell.registry'].default).toBe(DEFAULT_REGISTRY_URL);
 });
 
+// Open VSX takes a prerelease such as 0.2.0-beta.1, which the Marketplace refuses, so the two stores would differ.
+it('has a version both stores take', () =>
+{
+  expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/u);
+});
+
 it('puts the schema on the file name of the manifest', () =>
 {
   expect(jsonValidation.map((entry) => entry.fileMatch)).toEqual([MANIFEST_FILE_NAME]);
