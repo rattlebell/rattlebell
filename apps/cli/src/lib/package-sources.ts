@@ -80,7 +80,12 @@ export const loadSourceRootPath = async (
     return codeEntries;
   }
 
-  const programs = await loadFolderPrograms(folderPath);
+  // The root is not known yet, and whether there is any entry or fault does not depend on it.
+  const programs = await loadFolderPrograms({
+    folderPath: folderPath,
+    packageName: packageName,
+    rootFilePath: MANIFEST_ROOT_DEFAULT,
+  });
 
   if (!programs.success)
   {
