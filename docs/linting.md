@@ -17,6 +17,8 @@ It needs the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits),
 
 When the project holds other packages than `rattlebell.lock` locks, it stops with `not-installed`; see [A current install](/docs/building#a-current-install). When the compiler rejects a source, of the project or of a package it depends on, it ends with [build-failed](/docs/errors#toolchain-errors) and names each error at its place, since there is no lint of a source that does not compile. It reads the contracts as a proof does, so it also rejects some sources that `bell build` takes and [bell check](/docs/checking) refuses, such as a constant that loses bits in a cast: `const LOW: u8 = 0x1234_u16 as u8;`.
 
+In VS Code, [show lints in Problems](/docs/vscode#lints-in-problems) to jump from a finding to its source.
+
 ## Read the output
 
 Take a package `mixer`, whose `src/lib.rt` is:

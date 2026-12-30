@@ -178,6 +178,7 @@ type EditorRun = {
   bellRecord: string | null;
   testRecord: string | null;
   explorerRecord: string | null;
+  lintRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
   // Of the program the workspace names.
@@ -222,6 +223,57 @@ const buildTestAnswers = (recordFolder: string, firstPath: string): string =>
 fi`;
 };
 
+// A failed compilation on the second run leaves the other project's warning in Problems. Both finish cleanly on the third.
+const buildLintAnswers = (recordFolder: string, firstPath: string, secondPath: string): string =>
+{
+  const warning = {
+    name: 'unused_variables',
+    level: 'warning',
+    subject: 'code',
+    message: 'unused variable',
+    suggestion: null,
+    place: { path: 'src/lib.rt', line: 2, column: 8 },
+  };
+  const contract = {
+    ...warning,
+    name: 'always_true',
+    subject: 'contract',
+    message: 'always holds',
+    suggestion: 'Check the result.',
+    place: { path: 'crates/codec/src/lib.rt', line: 3, column: 5 },
+  };
+  const error = { code: 'build-failed', message: 'Broken.', fix: 'Run bell build.' };
+  const answer = (path: string, lints: unknown[]) =>
+  {
+    return JSON.stringify({ ok: true, result: { projectName: 'app', projectFolder: path, lints: lints } });
+  };
+
+  return `if [ "$1" = lint ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/lint.txt'
+  if [ "$PWD" = '${firstPath}' ]; then
+    if [ ! -e linted ]; then
+      touch linted
+      echo '${answer(firstPath, [contract])}'
+      exit 2
+    elif [ ! -e retried ]; then
+      touch retried
+      echo '${JSON.stringify({ ok: false, error: error })}'
+      exit 1
+    fi
+    echo '${answer(firstPath, [])}'
+  else
+    if [ ! -e retried ]; then
+      if [ -e linted ]; then touch retried; fi
+      touch linted
+      echo '${answer(secondPath, [warning])}'
+      exit 3
+    fi
+    echo '${answer(secondPath, [])}'
+  fi
+  exit 0
+fi`;
+};
+
 const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
 {
   const extension = await unpackExtension();
@@ -241,6 +293,7 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
   const bellFolder = await createSpecProgram(
     'bell',
     `${buildTestAnswers(recordFolder, workspacePath)}
+${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
 case "$PWD" in
 */paired/*)
   touch started
@@ -280,6 +333,8 @@ esac
   await mkdir(join(workspacePath, '.vscode'));
   await writeFile(join(workspacePath, '.vscode/settings.json'), JSON.stringify(workspaceSettings));
   await writeFile(join(workspacePath, 'rattlebell.json'), manifestText);
+  await mkdir(join(workspacePath, 'crates/codec/src'), { recursive: true });
+  await writeFile(join(workspacePath, 'crates/codec/src/lib.rt'), 'pub fn one() -> u8\n    ensures {\n    ⊤ } { 1 }\n');
   await mkdir(join(secondProjectPath, '.vscode'), { recursive: true });
   await writeFile(join(secondProjectPath, 'rattlebell.json'), '{}');
   await writeFile(
@@ -351,6 +406,7 @@ ${outputChunks.join('')}`);
     bellRecord: await readFileText(bellRecordPath),
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
     explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
+    lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
@@ -431,6 +487,30 @@ ${run.workspacePath}|${call}
 ${run.secondProjectPath}|${call}
 ${run.workspacePath}|${call} --lib --exact -- tests::rounds
 `);
+  const lint = `lint --json --offline --registry ${run.registry.url}`;
+  expect(run.lintRecord).toBe(`${run.workspacePath}|${lint}\n${run.secondProjectPath}|${lint}\n`.repeat(3));
+  const warning = {
+    file: join(run.secondProjectPath, 'src/lib.rt'),
+    severity: 1,
+    code: 'unused_variables',
+    message: 'unused variable',
+    line: 1,
+    column: 7,
+  };
+  expect(run.report.lintProblems).toEqual([
+    {
+      file: join(run.workspacePath, 'crates/codec/src/lib.rt'),
+      severity: 0,
+      code: 'always_true',
+      message: 'always holds\nSuggestion: Check the result.',
+      line: 2,
+      column: 4,
+    },
+    warning,
+  ]);
+  expect(run.report.afterLintEdit).toEqual([warning]);
+  expect(run.report.afterLintError).toEqual([warning]);
+  expect(run.report.afterLintRefresh).toEqual([]);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     { folder: folder, name: 'bell check', group: null },
@@ -479,6 +559,8 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
 
   expect(run.report.isTrusted).toBe(false);
   expect(run.explorerRecord).toBeNull();
+  expect(run.lintRecord).toBeNull();
+  expect(run.report.lintProblems).toEqual([]);
   expect(run.testRecord).toBeNull();
   expect(run.report.installExitCodes).toEqual([]);
   expect(run.report.graphExitCodes).toEqual([]);

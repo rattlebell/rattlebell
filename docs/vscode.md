@@ -1,6 +1,6 @@
 # VS Code
 
-This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks and use Test Explorer.
+This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, inspect lints and use Test Explorer.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
@@ -70,6 +70,16 @@ To make `bell build` the default build task, put this in the project's `.vscode/
 }
 ```
 
+## Lints in Problems
+
+Save your files and choose **rattlebell: Show project lints in Problems (bell lint)** in the Command Palette. This runs [bell lint](/docs/linting) offline in each trusted local workspace folder with a `rattlebell.json` at its root. Install the dependencies and [toolchain](/docs/offline) first.
+
+In **Problems**, choose a finding from `bell lint` to jump to its source. A lint on a contract or one the project denies appears as an error. Other code lints appear as warnings. The message includes the suggestion when the compiler gives one.
+
+The **bell lint** output channel shows errors from the command and findings without a location in the project. If one project fails to compile, you still see the findings from the others.
+
+Editing a file clears its findings. Opening, editing or saving a file starts no lint run. Run the command again after saving to replace the results for all projects.
+
 ## Test Explorer
 
 1. Open a trusted folder with `rattlebell.json` at its root. Use a version of `bell` with [test listing](/docs/testing#choose-the-tests). Run `bell install` and make sure the [toolchain is available offline](/docs/offline).
@@ -84,7 +94,7 @@ A documentation example uses its full name as a text filter. If that would also 
 
 ## The language Rattle
 
-The extension knows the manifest alone. For the Rattle sources, install `RattleFoundation.rattle`. Each works without the other.
+For language features in Rattle sources, install `RattleFoundation.rattle`. Each works without the other.
 
 ## Without an extension
 

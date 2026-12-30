@@ -38,6 +38,33 @@ type SuiteCompletion = {
   detail: string | null;
 };
 
+type LintProblem = {
+  file: string;
+  severity: number;
+  code: string;
+  message: string;
+  line: number;
+  column: number;
+};
+
+const listLintProblems = (): LintProblem[] =>
+{
+  return languages.getDiagnostics().flatMap(([uri, diagnostics]) =>
+  {
+    return diagnostics.filter((diagnostic) => diagnostic.source === 'bell lint').map((diagnostic) =>
+    {
+      return {
+        file: uri.fsPath,
+        severity: diagnostic.severity,
+        code: typeof diagnostic.code === 'string' ? diagnostic.code : '',
+        message: diagnostic.message,
+        line: diagnostic.range.start.line,
+        column: diagnostic.range.start.character,
+      };
+    });
+  }).toSorted((left, right) => left.code.localeCompare(right.code));
+};
+
 export type SuiteReport = {
   isTrusted: boolean;
   // At another open JSON file. VS Code raises onLanguage:json at its own start too, so no field says inactive.
@@ -47,6 +74,10 @@ export type SuiteReport = {
   projectTasks: { folder: number; name: string; group: string | null; }[];
   defaultBuildFolders: number[];
   testExitCodes: (number | null)[];
+  lintProblems: LintProblem[];
+  afterLintEdit: LintProblem[];
+  afterLintError: LintProblem[];
+  afterLintRefresh: LintProblem[];
   marks: SuiteMark[];
   hoverTexts: string[];
   nameCompletions: SuiteCompletion[];
@@ -269,7 +300,27 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
   {
     await commands.executeCommand('rattlebell.discoverTests');
   });
-  // Discovery also leaves the manifest features asleep. VS Code publishes new test items in batches.
+  await attempt('project lints', async () =>
+  {
+    await commands.executeCommand('rattlebell.lintProjects');
+    report.lintProblems = listLintProblems();
+
+    if (workspace.isTrusted)
+    {
+      const source = await workspace.openTextDocument(Uri.joinPath(folder.uri, 'crates/codec/src/lib.rt'));
+      const edit = new WorkspaceEdit();
+
+      edit.insert(source.uri, new Position(0, 0), '\n');
+      await workspace.applyEdit(edit);
+      report.afterLintEdit = listLintProblems();
+      await source.save();
+      await commands.executeCommand('rattlebell.lintProjects');
+      report.afterLintError = listLintProblems();
+      await commands.executeCommand('rattlebell.lintProjects');
+      report.afterLintRefresh = listLintProblems();
+    }
+  });
+  // Discovery and linting also leave the manifest features asleep. VS Code publishes new test items in batches.
   await setTimeout(NO_START_WAIT_MS);
   report.isLoadedAtOtherFile = hasLoadedFeatures();
 
@@ -379,6 +430,10 @@ export const run = async (): Promise<void> =>
     projectTasks: [],
     defaultBuildFolders: [],
     testExitCodes: [],
+    lintProblems: [],
+    afterLintEdit: [],
+    afterLintError: [],
+    afterLintRefresh: [],
     marks: [],
     hoverTexts: [],
     nameCompletions: [],

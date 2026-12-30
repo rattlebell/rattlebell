@@ -8,11 +8,10 @@ import { Location, Position, TestMessage, Uri } from 'vscode';
 import type { CaseAnswer } from '../core/test-answers.ts';
 import type { TestGroup } from '../core/test-plan.ts';
 
-import { settingNames } from '../core/setting-names.ts';
 import { describeTestCase, describeTestFailure, matchTestAnswers } from '../core/test-answers.ts';
 import { groupProjectTests, planTestCalls } from '../core/test-plan.ts';
 import { isProjectFolder } from './manifest-document.ts';
-import { readExtensionSettings, REGISTRY_ADDRESS_TEXT } from './settings.ts';
+import { readProjectProgram } from './settings.ts';
 import { callBellTests } from './test-process.ts';
 
 export type TestProject = {
@@ -27,21 +26,8 @@ export const errorText = (error: unknown): string => error instanceof Error ? er
 
 const runBell = (folder: WorkspaceFolder, args: string[], signal: AbortSignal) =>
 {
-  const { bellPath, registryOrigin } = readExtensionSettings();
-
-  if (bellPath === '')
-  {
-    throw new Error(`The setting ${settingNames.bellPath} names no program.`);
-  }
-
-  if (registryOrigin === null)
-  {
-    throw new Error(REGISTRY_ADDRESS_TEXT);
-  }
-
   return callBellTests({
-    bellPath: bellPath,
-    registryOrigin: registryOrigin,
+    ...readProjectProgram(),
     folderPath: folder.uri.fsPath,
     args: args,
     signal: signal,
