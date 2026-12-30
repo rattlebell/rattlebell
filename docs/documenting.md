@@ -74,7 +74,7 @@ Any other published version is built as the platform accepted it: with the exact
 
 ## What it does not list
 
-The document lists no constant, static, type alias, trait, or macro, because the compiler does not report them. A trait shows only as the heading above its functions. [What the document leaves out](/docs/contracts-document#what-the-document-leaves-out) names the rest, such as a type that no signature names.
+The document lists no constant, static, type alias, trait, or macro, because the compiler does not report them. A trait shows only as the heading above its functions. What an [internal crate](/docs/manifest#internal-crates) declares is not listed either, also where the main crate hands it on. [What the document leaves out](/docs/contracts-document#what-the-document-leaves-out) names the rest, such as a type that no signature names.
 
 ## Offline
 

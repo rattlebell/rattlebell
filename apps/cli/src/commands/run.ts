@@ -17,7 +17,7 @@ import { processEndToExitStatus } from '@rattlebell/child-process/foreground-pro
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { findOwnEntry, formatPackageDisplayName, scriptNameSchema } from '@rattlebell/contract/names';
-import { getRootCrate, listEntryErrors, listProgramNames } from '@rattlebell/proof-system/proof-project';
+import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { resolveBuildOptions } from '../lib/build-options.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
@@ -42,9 +42,10 @@ import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { isStartInterruptShared } from '../toolchain/program-start.ts';
 import {
   buildDependencySourcesTexts,
+  buildFolderFaultsError,
   buildOpenedProject,
   buildProjectSourcesTexts,
-  buildRejectedSourcesError,
+  findFolderFaultsError,
 } from '../toolchain/project-build.ts';
 import { openProgramBuild, openStoredDependencyRun, openStoredProgramBuild } from '../toolchain/project-run.ts';
 import { runScript } from '../toolchain/script-run.ts';
@@ -241,12 +242,14 @@ const runChosenProgram = async (params: {
     });
   }
 
-  if (run.project.programs.faults.length === 0)
+  const folders = [getRootCrate(run.project).internalCrates, run.project.programs];
+
+  if (!folders.some((entries) => entries.faults.length > 0))
   {
     return programName;
   }
 
-  // A fault below bins/ can be why the program is missing, and the build names it.
+  // A fault below bins/, or a program that stands below crates/, can be why it is missing, and the build names it.
   const build = await buildOpenedProject({
     opened: opened.value,
     context: params.context,
@@ -465,13 +468,14 @@ const runPackageProgram = async (params: {
     case 'faulty':
       return {
         success: false,
-        error: buildRejectedSourcesError({
+        error: buildFolderFaultsError({
           ...buildDependencySourcesTexts({
             name: dependency.name,
             version: dependency.version,
             commandText: namedRun.value.command.text,
           }),
-          errors: listEntryErrors(dependency.name, dependency.programs),
+          packageName: dependency.name,
+          folders: [dependency.programs],
         }),
       };
   }
@@ -529,7 +533,7 @@ const runByName = async (params: {
     return folderPrograms;
   }
 
-  const { programNames, programs } = folderPrograms.value;
+  const { programNames, folders } = folderPrograms.value;
   const programName = programNames.find((candidate) => candidate === params.name);
 
   if (programName !== undefined)
@@ -537,15 +541,15 @@ const runByName = async (params: {
     return runStoredProgram({ ...namedRun.value, programName: programName });
   }
 
-  if (programs.faults.length > 0)
+  const faultsError = findFolderFaultsError({
+    ...buildProjectSourcesTexts(namedRun.value.command.text),
+    packageName: manifest.name,
+    folders: folders,
+  });
+
+  if (faultsError !== null)
   {
-    return {
-      success: false,
-      error: buildRejectedSourcesError({
-        ...buildProjectSourcesTexts(namedRun.value.command.text),
-        errors: listEntryErrors(manifest.name, programs),
-      }),
-    };
+    return { success: false, error: faultsError };
   }
 
   const dependencies = await loadInstalledDependencies(namedRun.value);

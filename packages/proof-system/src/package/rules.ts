@@ -29,6 +29,13 @@ export const dependencyRules: PackageRules = {
   nestedPackages: 'left-alone',
 };
 
+// For a package about to be packed or published.
+export const packedRules: PackageRules = {
+  crateNameMaxLength: CRATE_NAME_MAX_LENGTH,
+  internalCrateMaxCount: PACKAGE_INTERNAL_CRATE_MAX_COUNT,
+  nestedPackages: 'left-alone',
+};
+
 // For a published package under its check. An older bell packed a nested package too, and one left alone here would read
 // as proved.
 export const checkedRules: PackageRules = {

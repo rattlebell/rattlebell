@@ -1,11 +1,12 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { InternalCrateName, PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackageRules } from '@rattlebell/proof-system/package/rules';
 import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
 import type { CrateFolder, PackageEntries, PackagePrograms, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
+import { loadInternalCrateFolders } from '@rattlebell/proof-system/package/internal-crates';
 import { loadProgramFolders } from '@rattlebell/proof-system/package/programs';
 import { dependencyRules, projectRules } from '@rattlebell/proof-system/package/rules';
 import { attemptProofCrate, loadProofPrograms } from '@rattlebell/proof-system/proof-crate';
@@ -51,15 +52,46 @@ export const loadCratePrograms = (crate: ProofCrate, rules: PackageRules): Promi
   });
 };
 
-// The programs of the folder a person works in, without a read of any source.
-export const loadFolderPrograms = (
-  folderPath: string,
-): Promise<BellResult<PackageEntries<CrateFolder<ProgramName>>>> =>
+// The programs of the folder a person works in, with every fault a build of it ends with, and without a read of any
+// source.
+export const loadFolderPrograms = (params: {
+  folderPath: string;
+  packageName: PackageName;
+  rootFilePath: string;
+}): Promise<BellResult<PackageEntries<CrateFolder<ProgramName>>>> =>
 {
   return attemptFileSystemCall({
     action: packageReadActions.programs,
+    path: params.folderPath,
+    call: () =>
+    {
+      return loadProgramFolders({
+        packageName: params.packageName,
+        rootFilePath: params.rootFilePath,
+        packageFolderPath: params.folderPath,
+        rules: projectRules,
+      });
+    },
+  });
+};
+
+// The internal crates of that folder, also before it has a manifest that names its package.
+export const loadFolderInternalCrates = (
+  folderPath: string,
+  packageName: PackageName,
+): Promise<BellResult<PackageEntries<CrateFolder<InternalCrateName>>>> =>
+{
+  return attemptFileSystemCall({
+    action: packageReadActions['internal-crates'],
     path: folderPath,
-    call: () => loadProgramFolders(folderPath, projectRules),
+    call: () =>
+    {
+      return loadInternalCrateFolders({
+        packageName: packageName,
+        packageFolderPath: folderPath,
+        rules: projectRules,
+      });
+    },
   });
 };
 

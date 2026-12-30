@@ -175,21 +175,26 @@ export const loadProofCrate = async (params: ProofCrateSource): Promise<ProofCra
   };
 };
 
-// The programs below bins/ of a package that loadProofCrate loaded.
+// The programs below bins/ of a package that loadProofCrate loaded, with every fault a build of the package ends with.
 export const loadProofPrograms = async (crate: ProofCrate, rules: PackageRules): Promise<PackagePrograms> =>
 {
-  const folders = await loadProgramFolders(crate.folderPath, rules);
+  const folders = await loadProgramFolders({
+    packageName: crate.name,
+    rootFilePath: crate.rootFilePath,
+    packageFolderPath: crate.folderPath,
+    rules: rules,
+  });
   const names = crate.internalCrates.found.map((internalCrate) => internalCrate.name);
-  const programs: ProofProgram[] = [];
+  const found: ProofProgram[] = [];
 
   for (const folder of folders.found)
   {
     const uses = await loadCrateUses({ packageFolderPath: crate.folderPath, crate: folder, usableNames: names });
 
-    programs.push({ ...folder, usedCrateNames: listUsedCrateNames(uses) });
+    found.push({ ...folder, usedCrateNames: listUsedCrateNames(uses) });
   }
 
-  return { found: programs, faults: folders.faults };
+  return { found: found, faults: folders.faults };
 };
 
 const attemptSourceRead = async <T>(params: {
@@ -213,6 +218,32 @@ export const attemptProofCrate = (source: ProofCrateSource): Promise<Result<Proo
   return attemptSourceRead({ source: source, part: 'internal-crates', read: () => loadProofCrate(source) });
 };
 
+export type ProofPackage = {
+  crate: ProofCrate;
+  programs: PackagePrograms;
+};
+
+// A package as the root of a project brings it, without the packages it depends on.
+export const loadProofPackage = async (source: ProofCrateSource): Promise<Result<ProofPackage, ProofProjectUnread>> =>
+{
+  const crate = await attemptProofCrate(source);
+
+  if (!crate.success)
+  {
+    return crate;
+  }
+
+  const programs = await attemptSourceRead({
+    source: source,
+    part: 'programs',
+    read: () => loadProofPrograms(crate.value, source.rules),
+  });
+
+  return programs.success
+    ? { success: true, value: { crate: crate.value, programs: programs.value } }
+    : programs;
+};
+
 // The packages of a project, whose manifests the caller read before, up to the first one the file system does not let it
 // read. The dependencies are every package below the root.
 export const loadProofProject = async (params: {
@@ -227,20 +258,13 @@ export const loadProofProject = async (params: {
     return dependencies.error;
   }
 
-  const root = await attemptProofCrate(params.root);
+  const root = await loadProofPackage(params.root);
 
-  if (!root.success)
-  {
-    return root.error;
-  }
-
-  const programs = await attemptSourceRead({
-    source: params.root,
-    part: 'programs',
-    read: () => loadProofPrograms(root.value, params.root.rules),
-  });
-
-  return programs.success
-    ? buildProofProject({ root: root.value, programs: programs.value, dependencies: dependencies.value })
-    : programs.error;
+  return root.success
+    ? buildProofProject({
+      root: root.value.crate,
+      programs: root.value.programs,
+      dependencies: dependencies.value,
+    })
+    : root.error;
 };

@@ -176,9 +176,9 @@ A type has two texts. `written` is the one of the source, and `null` where nothi
 
 - `keyword`: the word of Rattle it starts with. `requires` says what a caller has to prove, and `ensures` what holds once the function returns. There are others, such as `total_if` and `panics_only_if`, and a newer compiler can bring more, so show one you do not know as it stands.
 - `name`: the name the source gives the clause, or `null`.
-- `text`: what stands between its braces, with what a macro filled in. It can name definitions of the folder `specs/` of the package, such as `specs.encoded`, which the document does not hold. The [files of the version](/docs/publishing#what-a-package-carries) do.
+- `text`: what stands between its braces, with what a macro filled in. It can name definitions of the folder `specs/` of the package or of one of its [internal crates](/docs/manifest#internal-crates), such as `specs.encoded`, which the document does not hold. The [files of the version](/docs/publishing#what-a-package-carries) do.
 - `isAboutRawMemory`: `true` for a clause on the raw memory the function takes or gives back. Its text is no fact about the arguments or the result, so leave it out where you read `text` as a condition.
-- `place`: where the clause stands, or `null` for one inherited from a trait of another crate.
+- `place`: where the clause stands, or `null` for one inherited from a trait of another package.
 
 ## What else a function states
 
@@ -220,6 +220,7 @@ A refuted claim is no fault. In the example above, `every-input` is refuted beca
 
 - **Constants, statics, type aliases, traits, and macros.** The compiler does not report them. A trait shows only as the `owner` of its functions.
 - **A type that neither a signature nor a field of a listed type names.** The compiler does not report it, though the package offers it.
+- **What another crate declares.** What the main crate hands on by a `pub use`, of an [internal crate](/docs/manifest#internal-crates) or of a dependency, stands in no list, though a signature can name such a type.
 - **What a `cfg` leaves out** on the target of `compiler`.
 - **Closures,** the functions an `impl` takes over from its trait unchanged, and those a derive makes without a text.
 - **The doc comments of fields and variants.**

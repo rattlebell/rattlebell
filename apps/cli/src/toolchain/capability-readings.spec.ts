@@ -24,6 +24,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecCrateFunction } from '@rattlebell/proof-system/crate-function.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { loadInstalledManifest } from '../lib/project.ts';
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
@@ -104,13 +105,7 @@ const rejectSpecCrate = (crateName: string): LoadCrateFunctions =>
   return (run) =>
   {
     return listCrateNames(run).includes(crateName)
-      ? Promise.resolve({
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [{ crateName: packageNameSchema.parse(crateName), message: 'expected `;`', place: null }],
-        },
-      })
+      ? Promise.resolve(buildSpecSourcesRejected({ crateName: crateName, message: 'expected `;`' }))
       : loadSpecFunctions(run);
   };
 };
@@ -575,6 +570,24 @@ describe('loadLockedReadings', () =>
     await review.read({ names: ['http'], previousLockfile: buildLockfile([]) });
 
     expect(listHttpInternalCrates(review.proofSystem)).toEqual([['http', ['http___codec']]]);
+  });
+
+  it('says of an internal crate the run left out that the package has it, where a macro names it', async () =>
+  {
+    const review = await setUpReview(() =>
+    {
+      return Promise.resolve(buildSpecSourcesRejected({
+        crateName: 'http',
+        message: 'nothing named `http___spare` is in scope',
+        unknownInternalCrateName: 'http___spare',
+      }));
+    });
+    const httpFolderPath = review.context.store.getPackageFolderPath(toSpecStoredVersion(httpManifest));
+    await writeFolderFiles(httpFolderPath, httpFilesWithInternalCrates);
+
+    const readings = await review.read({ names: ['http'], previousLockfile: buildLockfile([]) });
+
+    expect(findError(readings.next, 'http')?.fix).toContain('http has the internal crate http___spare, and only');
   });
 
   it('leaves a package the old graph took from a path out of its readings', async () =>

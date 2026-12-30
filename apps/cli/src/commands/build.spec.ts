@@ -15,6 +15,7 @@ import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_MAC_HOST, SPEC_SUPPORTED_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/internal-crates.ts';
 import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
@@ -342,6 +343,52 @@ describe('buildCommand', () =>
         'Fix each error at the place it names, or, in an installed package, install another version of it, then run `bell build` again.',
     });
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/build/app'))).toBe(false);
+  });
+
+  it('builds the internal crates of the project and of a package below it, and lists programs alone', async () =>
+  {
+    const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, 'program') });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    const result = getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(proofSystem.buildRuns).toMatchObject([{ project: specInternalCratesProject }]);
+    expect(result.programs.map((program) => program.name)).toEqual(['app']);
+  });
+
+  it('shows an error of an internal crate at its place, and why one is not in reach before the fix', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: () =>
+        {
+          return Promise.resolve(buildSpecSourcesRejected(
+            {
+              crateName: 'app',
+              message: 'expected `;`',
+              place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 },
+            },
+            {
+              crateName: 'app',
+              message: 'nothing named `geometry___codec` is in scope',
+              place: { path: 'src/net.rt', line: 1, column: 5 },
+              unknownInternalCrateName: 'geometry___codec',
+            },
+          ));
+        },
+      }),
+    });
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    expect(getSpecError(await buildCommand.run(INPUT, project.context))).toEqual({
+      code: 'build-failed',
+      message: `The compiler rejects the sources of the project:
+  app crates/codec/src/lib.rt:4:5: expected \`;\`
+  app src/net.rt:1:5: nothing named \`geometry___codec\` is in scope`,
+      fix:
+        'The crate geometry___codec is internal to geometry: only that package can use it, and any other one uses what the main crate geometry offers. Fix each error at the place it names, or, in an installed package, install another version of it, then run `bell build` again.',
+    });
   });
 
   it('passes on an error of the proof system', async () =>

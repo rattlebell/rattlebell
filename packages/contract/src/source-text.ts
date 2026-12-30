@@ -1,6 +1,13 @@
 import type { SourceExtension } from './source-language.ts';
 
-import { codeClosersByOpener, findBlockCommentEnd, findTextMark, matchAt, readLogicPiece } from './logic-text.ts';
+import {
+  codeClosersByOpener,
+  findBlockCommentEnd,
+  findTextMark,
+  LOGIC_WORD_ENDS,
+  matchAt,
+  readLogicPiece,
+} from './logic-text.ts';
 
 // The lexical rules of Rattle, and what of a source of either language is code. Every text is read to its end, also one
 // that is no code, since who asks has to answer for a source that does not compile.
@@ -404,8 +411,7 @@ const codeWordPattern = /\p{ID_Continue}+/gu;
 const wordPatterns: Record<SourceExtension, RegExp> = {
   '.rt': codeWordPattern,
   '.rs': codeWordPattern,
-  // A name of AnTT holds any other sign as well, such as a hyphen or a prime.
-  '.antt': /[^\s(){}⦃⦄«».,;@"]+/gu,
+  '.antt': new RegExp(`[^${LOGIC_WORD_ENDS}]+`, 'gu'),
 };
 
 // Each whole word of a code without comments and literals, and of a path each part.

@@ -13,7 +13,7 @@ import type {
 
 import type { CommandContext } from '../command.ts';
 import type { LockedArchives, LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
-import type { InstalledPackages } from '../lib/installed-crates.ts';
+import type { InstalledPackages } from '../lib/installed-packages.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
@@ -36,7 +36,7 @@ import { compareVersions } from '@rattlebell/contract/versions';
 import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadInstalledPackages } from '../lib/installed-crates.ts';
+import { loadInstalledPackages } from '../lib/installed-packages.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { reportProjectRoots } from '../lib/package-sources.ts';

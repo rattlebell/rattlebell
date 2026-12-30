@@ -89,6 +89,9 @@ export type ProofProject = {
   programs: PackagePrograms;
 };
 
+// The packages of a project alone, for what asks nothing of the programs of its root.
+export type ProjectCrates = Pick<ProofProject, 'crates'>;
+
 // A toolchain as it stands unpacked on this machine, enough to build and to read contracts; one for a Mac builds alone.
 export type UnpackedToolchain = {
   // A local compiler for a Mac has no archives the registry has checked.
@@ -281,10 +284,16 @@ export type DetailedProofOutcome = {
   proofInputDigest: Integrity | null;
 };
 
+export type RejectedSourceError = SourceError & {
+  // The internal crate that the source names and that is not in its reach; null for every other error, also for one that
+  // only quotes such a name.
+  unknownInternalCrateName: InternalCrateName | null;
+};
+
 // The compiler rejects the sources of the project, and will on each run.
 export type SourcesRejected = {
   kind: 'sources-rejected';
-  errors: [SourceError, ...SourceError[]];
+  errors: [RejectedSourceError, ...RejectedSourceError[]];
 };
 
 // The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.
@@ -488,6 +497,7 @@ export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
 
 // What a function of any crate of a project may do, as its source says it. It says nothing about whether that is proved.
 export type CrateFunction = ReadableFunction & {
+  // The package, also for a function of one of its internal crates or programs.
   crateName: PackageName;
 };
 

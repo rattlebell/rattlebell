@@ -52,7 +52,7 @@ describe.each(['check', 'prove'])('the files that bell %s leaves out', (command)
     return listSpecNoticeTexts(project.reportedEvents);
   };
 
-  it('names likely proof files even when every contract holds, including those of a program', async () =>
+  it('names likely proof files even when every contract holds, also those of a program and an internal crate', async () =>
   {
     const project = await setUpProject();
 
@@ -63,6 +63,8 @@ describe.each(['check', 'prove'])('the files that bell %s leaves out', (command)
       'specs/.Draft.antt': 'skipped',
       'bins/serve/src/main.rt': 'fn main() {}',
       'bins/serve/specs/Api.ANTT': 'skipped',
+      'crates/codec/src/lib.rt': '',
+      'crates/codec/proofs/Frame.ANTT': 'skipped',
       'proofs/Lib.antt': 'a proof',
       'proofs/notes.txt': 'notes',
       'specs/README.md': 'notes',
@@ -72,11 +74,12 @@ describe.each(['check', 'prove'])('the files that bell %s leaves out', (command)
 
     const notices = await run(project);
 
-    expect(notices).toHaveLength(5);
+    expect(notices).toHaveLength(6);
     expect(notices.join('\n')).toContain('"proofs/More.ANTT"');
     expect(notices.join('\n')).toContain('"proofs/Answers.antt.txt"');
     expect(notices.join('\n')).toContain('"lemmas/nested/Test.AnTt"');
     expect(notices.join('\n')).toContain('"bins/serve/specs/Api.ANTT"');
+    expect(notices.join('\n')).toContain('"crates/codec/proofs/Frame.ANTT"');
     expect(notices.join('\n')).toContain('"specs/.Draft.antt"');
     expect(notices.every((notice) => notice.includes('.antt'))).toBe(true);
   });
@@ -101,5 +104,23 @@ describe.each(['check', 'prove'])('the files that bell %s leaves out', (command)
     expect(notices.join('\n')).toContain('specs');
     expect(notices.every((notice) => notice.includes('link'))).toBe(true);
     expect(notices.join('\n')).not.toContain('NotRead');
+  });
+
+  it('names the link of each crate once', async () =>
+  {
+    const project = await setUpProject();
+
+    await writeFolderFiles(project.projectFolderPath, {
+      'crates/codec/src/lib.rt': '',
+      'elsewhere/Lib.antt': 'outside the proof',
+    });
+    await symlink('elsewhere', join(project.projectFolderPath, 'proofs'));
+    await symlink('../../elsewhere', join(project.projectFolderPath, 'crates/codec/proofs'));
+
+    const notices = await run(project);
+
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toMatch(/^(?:Proofs skip "proofs"|proofs is a link)/u);
+    expect(notices[1]).toContain('crates/codec/proofs');
   });
 });

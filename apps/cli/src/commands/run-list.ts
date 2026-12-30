@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
+import type { PackageEntries, ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Project } from '../lib/project.ts';
@@ -19,23 +19,23 @@ import {
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
 import { dependencyRules } from '@rattlebell/proof-system/package/rules';
-import { listEntryErrors, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import { listPackageProgramNames } from '@rattlebell/proof-system/proof-project';
 
-import { loadCratePrograms, loadFolderPrograms } from '../lib/installed-crates.ts';
+import { loadCratePrograms, loadFolderInternalCrates, loadFolderPrograms } from '../lib/installed-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 import {
+  buildDependencyPrograms,
   buildNoDependencyError,
   findCrateNameError,
   listDirectDependencyCrates,
-  nameDependencyPrograms,
 } from '../resolve/dependency-programs.ts';
 import {
   buildDependencySourcesTexts,
   buildProjectSourcesTexts,
-  buildRejectedSourcesError,
+  findFolderFaultsError,
 } from '../toolchain/project-build.ts';
 import { loadInstalledRunProject } from '../toolchain/project-run.ts';
 
@@ -51,23 +51,41 @@ export type RunListing = {
   exitStatus: 0;
 };
 
-// A run by name and a list must agree, also where the root file gives a program its name.
-export const loadProjectPrograms = async (
-  project: Project,
-): Promise<BellResult<ReturnType<typeof namePackagePrograms>>> =>
-{
-  const loaded = await loadFolderPrograms(project.folderPath);
+type ProjectPrograms = {
+  programNames: ProgramName[];
+  // Those whose faults can be why a program is missing, such as crates/ where a program stands in it by mistake.
+  folders: PackageEntries<unknown>[];
+};
 
-  return loaded.success
-    ? {
-      success: true,
-      value: namePackagePrograms({
-        packageName: project.manifest.name,
-        rootFilePath: project.manifest.root,
-        programs: loaded.value,
-      }),
-    }
-    : loaded;
+// A run by name and a list must agree, also where the root file gives a program its name.
+export const loadProjectPrograms = async (project: Project): Promise<BellResult<ProjectPrograms>> =>
+{
+  const { manifest, folderPath } = project;
+  const internalCrates = await loadFolderInternalCrates(folderPath, manifest.name);
+
+  if (!internalCrates.success)
+  {
+    return internalCrates;
+  }
+
+  const programs = await loadFolderPrograms({
+    folderPath: folderPath,
+    packageName: manifest.name,
+    rootFilePath: manifest.root,
+  });
+
+  if (!programs.success)
+  {
+    return programs;
+  }
+
+  const programNames = listPackageProgramNames({
+    packageName: manifest.name,
+    rootFilePath: manifest.root,
+    programs: programs.value,
+  });
+
+  return { success: true, value: { programNames: programNames, folders: [internalCrates.value, programs.value] } };
 };
 
 export const loadRunCrates = async (
@@ -100,7 +118,7 @@ export const loadDependencyPrograms = async (crate: ProofCrate): Promise<BellRes
   const programs = await loadCratePrograms(crate, dependencyRules);
 
   return programs.success
-    ? { success: true, value: nameDependencyPrograms(crate, programs.value) }
+    ? { success: true, value: buildDependencyPrograms(crate, programs.value) }
     : programs;
 };
 
@@ -140,16 +158,15 @@ const listDependencyCommands = async (
   }
 
   const { programs, version } = loaded.value;
+  const faultsError = findFolderFaultsError({
+    ...buildDependencySourcesTexts({ name: name, version: version, commandText: commandText }),
+    packageName: name,
+    folders: [programs],
+  });
 
-  if (programs.faults.length > 0)
+  if (faultsError !== null)
   {
-    return {
-      success: false,
-      error: buildRejectedSourcesError({
-        ...buildDependencySourcesTexts({ name: name, version: version, commandText: commandText }),
-        errors: listEntryErrors(name, programs),
-      }),
-    };
+    return { success: false, error: faultsError };
   }
 
   return {
@@ -213,17 +230,16 @@ export const listRunCommands: Command<'run', RunListing>['run'] = async (input, 
   }
 
   const { manifest } = project.value;
-  const { programs, programNames } = loaded.value;
+  const { folders, programNames } = loaded.value;
+  const faultsError = findFolderFaultsError({
+    ...buildProjectSourcesTexts('bell run --list'),
+    packageName: manifest.name,
+    folders: folders,
+  });
 
-  if (programs.faults.length > 0)
+  if (faultsError !== null)
   {
-    return {
-      success: false,
-      error: buildRejectedSourcesError({
-        ...buildProjectSourcesTexts('bell run --list'),
-        errors: listEntryErrors(manifest.name, programs),
-      }),
-    };
+    return { success: false, error: faultsError };
   }
 
   return {

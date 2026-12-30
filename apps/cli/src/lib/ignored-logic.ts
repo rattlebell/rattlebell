@@ -18,12 +18,12 @@ const looksLikeLogic = (name: string): boolean =>
   return /\.antt(?:\.|$)/iu.test(name);
 };
 
-// Only the project and its own programs. The author cannot rename the files of an installed package here.
+// Only the project with its internal crates and programs. The author cannot rename the files of an installed package here.
 export const reportIgnoredLogic = async (params: {
   project: ProofProject;
   report: ReportCommandEvent;
-  // bell prove already explains a link on the way to proofs/Lib.antt when it prepares the default tactic.
-  reportedLink: string | null;
+  // bell prove already explains each link on the way to a proofs/Lib.antt when it prepares the default tactic.
+  reportedLinks: string[];
 }): Promise<void> =>
 {
   const root = getRootCrate(params.project);
@@ -47,7 +47,7 @@ export const reportIgnoredLogic = async (params: {
 
       const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
 
-      if (entry.isSymbolicLink() && path !== params.reportedLink)
+      if (entry.isSymbolicLink() && !params.reportedLinks.includes(path))
       {
         params.report({
           kind: 'notice',
@@ -77,8 +77,8 @@ export const reportIgnoredLogic = async (params: {
 
   await visit('', true);
 
-  for (const program of params.project.programs.found)
+  for (const crate of [...root.internalCrates.found, ...params.project.programs.found])
   {
-    await visit(program.folderPath, true);
+    await visit(crate.folderPath, true);
   }
 };

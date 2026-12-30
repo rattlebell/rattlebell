@@ -187,7 +187,7 @@ const formatNoTestTitle = (report: TestResult | TestListing): string =>
 
   if (report.target?.kind === 'documentation')
   {
-    return 'The library has no example in its docs yet';
+    return 'The docs have no example yet';
   }
 
   const targetText = report.target === null ? 'the project' : formatTarget(report.target);

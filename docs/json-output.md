@@ -742,7 +742,7 @@ The result of [bell x](/docs/published-programs) holds:
 
 ## What a test run leaves
 
-The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. [Testing](/docs/testing#the-json-result) lists its fields.
+The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. A test of an [internal crate](/docs/manifest#internal-crates) has the target `{ "kind": "internal-crate", "name": "codec" }`. [Testing](/docs/testing#the-json-result) lists the fields.
 
 With `bell test --list`, `listed` is `true`. Each entry in `tests` has only a `target` and a `name`. A list has no `counts` or `proof`.
 
@@ -891,7 +891,7 @@ With [`--project`](/docs/offline#check-what-is-missing), a fourth part, `project
 
 ## The answer for a package
 
-Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
+Each entry of `packages` in the result of `bell check` and of `bell prove`, and in the `proof` of that of `bell test`, holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check. An [internal crate](/docs/manifest#internal-crates) has no entry of its own: its package answers for it, at places such as `crates/codec/src/lib.rt`.
 
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
@@ -933,7 +933,7 @@ The `purpose` of a paste says what its text is:
 - `invariants`: a file with its header, and `..` in each place where you have to write.
 - `other`: a text of which `bell` knows nothing more.
 
-The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any module in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
+The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any module in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`, and for an [internal crate](/docs/manifest#internal-crates) with `crates/<name>/`.
 
 An `answer` is whole as a new `proofs/Lib.antt`. When that file exists, there are two ways:
 

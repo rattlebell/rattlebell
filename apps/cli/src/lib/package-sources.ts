@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageEntries } from '@rattlebell/proof-system/proof-system';
 
 import { MANIFEST_FILE_NAME, MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
 import { getCrateKind } from '@rattlebell/proof-system/proof-project';
@@ -10,7 +12,7 @@ import type { ReportCommandEvent } from '../command.ts';
 import type { Project } from './project.ts';
 
 import { listFolderEntries, loadEntryStats } from './file-system.ts';
-import { loadFolderPrograms } from './installed-crates.ts';
+import { loadFolderInternalCrates, loadFolderPrograms } from './installed-packages.ts';
 
 // The archive can carry all four files, but the tools of Rattle take only the one named by the manifest.
 export const reportOtherRoots = (root: string, paths: string[], report: ReportCommandEvent): void =>
@@ -58,9 +60,18 @@ export const reportProjectRoots = async (project: Project, report: ReportCommand
   }
 };
 
+const hasEntries = (entries: PackageEntries<unknown>): boolean =>
+{
+  return entries.found.length > 0 || entries.faults.length > 0;
+};
+
 // The root file the manifest of a folder with sources names: the one that stands there, else the default. Null for a
-// folder without sources, which has no code and nothing below bins/ that is a program or looks like one.
-export const loadSourceRootPath = async (folderPath: string): Promise<BellResult<string | null>> =>
+// folder without sources, which has no code and nothing below bins/ or crates/ that is a crate or looks like one.
+export const loadSourceRootPath = async (
+  folderPath: string,
+  // The one the package in the folder gets.
+  packageName: PackageName,
+): Promise<BellResult<string | null>> =>
 {
   const codeEntries = await listFolderEntries(join(folderPath, CODE_FOLDER_NAME));
 
@@ -69,18 +80,30 @@ export const loadSourceRootPath = async (folderPath: string): Promise<BellResult
     return codeEntries;
   }
 
-  const programs = await loadFolderPrograms(folderPath);
+  // The root is not known yet, and whether there is any entry or fault does not depend on it.
+  const programs = await loadFolderPrograms({
+    folderPath: folderPath,
+    packageName: packageName,
+    rootFilePath: MANIFEST_ROOT_DEFAULT,
+  });
 
   if (!programs.success)
   {
     return programs;
   }
 
+  const internalCrates = await loadFolderInternalCrates(folderPath, packageName);
+
+  if (!internalCrates.success)
+  {
+    return internalCrates;
+  }
+
   const codePaths = codeEntries.value
     .filter((entry) => !entry.name.startsWith('.'))
     .map((entry) => `${CODE_FOLDER_NAME}/${entry.name}`);
 
-  if (codePaths.length === 0 && programs.value.found.length === 0 && programs.value.faults.length === 0)
+  if (codePaths.length === 0 && !hasEntries(programs.value) && !hasEntries(internalCrates.value))
   {
     return { success: true, value: null };
   }

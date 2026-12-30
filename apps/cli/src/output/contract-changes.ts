@@ -223,7 +223,9 @@ export const listContractChangeBlocks = (params: {
     buildSummaryBlock(params.comparison, params.sides),
     buildNote(
       buildAside('This compares texts and proves nothing: whether a new clause implies the old one stays unknown'),
-      buildAside('Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names'),
+      buildAside(
+        'Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and the definitions a clause names',
+      ),
     ),
   ];
 };

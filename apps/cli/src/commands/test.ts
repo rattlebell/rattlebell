@@ -16,13 +16,17 @@ import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { loadPackageTestFiles } from '@rattlebell/proof-system/package/tests';
-import { listEntryErrors } from '@rattlebell/proof-system/proof-project';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
 import { listTestBlocks } from '../output/test-report.ts';
 import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
-import { buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
+import {
+  buildProjectSourcesTexts,
+  buildRejectedSourcesError,
+  findFolderFaultsError,
+} from '../toolchain/project-build.ts';
 import { openTestRun } from '../toolchain/project-run.ts';
 
 type TestSelection = {
@@ -110,6 +114,7 @@ const runTests = async (params: {
         success: false,
         error: buildRejectedSourcesError({
           ...buildProjectSourcesTexts(COMMAND_TEXT),
+          project: run.project,
           errors: outcome.value.errors,
         }),
       };
@@ -157,21 +162,14 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
 
     if (!target.success)
     {
-      const entryErrors = [run.project.programs, testFiles.value].flatMap((entries) =>
-      {
-        return listEntryErrors(project.manifest.name, entries);
+      // A fault below crates/, bins/, or tests/ can be why the target is missing.
+      const faultsError = findFolderFaultsError({
+        ...buildProjectSourcesTexts(COMMAND_TEXT),
+        packageName: project.manifest.name,
+        folders: [getRootCrate(run.project).internalCrates, run.project.programs, testFiles.value],
       });
 
-      // A fault below bins/ or tests/ can be why the target is missing.
-      return entryErrors.length === 0
-        ? target
-        : {
-          success: false,
-          error: buildRejectedSourcesError({
-            ...buildProjectSourcesTexts(COMMAND_TEXT),
-            errors: entryErrors,
-          }),
-        };
+      return { success: false, error: faultsError ?? target.error };
     }
 
     const startedAtMs = context.now().getTime();

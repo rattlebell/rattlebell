@@ -255,6 +255,20 @@ describe('loadProofPrograms', () =>
       ],
     });
   });
+
+  it('holds the programs against the name and the root file of the crate', async () =>
+  {
+    const crate = buildSpecCrate('acme__http', {
+      kind: 'program',
+      rootFilePath: 'src/main.rs',
+      folderPath: await createSpecPackage(['src/main.rs', 'bins/http/src/main.rt']),
+    });
+
+    expect(await loadProofPrograms(crate, projectRules)).toEqual({
+      found: [buildSpecProgram('http')],
+      faults: ['src/main.rs and bins/http are both the program http, and each needs a name of its own'],
+    });
+  });
 });
 
 const createSpecSource = async (params: {
