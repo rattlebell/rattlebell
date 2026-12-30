@@ -153,6 +153,7 @@ describe('mcpCommand', () =>
     const inputs: Record<string, Record<string, unknown>> = {
       get_project: {},
       get_contracts: {},
+      get_contract_coverage: {},
       prove: { function: 'measure' },
       check: { timeoutSeconds: 60 },
       check_sources: { program: 'app' },

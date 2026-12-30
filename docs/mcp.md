@@ -80,20 +80,21 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 
 ## The tools
 
-| Tool               | What it answers                                                                                                   | Command behind it                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `get_project`      | The manifest, the locked packages, the toolchain, and whether the project is ready to prove, or what it lacks     | [bell tree](/docs/dependencies#the-whole-tree)                                    |
-| `get_contracts`    | The contracts of the project or of a locked package, narrowed by a `path`                                         | [bell docs](/docs/documenting)                                                    |
-| `prove`            | The open goals, each with its facts and, where there is one, a proof text to paste; with `function`, those of one | [bell prove](/docs/proving)                                                       |
-| `check`            | The verdict on every package, from an empty folder                                                                | [bell check](/docs/checking)                                                      |
-| `check_sources`    | Source errors and their locations for a project or a single program                                               | [bell build --check](/docs/building#check-the-sources-without-building-a-program) |
-| `lint`             | Contract and code lints with locations and suggestions                                                            | [bell lint](/docs/linting)                                                        |
-| `measure_strength` | Whether a public contract determines the outcome for each input                                                   | [bell strength](/docs/contract-strength)                                          |
-| `list_mutations`   | Proposed edits for testing the contracts of the project, without trying them                                      | [bell mutate --list](/docs/mutating#preview-the-changes)                          |
-| `why_package`      | The chains that bring a package into the graph                                                                    | [bell why](/docs/dependencies#why-a-package-is-in-the-graph)                      |
-| `get_capabilities` | What the packages may do, such as any IO                                                                          | [bell capabilities](/docs/capabilities)                                           |
-| `audit`            | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                                         |
-| `add_package`      | What it added to the manifest, locked, and installed; the one tool that changes the project                       | [bell add](/docs/dependencies#declaring-a-dependency)                             |
+| Tool                    | What it answers                                                                                                   | Command behind it                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `get_project`           | The manifest, the locked packages, the toolchain, and whether the project is ready to prove, or what it lacks     | [bell tree](/docs/dependencies#the-whole-tree)                                    |
+| `get_contracts`         | The contracts of the project or of a locked package, narrowed by a `path`                                         | [bell docs](/docs/documenting)                                                    |
+| `get_contract_coverage` | Public functions with no clauses or with incomplete inheritance, and counts for the whole selection               | [bell docs --contract-coverage](/docs/documenting#check-contract-coverage)        |
+| `prove`                 | The open goals, each with its facts and, where there is one, a proof text to paste; with `function`, those of one | [bell prove](/docs/proving)                                                       |
+| `check`                 | The verdict on every package, from an empty folder                                                                | [bell check](/docs/checking)                                                      |
+| `check_sources`         | Source errors and their locations for a project or a single program                                               | [bell build --check](/docs/building#check-the-sources-without-building-a-program) |
+| `lint`                  | Contract and code lints with locations and suggestions                                                            | [bell lint](/docs/linting)                                                        |
+| `measure_strength`      | Whether a public contract determines the outcome for each input                                                   | [bell strength](/docs/contract-strength)                                          |
+| `list_mutations`        | Proposed edits for testing the contracts of the project, without trying them                                      | [bell mutate --list](/docs/mutating#preview-the-changes)                          |
+| `why_package`           | The chains that bring a package into the graph                                                                    | [bell why](/docs/dependencies#why-a-package-is-in-the-graph)                      |
+| `get_capabilities`      | What the packages may do, such as any IO                                                                          | [bell capabilities](/docs/capabilities)                                           |
+| `audit`                 | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                                         |
+| `add_package`           | What it added to the manifest, locked, and installed; the one tool that changes the project                       | [bell add](/docs/dependencies#declaring-a-dependency)                             |
 
 What a tool answers comes from the [`--json` result](/docs/json-output) of its command, and a field it takes over keeps its name. Each result holds at most one long list, so `prove` and `check` answer the packages of that result as `answers`: one entry for each open goal, and one for each package without one. An error is the error of `bell`, with its [code and its fix](/docs/errors).
 
@@ -119,6 +120,12 @@ A compiler rejection is a result with an `errors` list. Each entry has a `crateN
 Call `lint` after saving, for example with `{ "group": "contract" }`. The list holds the matching lints in compiler order. A place is relative to the project folder. Look under `untrusted` for the message and any suggestion. If the compiler rejects a source, the call fails with `build-failed`.
 
 The `counts` for all three groups and the `exitStatus` cover the whole project, even when the group you asked for has no findings. As for [bell lint](/docs/linting), a contract lint or a denied lint gives 2, code warnings alone give 3, and no lints give 0. Each page runs the compiler again. The tool writes no report.
+
+### Find gaps in public contracts
+
+Call `get_contract_coverage` for the project or pass the same `package` and `path` as for `get_contracts`. For example, `{ "package": "@acme/http", "path": "codec" }` checks the selected declarations of the locked version. The answer counts public functions in `coverage` and lists each gap with its location. Call `get_contracts` with that path to read the declaration.
+
+The counts and `exitStatus` cover the whole selection on every page. As with [`bell docs --contract-coverage --fail-on-missing`](/docs/documenting#check-contract-coverage), a known omission gives 2. In its absence, unreadable inheritance or an empty selection of public functions gives 3. Only a nonempty selection with a clause on every function gives 0. All three are successful calls. A clause can be inherited. It can still be weak or unproved.
 
 ### Measure a contract
 
@@ -235,4 +242,4 @@ An agent that also has a shell can run any command there. What it may run is up 
 
 ## What runs on your machine
 
-`prove`, `check`, `check_sources`, `lint`, `measure_strength`, `list_mutations`, `get_contracts`, `get_capabilities`, and `add_package` hand the sources of your packages, which others wrote, to the compiler. They do so where [bell check](/docs/checking#what-runs-on-the-machine) does, with the same isolation and the same gaps: in Docker, without a network, or directly on x86-64 Linux, with the rights of your user. Read [Building and proving a package](/docs/security#building-and-proving-a-package) before you let an agent work with packages you do not trust. No tool starts a program of a package.
+`prove`, `check`, `check_sources`, `lint`, `measure_strength`, `list_mutations`, `get_contracts`, `get_contract_coverage`, `get_capabilities`, and `add_package` hand the sources of your packages, which others wrote, to the compiler. They do so where [bell check](/docs/checking#what-runs-on-the-machine) does, with the same isolation and the same gaps: in Docker, without a network, or directly on x86-64 Linux, with the rights of your user. Read [Building and proving a package](/docs/security#building-and-proving-a-package) before you let an agent work with packages you do not trust. No tool starts a program of a package.
