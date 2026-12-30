@@ -31,8 +31,7 @@
   "main": "./extension.cjs",
   "activationEvents": [
     "onLanguage:json",
-    "onLanguage:jsonc",
-    "onTaskType:rattlebell-project"
+    "onLanguage:jsonc"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
