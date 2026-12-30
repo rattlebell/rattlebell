@@ -1,17 +1,15 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument } from '@rattlebell/contract/package-document';
 
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
-import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
+import { listVersionsSatisfyingAll } from '@rattlebell/resolver/search';
 import { buildCandidateContext, listCandidateVersions } from '@rattlebell/resolver/version-refusals';
 
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ContractReview, PackageMove, ReviewedPackage } from '../resolve/contracts/contract-review.ts';
 import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
-import type { HiddenVersions } from '../resolve/hidden-versions.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { ResolvedInstallPlan } from './install.ts';
 import type { ContractsSource } from './review-contracts.ts';
@@ -19,125 +17,129 @@ import type { ContractsSource } from './review-contracts.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { listVersionsBetween } from '../lib/versions-between.ts';
 import { isPreviousVersionMissing, isWeakerMove } from '../resolve/contracts/contract-review.ts';
-import { listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
+import { findHiddenVersion, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
+import { loadDocuments } from '../resolve/load-documents.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { loadReviewedMoves } from './review-contracts.ts';
+
+// How many reasons why a version was not compared one error names, since each can be of a version of its own.
+const UNCOMPARED_REASON_MAX_COUNT = 3;
 
 export type ReviewedInstallPlan = ResolvedInstallPlan & {
   contracts: ContractReview;
 };
 
-type Documents = Map<PackageName, PackageDocument>;
-
-const loadDocuments = async (
-  loadDocument: LoadDocument,
-  names: Iterable<PackageName>,
-): Promise<BellResult<Documents>> =>
-{
-  const documents: Documents = new Map();
-
-  for (const name of names)
-  {
-    const document = await loadDocument(name);
-
-    if (!document.success)
-    {
-      return document;
-    }
-
-    documents.set(name, document.value);
-  }
-
-  return { success: true, value: documents };
-};
-
-const getDocument = (documents: Documents, name: PackageName): PackageDocument =>
-{
-  const document = documents.get(name);
-
-  if (document === undefined)
-  {
-    throw new Error(`Nobody loaded the document of ${name}.`);
-  }
-
-  return document;
-};
-
-type HidingInputs = {
+type PlanningParams = {
   source: ContractsSource;
-  plan: ReviewedInstallPlan;
-  // Of each package of weaker and hidden.
-  documents: Documents;
-  // The moves of the plan that weaken.
-  weaker: ReviewedPackage[];
-  // Of the rounds before.
-  hidden: ReviewedPackage[];
+  // Of the run, which lists every version.
+  loadDocument: LoadDocument;
   now: Date;
   previousLockfile: LockfileFormat2 | null;
+  // Leaves out the versions the entries stand for.
+  loadReviewedPlan: (hidden: ReviewedPackage[]) => Promise<BellResult<ReviewedInstallPlan>>;
+  // Those of the call that the command to take a version anyway repeats.
+  updateOptions: Omit<CallOptions, 'registry'>;
+  // The call itself without --no-weaker-contracts.
+  unrestrictedCommand: string;
 };
 
-// Every version the resolver may take between the locked one and the one taken, that no round before hid.
-const listMovesBetween = (inputs: HidingInputs, reviewed: ReviewedPackage): PackageMove[] =>
+// A plan beside the versions left out for it.
+type PlanningRound = {
+  plan: ReviewedInstallPlan;
+  hidden: ReviewedPackage[];
+};
+
+const listWeakerMoves = (plan: ReviewedInstallPlan): ReviewedPackage[] =>
 {
-  const { name, previousVersion, version } = reviewed;
-  const hiddenVersions = new Set(
-    inputs.hidden.filter((earlier) => earlier.name === name).map((earlier) => earlier.version),
-  );
+  return plan.contracts.packages.filter(isWeakerMove);
+};
+
+// Every version the plan could take between the locked one and the one taken, that no round before left out. One that
+// only another graph admits is judged in the round that takes it.
+const loadMovesBetween = async (params: {
+  planning: PlanningParams;
+  round: PlanningRound;
+  reviewed: ReviewedPackage;
+}): Promise<BellResult<PackageMove[]>> =>
+{
+  const document = await params.planning.loadDocument(params.reviewed.name);
+
+  if (!document.success)
+  {
+    return document;
+  }
+
   const candidates = listCandidateVersions({
     context: buildCandidateContext({
-      root: inputs.plan.manifest,
-      compiler: inputs.plan.lockfile.toolchain?.compiler ?? null,
-      now: inputs.now,
-      locked: inputs.previousLockfile,
+      root: params.round.plan.manifest,
+      compiler: params.round.plan.lockfile.toolchain?.compiler ?? null,
+      now: params.planning.now,
+      locked: params.planning.previousLockfile,
     }),
-    name: name,
-    document: getDocument(inputs.documents, name),
+    name: params.reviewed.name,
+    document: document.value,
   });
+  const admitted = listVersionsSatisfyingAll(
+    candidates,
+    params.round.plan.requirements.filter((requirement) => requirement.name === params.reviewed.name),
+  );
+  const moves = listVersionsBetween(admitted, { from: params.reviewed.previousVersion, to: params.reviewed.version })
+    .map((candidate): PackageMove =>
+    {
+      return {
+        name: params.reviewed.name,
+        previousVersion: params.reviewed.previousVersion,
+        version: candidate.version,
+      };
+    });
 
-  return listVersionsBetween(candidates, { from: previousVersion, to: version })
-    .filter((candidate) => !hiddenVersions.has(candidate.version))
-    .map((candidate) => ({ name: name, previousVersion: previousVersion, version: candidate.version }));
+  return {
+    success: true,
+    value: moves.filter((move) =>
+    {
+      return findHiddenVersion({ hidden: params.round.hidden, name: move.name, version: move.version }) === null;
+    }),
+  };
 };
 
 // What the next round leaves out: the versions taken, and those before them that weaken too, so a package far behind
 // costs one round. A package whose locked version has no contracts stands with one entry for all of its versions.
-const loadVersionsToHide = async (inputs: HidingInputs): Promise<ReviewedPackage[]> =>
+const loadVersionsToHide = async (
+  planning: PlanningParams,
+  round: PlanningRound,
+): Promise<BellResult<ReviewedPackage[]>> =>
 {
-  const movesBetween = inputs.weaker
-    .filter((reviewed) => !isPreviousVersionMissing(reviewed))
-    .flatMap((reviewed) => listMovesBetween(inputs, reviewed));
-  const reviewedBetween = await loadReviewedMoves(inputs.source, movesBetween);
+  const weaker = listWeakerMoves(round.plan);
+  const movesBetween = await collectEachResult(
+    weaker.filter((reviewed) => !isPreviousVersionMissing(reviewed)),
+    (reviewed) => loadMovesBetween({ planning: planning, round: round, reviewed: reviewed }),
+  );
 
-  return [...inputs.weaker, ...reviewedBetween.filter(isWeakerMove)];
-};
-
-const buildHiddenVersions = (hidden: ReviewedPackage[], documents: Documents): HiddenVersions =>
-{
-  const hiddenVersions: HiddenVersions = new Map();
-
-  for (const reviewed of hidden)
+  if (!movesBetween.success)
   {
-    const versions = getOrBuildValue(hiddenVersions, reviewed.name, () => new Set());
-    const leftOut = isPreviousVersionMissing(reviewed)
-      ? getDocument(documents, reviewed.name).versions
-        .map(({ version }) => version)
-        .filter((version) => version !== reviewed.previousVersion)
-      : [reviewed.version];
-
-    for (const version of leftOut)
-    {
-      versions.add(version);
-    }
+    return movesBetween;
   }
 
-  return hiddenVersions;
+  const reviewedBetween = await loadReviewedMoves(planning.source, movesBetween.value.flat());
+
+  return { success: true, value: [...weaker, ...reviewedBetween.filter(isWeakerMove)] };
 };
 
 const formatHiddenVersion = (reviewed: ReviewedPackage): string =>
 {
-  return isPreviousVersionMissing(reviewed)
+  const versionText = isPreviousVersionMissing(reviewed)
     ? `every version of ${formatPackageDisplayName(reviewed.name)} but ${reviewed.previousVersion}`
     : formatPackageVersionDisplayName(reviewed.name, reviewed.version);
+
+  return reviewed.comparison.kind === 'not-compared' ? `${versionText} (not compared)` : versionText;
+};
+
+// Whole sentences, each once.
+const listUncomparedReasons = (hidden: ReviewedPackage[]): string[] =>
+{
+  const reasons = hidden.flatMap(({ comparison }) => comparison.kind === 'not-compared' ? [comparison.reason] : []);
+
+  return [...new Set(reasons)];
 };
 
 // A resolution stood before versions were left out, so the option is the cause, and the advice of the resolver would
@@ -151,110 +153,100 @@ const buildNoGraphLeftError = (params: {
   const outcomeText = params.error.code === 'resolution-gave-up'
     ? 'the search for versions that fit together gave up, so a set of them may still exist'
     : 'no set of versions fits together';
+  const hiddenText = formatShortList(params.hidden.map(formatHiddenVersion));
 
   return {
     code: 'resolution-conflict',
-    message: `With --no-weaker-contracts, ${outcomeText}. The option held back for their contracts: ${
-      formatShortList(params.hidden.map(formatHiddenVersion))
-    }.`,
+    message: [
+      `With --no-weaker-contracts, ${outcomeText}. The option held back for their contracts: ${hiddenText}.`,
+      ...listUncomparedReasons(params.hidden).slice(0, UNCOMPARED_REASON_MAX_COUNT),
+    ].join(' '),
     fix:
       `Run \`${params.unrestrictedCommand}\` without the option, which takes the newest versions and warns of each weaker contract.`,
   };
 };
 
-// Takes for each package the newest version that weakens nothing against the locked one, by all rules of the resolver,
-// and names what this held back. Each round leaves out a version more, so the rounds end.
-export const planWithoutWeakerContracts = async (params: {
-  source: ContractsSource;
-  // Of the run, which lists every version.
-  loadDocument: LoadDocument;
-  now: Date;
-  previousLockfile: LockfileFormat2 | null;
-  loadReviewedPlan: (hiddenVersions: HiddenVersions) => Promise<BellResult<ReviewedInstallPlan>>;
-  // Those of the call that the command to take a version anyway repeats.
-  updateOptions: Omit<CallOptions, 'registry'>;
-  // The call itself without --no-weaker-contracts.
-  unrestrictedCommand: string;
-}): Promise<BellResult<ReviewedInstallPlan & { heldBack: HeldBackPackage[]; }>> =>
+// The first plan that weakens nothing. Each round leaves out a version more, so the rounds end.
+const loadLastRound = async (
+  planning: PlanningParams,
+  unrestricted: ReviewedInstallPlan,
+): Promise<BellResult<PlanningRound>> =>
 {
-  const unrestricted = await params.loadReviewedPlan(new Map());
+  let round: PlanningRound = { plan: unrestricted, hidden: [] };
+
+  while (listWeakerMoves(round.plan).length > 0)
+  {
+    const versionsToHide = await loadVersionsToHide(planning, round);
+
+    if (!versionsToHide.success)
+    {
+      return versionsToHide;
+    }
+
+    const hidden = [...round.hidden, ...versionsToHide.value];
+    const plan = await planning.loadReviewedPlan(hidden);
+
+    if (!plan.success)
+    {
+      return isVersionRefusalError(plan.error)
+        ? {
+          success: false,
+          error: buildNoGraphLeftError({
+            error: plan.error,
+            hidden: hidden,
+            unrestrictedCommand: planning.unrestrictedCommand,
+          }),
+        }
+        : plan;
+    }
+
+    round = { plan: plan.value, hidden: hidden };
+  }
+
+  return { success: true, value: round };
+};
+
+// Takes for each package the newest version that weakens nothing against the locked one, by all rules of the resolver,
+// and names what this held back.
+export const planWithoutWeakerContracts = async (
+  params: PlanningParams,
+): Promise<BellResult<ReviewedInstallPlan & { heldBack: HeldBackPackage[]; }>> =>
+{
+  const unrestricted = await params.loadReviewedPlan([]);
 
   if (!unrestricted.success)
   {
     return unrestricted;
   }
 
-  const hidden: ReviewedPackage[] = [];
-  let plan = unrestricted.value;
-  let weaker = plan.contracts.packages.filter(isWeakerMove);
+  const last = await loadLastRound(params, unrestricted.value);
 
-  while (weaker.length > 0)
+  if (!last.success)
   {
-    const documents = await loadDocuments(
-      params.loadDocument,
-      new Set([...hidden, ...weaker].map((reviewed) => reviewed.name)),
-    );
-
-    if (!documents.success)
-    {
-      return documents;
-    }
-
-    hidden.push(
-      ...await loadVersionsToHide({
-        source: params.source,
-        plan: plan,
-        documents: documents.value,
-        weaker: weaker,
-        hidden: hidden,
-        now: params.now,
-        previousLockfile: params.previousLockfile,
-      }),
-    );
-
-    const next = await params.loadReviewedPlan(buildHiddenVersions(hidden, documents.value));
-
-    if (!next.success)
-    {
-      return isVersionRefusalError(next.error)
-        ? {
-          success: false,
-          error: buildNoGraphLeftError({
-            error: next.error,
-            hidden: hidden,
-            unrestrictedCommand: params.unrestrictedCommand,
-          }),
-        }
-        : next;
-    }
-
-    plan = next.value;
-    weaker = plan.contracts.packages.filter(isWeakerMove);
+    return last;
   }
 
-  const documents = await loadDocuments(
-    params.loadDocument,
-    listLockedRegistryVersions(plan.lockfile).map(({ name }) => name),
-  );
+  const lockedVersions = [unrestricted.value, last.value.plan].flatMap(({ lockfile }) =>
+  {
+    return listLockedRegistryVersions(lockfile);
+  });
+  const documents = await loadDocuments(params.loadDocument, new Set(lockedVersions.map(({ name }) => name)));
 
   if (!documents.success)
   {
     return documents;
   }
 
-  return {
-    success: true,
-    value: {
-      ...plan,
-      heldBack: listHeldBackPackages({
-        previous: params.previousLockfile,
-        unrestricted: unrestricted.value,
-        plan: plan,
-        hidden: hidden,
-        documents: documents.value,
-        updateOptions: params.updateOptions,
-        registry: params.source.registry,
-      }),
-    },
-  };
+  const heldBack = listHeldBackPackages({
+    previous: params.previousLockfile,
+    unrestricted: unrestricted.value,
+    plan: last.value.plan,
+    root: last.value.plan.manifest,
+    documents: new Map(documents.value.map((document) => [document.name, document])),
+    hidden: last.value.hidden,
+    updateOptions: params.updateOptions,
+    registry: params.source.registry,
+  });
+
+  return { success: true, value: { ...last.value.plan, heldBack: heldBack } };
 };

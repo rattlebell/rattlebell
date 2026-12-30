@@ -210,9 +210,9 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
   };
 };
 
-const buildLockedGraph = (locked: AnsweredLockedVersion[]): VersionGraph =>
+export const buildLockedGraph = (locked: LockedRegistryVersion[]): VersionGraph =>
 {
-  return new Map(locked.map((answered) => [answered.name, { version: { version: answered.version } }]));
+  return new Map(locked.map(({ name, version }) => [name, { version: { version: version } }]));
 };
 
 const judgeLockedGraph = (params: {

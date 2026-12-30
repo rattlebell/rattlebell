@@ -132,7 +132,7 @@ const buildAddResult = (
     {
       return { name: name, range: range, list: addition.list, isUnsafe: isUnsafeList(addition.list) };
     }),
-    addedReleaseAgeExclusions: installed.manifest.minimumReleaseAgeExclude.filter((exclusion) =>
+    addedReleaseAgeExclusions: installed.plan.manifest.minimumReleaseAgeExclude.filter((exclusion) =>
     {
       return !previousExclusions.includes(exclusion);
     }),
@@ -447,7 +447,7 @@ const addPathDependency = async (context: CommandContext, folder: string): Promi
     return installed;
   }
 
-  const dependency = findOwnEntry(installed.value.manifest.dependencies, name);
+  const dependency = findOwnEntry(installed.value.plan.manifest.dependencies, name);
 
   if (dependency === null || typeof dependency === 'string')
   {

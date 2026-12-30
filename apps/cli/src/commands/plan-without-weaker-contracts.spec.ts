@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { HiddenVersions } from '../resolve/hidden-versions.ts';
+import type { ReviewedPackage } from '../resolve/contracts/contract-review.ts';
 import type { ReviewedInstallPlan } from './plan-without-weaker-contracts.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
-import { buildSpecLostClause, buildSpecReviewedPackage } from '../resolve/contracts/contract-review.fixtures.ts';
+import {
+  buildSpecLostClause,
+  buildSpecReviewedPackage,
+  buildSpecUncomparedPackage,
+} from '../resolve/contracts/contract-review.fixtures.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
 import {
@@ -15,48 +19,48 @@ import {
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecPackageDocument,
-  toSpecName,
+  toSpecVersion,
 } from '../testing/dependency-commands.ts';
 import { buildSpecDocumentLoader, specDocumentError } from '../testing/resolver-world.ts';
 import { createServedContractsReader } from '../toolchain/served-contracts.ts';
 import { planWithoutWeakerContracts } from './plan-without-weaker-contracts.ts';
 
 const lockedJson = { name: 'json', version: '1.0.0' };
-
-const weakerPlan: ReviewedInstallPlan = {
-  manifest: buildSpecManifest({ json: '^1.0.0' }),
-  lockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
-  requirements: [],
-  passedOver: [],
-  releaseAgeHold: null,
-  contracts: {
-    packages: [
-      buildSpecReviewedPackage(
-        { name: 'json', previousVersion: '1.0.0', version: '1.2.0' },
-        [buildSpecLostClause('json::parse')],
-      ),
-    ],
-  },
+const jsonMove = { name: 'json', previousVersion: '1.0.0', version: '1.2.0' };
+const weakerJson = buildSpecReviewedPackage(jsonMove, [buildSpecLostClause('json::parse')]);
+const noGraphError: BellError = {
+  code: 'resolution-conflict',
+  message: 'No versions fit together.',
+  fix: 'Widen a range.',
 };
 
-// The first plan takes json 1.2.0, which weakens; the next one fails with the error.
+// The first plan takes json 1.2.0, reviewed so; the next one fails with the error.
 const planWithFailingRound = (
   error: BellError,
-): { planned: ReturnType<typeof planWithoutWeakerContracts>; rounds: HiddenVersions[]; } =>
+  reviewed: ReviewedPackage = weakerJson,
+): { planned: ReturnType<typeof planWithoutWeakerContracts>; rounds: ReviewedPackage[][]; } =>
 {
   const { context } = buildFakeRegistrySpecContext({});
-  const rounds: HiddenVersions[] = [];
+  const firstPlan: ReviewedInstallPlan = {
+    manifest: buildSpecManifest({ json: '^1.0.0' }),
+    lockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
+    requirements: [],
+    passedOver: [],
+    releaseAgeHold: null,
+    contracts: { packages: [reviewed] },
+  };
+  const rounds: ReviewedPackage[][] = [];
   const planned = planWithoutWeakerContracts({
     source: { reader: createServedContractsReader(context), registry: null },
     loadDocument: buildSpecDocumentLoader([buildSpecPackageDocument('json', ['1.0.0', '1.1.0', '1.2.0'])]),
     now: context.now(),
     previousLockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') }),
-    loadReviewedPlan: (hiddenVersions): Promise<BellResult<ReviewedInstallPlan>> =>
+    loadReviewedPlan: (hidden): Promise<BellResult<ReviewedInstallPlan>> =>
     {
-      rounds.push(hiddenVersions);
+      rounds.push(hidden);
 
       return Promise.resolve(
-        rounds.length === 1 ? { success: true, value: weakerPlan } : { success: false, error: error },
+        rounds.length === 1 ? { success: true, value: firstPlan } : { success: false, error: error },
       );
     },
     updateOptions: {},
@@ -75,7 +79,7 @@ describe('planWithoutWeakerContracts', () =>
     serveSpecContracts({ name: 'json', version: '1.1.0' }, null);
   });
 
-  it('says after a search that gave up that a graph may still exist', async () =>
+  it('says after a search that gave up that a graph may still exist, and which version nobody compared', async () =>
   {
     const { planned, rounds } = planWithFailingRound({
       code: 'resolution-gave-up',
@@ -88,11 +92,27 @@ describe('planWithoutWeakerContracts', () =>
       error: {
         code: 'resolution-conflict',
         message:
-          'With --no-weaker-contracts, the search for versions that fit together gave up, so a set of them may still exist. The option held back for their contracts: json 1.2.0, json 1.1.0.',
+          'With --no-weaker-contracts, the search for versions that fit together gave up, so a set of them may still exist. The option held back for their contracts: json 1.2.0, json 1.1.0 (not compared). The registry holds no contracts of json 1.1.0.',
         fix: 'Run `bell update` without the option, which takes the newest versions and warns of each weaker contract.',
       },
     });
-    expect(rounds).toEqual([new Map(), new Map([[toSpecName('json'), new Set(['1.2.0', '1.1.0'])]])]);
+    expect(rounds).toMatchObject([[], [{ version: '1.2.0' }, { version: '1.1.0' }]]);
+  });
+
+  it('says why nobody compared a package whose locked version has no contracts', async () =>
+  {
+    const uncompared = buildSpecUncomparedPackage(jsonMove, {
+      missingVersion: toSpecVersion('1.0.0'),
+      cause: 'offline',
+      reason: 'This run is offline.',
+    });
+
+    expect(await planWithFailingRound(noGraphError, uncompared).planned).toMatchObject({
+      error: {
+        message:
+          'With --no-weaker-contracts, no set of versions fits together. The option held back for their contracts: every version of json but 1.0.0 (not compared). This run is offline.',
+      },
+    });
   });
 
   it.each<BellError>([

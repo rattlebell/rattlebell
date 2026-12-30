@@ -1,23 +1,30 @@
+import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
-import type { RangeRequirement } from '@rattlebell/resolver/search';
+import type { RangeRequirement, VersionGraph } from '@rattlebell/resolver/search';
 
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
+import { findOwnEntry } from '@rattlebell/contract/names';
+import { listCountingCombinations } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
-import { findListedVersion } from '@rattlebell/resolver/version-refusals';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
+import { listAgreeingCombinations, listContradictedVersions } from '@rattlebell/resolver/search';
+import { findListedVersion, isVersionWaived } from '@rattlebell/resolver/version-refusals';
 
 import type { CallOptions } from '../../lib/shell-arguments.ts';
 import type { AffectedVersion } from '../locked-versions.ts';
+import type { Resolution } from '../resolve.ts';
 import type { ReviewedPackage } from './contract-review.ts';
 
 import { formatUpdateCommand } from '../../lib/dependency-lists.ts';
 import { collectReachableNames, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { listVersionsBetween } from '../../lib/versions-between.ts';
-import { listReachingAdvisories } from '../locked-versions.ts';
+import { buildLockedGraph, listReachingAdvisories } from '../locked-versions.ts';
 import { listExcludingRequirements } from '../resolution-errors.ts';
-import { isPreviousVersionMissing } from './contract-review.ts';
+import { isVersionLeftOut } from './contract-review.ts';
 
 // A locked package --no-weaker-contracts keeps from the version the update would take: a newer one, or an older one, such
 // as off a yanked version.
@@ -39,25 +46,54 @@ export type HeldBackPackage = {
   updateCommand: string;
 };
 
-export type ResolvedGraph = {
-  lockfile: LockfileFormat2;
-  // Every range on a package of the graph.
-  requirements: RangeRequirement[];
-};
+export type ResolvedGraph = Pick<Resolution, 'lockfile' | 'requirements'>;
 
 type HeldBackMove = Pick<HeldBackPackage, 'name' | 'lockedVersion' | 'tookVersion' | 'heldBackVersion'>;
 
-const findHiddenVersion = (
-  hidden: ReviewedPackage[],
-  name: PackageName,
-  version: Version,
-): ReviewedPackage | null =>
+type UpdateGraphs = {
+  // What the update takes without the option.
+  unrestricted: ResolvedGraph;
+  plan: ResolvedGraph;
+  // The manifest of the project, whose entries alone waive the platform rule.
+  root: ManifestDependencyLists;
+  // Of each registry package of both graphs.
+  documents: Map<PackageName, PackageDocument>;
+};
+
+// A version of the unrestricted graph, held against the plan.
+type WantedVersion = {
+  graphs: UpdateGraphs;
+  name: PackageName;
+  version: Version;
+};
+
+export const findHiddenVersion = (params: {
+  hidden: ReviewedPackage[];
+  name: PackageName;
+  version: Version;
+}): ReviewedPackage | null =>
 {
-  return hidden.find((reviewed) =>
+  return params.hidden.find((reviewed) =>
   {
-    return reviewed.name === name
-      && (reviewed.version === version || (isPreviousVersionMissing(reviewed) && reviewed.previousVersion !== version));
+    return reviewed.name === params.name && isVersionLeftOut(reviewed, params.version);
   }) ?? null;
+};
+
+const findGraphVersion = (graph: ResolvedGraph, name: PackageName): Version | null =>
+{
+  return findLockedRegistryPackage(graph.lockfile, name)?.version ?? null;
+};
+
+const getDocument = (documents: UpdateGraphs['documents'], name: PackageName): PackageDocument =>
+{
+  const document = documents.get(name);
+
+  if (document === undefined)
+  {
+    throw new Error(`Nobody loaded the document of ${name}.`);
+  }
+
+  return document;
 };
 
 const isHeldBackMove = (move: HeldBackMove, hidden: ReviewedPackage[]): boolean =>
@@ -70,64 +106,175 @@ const isHeldBackMove = (move: HeldBackMove, hidden: ReviewedPackage[]): boolean 
   // A package that only follows another one to an older version loses nothing where it stays.
   return compareVersions(move.heldBackVersion, move.lockedVersion) < 0
     && move.tookVersion !== move.heldBackVersion
-    && findHiddenVersion(hidden, move.name, move.heldBackVersion) !== null;
+    && findHiddenVersion({ hidden: hidden, name: move.name, version: move.heldBackVersion }) !== null;
 };
 
 const listHeldBackMoves = (params: {
   previous: LockfileFormat2;
-  unrestricted: ResolvedGraph;
-  plan: ResolvedGraph;
+  graphs: UpdateGraphs;
   hidden: ReviewedPackage[];
 }): HeldBackMove[] =>
 {
-  return listLockedRegistryVersions(params.plan.lockfile).flatMap(({ name, version }): HeldBackMove[] =>
+  return listLockedRegistryVersions(params.graphs.plan.lockfile).flatMap(({ name, version }): HeldBackMove[] =>
   {
-    const locked = findLockedRegistryPackage(params.previous, name);
-    const unrestricted = findLockedRegistryPackage(params.unrestricted.lockfile, name);
+    const lockedVersion = findLockedRegistryPackage(params.previous, name)?.version ?? null;
+    const unrestrictedVersion = findGraphVersion(params.graphs.unrestricted, name);
 
-    if (locked === null || unrestricted === null)
+    if (lockedVersion === null || unrestrictedVersion === null)
     {
       return [];
     }
 
     const move: HeldBackMove = {
       name: name,
-      lockedVersion: locked.version,
+      lockedVersion: lockedVersion,
       tookVersion: version,
-      heldBackVersion: unrestricted.version,
+      heldBackVersion: unrestrictedVersion,
     };
 
     return isHeldBackMove(move, params.hidden) ? [move] : [];
   });
 };
 
-// The packages whose versions of the plan stand in the way of the version the package has in the unrestricted graph.
-const listNamesInTheWay = (params: {
-  name: PackageName;
-  unrestricted: ResolvedGraph;
-  plan: ResolvedGraph;
-}): PackageName[] =>
+const listRegistryRequesters = (requirements: RangeRequirement[]): PackageName[] =>
 {
-  const { name, unrestricted, plan } = params;
-  const version = findLockedRegistryPackage(unrestricted.lockfile, name)?.version ?? null;
-  // Where the unrestricted graph lacks the package, each of its dependents has to stop asking for it.
-  const excluding = version === null
-    ? plan.requirements.filter((requirement) => requirement.name === name)
-    : listExcludingRequirements({ name: name, version: version, requirements: plan.requirements });
-  const dependents = excluding.flatMap(({ requester }) => requester.kind === 'registry' ? [requester.name] : []);
-  const unmetDependencies = unrestricted.requirements.filter((requirement) =>
+  return requirements.flatMap(({ requester }) => requester.kind === 'registry' ? [requester.name] : []);
+};
+
+// What the version asks for in the unrestricted graph and the plan does not hold.
+const listUnmetDependencies = (wanted: WantedVersion): PackageName[] =>
+{
+  const unmet = wanted.graphs.unrestricted.requirements.filter((requirement) =>
   {
-    if (requirement.requester.kind !== 'registry' || requirement.requester.name !== name)
+    if (requirement.requester.kind !== 'registry' || requirement.requester.name !== wanted.name)
     {
       return false;
     }
 
-    const planned = findLockedRegistryPackage(plan.lockfile, requirement.name);
+    const plannedVersion = findGraphVersion(wanted.graphs.plan, requirement.name);
 
-    return planned === null || !isVersionSatisfying(planned.version, requirement.range);
+    return plannedVersion === null || !isVersionSatisfying(plannedVersion, requirement.range);
   });
 
-  return [...dependents, ...unmetDependencies.map((requirement) => requirement.name)];
+  return unmet.map((requirement) => requirement.name);
+};
+
+// Each holds every package below the version. Empty where none binds it, as for a version the root waives.
+const listBindingCombinations = (wanted: WantedVersion): DependencyCombination[] =>
+{
+  const listed = findListedVersion(getDocument(wanted.graphs.documents, wanted.name), wanted.version);
+  const compiler = wanted.graphs.plan.lockfile.toolchain?.compiler ?? null;
+
+  if (
+    listed === null
+    || isVersionWaived({ root: wanted.graphs.root, compiler: compiler, name: wanted.name, version: listed })
+  )
+  {
+    return [];
+  }
+
+  return listCountingCombinations(listed, compiler);
+};
+
+const buildVersionGraph = (graph: ResolvedGraph): VersionGraph =>
+{
+  return buildLockedGraph(listLockedRegistryVersions(graph.lockfile));
+};
+
+const listContradictedNames = (combination: DependencyCombination, graph: VersionGraph): PackageName[] =>
+{
+  return listContradictedVersions(combination, graph).map(([name]) => name);
+};
+
+// The packages below the version that the plan holds at another version than the platform accepted it with.
+const listDependenciesInTheWay = (wanted: WantedVersion): PackageName[] =>
+{
+  const combinations = listBindingCombinations(wanted);
+  const planned = buildVersionGraph(wanted.graphs.plan);
+
+  if (listAgreeingCombinations(combinations, planned).length > 0)
+  {
+    return [];
+  }
+
+  const [taken] = listAgreeingCombinations(combinations, buildVersionGraph(wanted.graphs.unrestricted));
+
+  return taken === undefined ? [] : listContradictedNames(taken, planned);
+};
+
+// What keeps the version from standing below one package of the plan: that package, where the platform accepted it only
+// with other versions of this one, else those that have to move for it to stay accepted.
+const listNamesInTheWayBelow = (params: {
+  wanted: WantedVersion;
+  holder: { name: PackageName; version: Version; };
+  // The plan with the wanted version in its place.
+  movedPlan: VersionGraph;
+}): PackageName[] =>
+{
+  const holding = listBindingCombinations({
+    graphs: params.wanted.graphs,
+    name: params.holder.name,
+    version: params.holder.version,
+  }).filter((combination) => findOwnEntry(combination, params.wanted.name) !== null);
+
+  if (holding.length === 0)
+  {
+    return [];
+  }
+
+  const accepting = holding.filter((combination) =>
+  {
+    return findOwnEntry(combination, params.wanted.name) === params.wanted.version;
+  });
+  const [first] = accepting;
+
+  if (first === undefined)
+  {
+    return [params.holder.name];
+  }
+
+  if (listAgreeingCombinations(accepting, params.movedPlan).length > 0)
+  {
+    return [];
+  }
+
+  const [taken] = listAgreeingCombinations(accepting, buildVersionGraph(params.wanted.graphs.unrestricted));
+
+  return listContradictedNames(taken ?? first, params.movedPlan);
+};
+
+const listHoldersInTheWay = (wanted: WantedVersion): PackageName[] =>
+{
+  const movedPlan = buildVersionGraph(wanted.graphs.plan).set(wanted.name, { version: { version: wanted.version } });
+
+  return listLockedRegistryVersions(wanted.graphs.plan.lockfile).flatMap((holder) =>
+  {
+    return listNamesInTheWayBelow({ wanted: wanted, holder: holder, movedPlan: movedPlan });
+  });
+};
+
+// The packages whose versions of the plan stand in the way of the version the package has in the unrestricted graph, by
+// a range or by what the platform accepted together.
+const listNamesInTheWay = (graphs: UpdateGraphs, name: PackageName): PackageName[] =>
+{
+  const version = findGraphVersion(graphs.unrestricted, name);
+
+  // Where the unrestricted graph lacks the package, each of its dependents has to stop asking for it.
+  if (version === null)
+  {
+    return listRegistryRequesters(graphs.plan.requirements.filter((requirement) => requirement.name === name));
+  }
+
+  const wanted: WantedVersion = { graphs: graphs, name: name, version: version };
+
+  return [
+    ...listRegistryRequesters(
+      listExcludingRequirements({ name: name, version: version, requirements: graphs.plan.requirements }),
+    ),
+    ...listUnmetDependencies(wanted),
+    ...listDependenciesInTheWay(wanted),
+    ...listHoldersInTheWay(wanted),
+  ];
 };
 
 // Why the package stays behind; a version of its own that was left out tells more than one of another package.
@@ -139,14 +286,17 @@ const listCauses = (params: {
   hidden: ReviewedPackage[];
 }): Pick<HeldBackPackage, 'causes' | 'isCauseKnown'> =>
 {
-  const { move, hidden } = params;
-  const ownCause = findHiddenVersion(hidden, move.name, move.heldBackVersion);
+  const ownCause = findHiddenVersion({
+    hidden: params.hidden,
+    name: params.move.name,
+    version: params.move.heldBackVersion,
+  });
 
   if (ownCause !== null)
   {
     const between = listVersionsBetween(
-      hidden.filter((reviewed) => reviewed.name === move.name && reviewed !== ownCause),
-      { from: move.heldBackVersion, to: move.tookVersion },
+      params.hidden.filter((reviewed) => reviewed.name === params.move.name && reviewed !== ownCause),
+      { from: params.move.heldBackVersion, to: params.move.tookVersion },
     );
 
     return { causes: [ownCause, ...between], isCauseKnown: true };
@@ -154,82 +304,110 @@ const listCauses = (params: {
 
   const furtherCauses = params.movingNames.flatMap((name) =>
   {
-    const version = findLockedRegistryPackage(params.unrestricted.lockfile, name)?.version ?? null;
+    const version = findGraphVersion(params.unrestricted, name);
 
-    return version === null ? [] : findHiddenVersion(hidden, name, version) ?? [];
+    return version === null ? [] : findHiddenVersion({ hidden: params.hidden, name: name, version: version }) ?? [];
   });
-  // Where no range tells, as with a combination the platform accepted, any version left out can be the cause.
-  const [firstCause, ...otherCauses] = furtherCauses.length === 0 ? hidden : furtherCauses;
+  // The two graphs differ by the versions left out alone. So where neither a range nor an accepted combination leads to
+  // one, as where the search gave up on the newer version, each of them can be the cause.
+  const [firstCause, ...otherCauses] = furtherCauses.length === 0 ? params.hidden : furtherCauses;
 
   if (firstCause === undefined)
   {
-    throw new Error(`The plan holds ${move.name} back, and no version was left out.`);
+    throw new Error(`The plan holds ${params.move.name} back, and no version was left out.`);
   }
 
   return { causes: [firstCause, ...otherCauses], isCauseKnown: furtherCauses.length > 0 };
 };
 
-const listFixedAdvisories = (move: HeldBackMove, document: PackageDocument | null): AffectedVersion[] =>
+// Each advisory that reaches a version of the plan and that the unrestricted graph is rid of, since it lacks the package
+// or holds it at a version the advisory does not reach.
+const listFixedAdvisories = (graphs: UpdateGraphs): AffectedVersion[] =>
 {
-  if (document === null)
-  {
-    return [];
-  }
-
-  const listAdvisories = (version: Version): AffectedVersion[] =>
+  const listAdvisories = (name: PackageName, version: Version): AffectedVersion[] =>
   {
     return listReachingAdvisories({
-      name: move.name,
+      name: name,
       version: version,
-      listed: findListedVersion(document, version),
+      listed: findListedVersion(getDocument(graphs.documents, name), version),
     });
   };
-  const remainingIds = new Set(listAdvisories(move.heldBackVersion).map(({ advisory }) => advisory.id));
 
-  return listAdvisories(move.tookVersion).filter(({ advisory }) => !remainingIds.has(advisory.id));
+  return listLockedRegistryVersions(graphs.plan.lockfile).flatMap(({ name, version }) =>
+  {
+    const unrestrictedVersion = findGraphVersion(graphs.unrestricted, name);
+    const remaining = unrestrictedVersion === null ? [] : listAdvisories(name, unrestrictedVersion);
+    const remainingIds = new Set(remaining.map(({ advisory }) => advisory.id));
+
+    return listAdvisories(name, version).filter(({ advisory }) => !remainingIds.has(advisory.id));
+  });
 };
 
 // By name.
-export const listHeldBackPackages = (params: {
-  // The lockfile before the update; null for a project without one, which holds nothing back.
-  previous: LockfileFormat2 | null;
-  // What the update takes without the option.
-  unrestricted: ResolvedGraph;
-  plan: ResolvedGraph;
-  // The versions left out, and one entry for all of a package whose locked one could not be compared.
-  hidden: ReviewedPackage[];
-  documents: Map<PackageName, PackageDocument>;
-  // Those of the call that the command to take a version anyway repeats.
-  updateOptions: Omit<CallOptions, 'registry'>;
-  // The value of --registry a call needs, null for none.
-  registry: string | null;
-}): HeldBackPackage[] =>
+export const listHeldBackPackages = (
+  params: UpdateGraphs & {
+    // The lockfile before the update; null for a project without one, which holds nothing back.
+    previous: LockfileFormat2 | null;
+    // The versions left out, and one entry for all of a package whose locked one could not be compared.
+    hidden: ReviewedPackage[];
+    // Those of the call that the command to take a version anyway repeats.
+    updateOptions: Omit<CallOptions, 'registry'>;
+    // The value of --registry a call needs, null for none.
+    registry: string | null;
+  },
+): HeldBackPackage[] =>
 {
-  const { previous, unrestricted, plan, hidden } = params;
-
-  if (previous === null)
+  if (params.previous === null)
   {
     return [];
   }
 
-  return listHeldBackMoves({ previous: previous, unrestricted: unrestricted, plan: plan, hidden: hidden }).map((move) =>
+  const moves = listHeldBackMoves({ previous: params.previous, graphs: params, hidden: params.hidden });
+  const heldBackNames = new Set(moves.map((move) => move.name));
+  // Many walks cross the same packages, and each step reads the whole plan.
+  const namesInTheWay = new Map<PackageName, PackageName[]>();
+  const listMovingNames = (startName: PackageName): PackageName[] =>
   {
-    const movingNames = [
-      ...collectReachableNames({
-        startNames: [move.name],
-        getNextNames: (name) => listNamesInTheWay({ name: name, unrestricted: unrestricted, plan: plan }),
-      }).keys(),
-    ];
+    const reached = collectReachableNames({
+      startNames: [startName],
+      getNextNames: (name) => getOrBuildValue(namesInTheWay, name, () => listNamesInTheWay(params, name)),
+    });
+
+    return [...reached.keys()];
+  };
+  // The walk starts at the package itself and goes on to the nearest ones, so the first name held back is the one whose
+  // version fixes the advisory. null where it reaches none.
+  const fixedAdvisories = listFixedAdvisories(params).map((affected) =>
+  {
+    const fixingName = listMovingNames(affected.name).find((name) => heldBackNames.has(name)) ?? null;
+
+    return { affected: affected, fixingName: fixingName };
+  });
+
+  return moves.map((move) =>
+  {
+    const movingNames = listMovingNames(move.name);
+    const cause = listCauses({
+      move: move,
+      movingNames: movingNames,
+      unrestricted: params.unrestricted,
+      hidden: params.hidden,
+    });
+    // Where nothing tells the cause, the package of every version left out can have to move.
+    const commandNames = new Set([...movingNames, ...cause.causes.map((reviewed) => reviewed.name)]);
 
     return {
       ...move,
-      ...listCauses({ move: move, movingNames: movingNames, unrestricted: unrestricted, hidden: hidden }),
-      fixedAdvisories: listFixedAdvisories(move, params.documents.get(move.name) ?? null),
+      ...cause,
+      // One that no walk ties to a package stands at each, so the report never keeps it silent.
+      fixedAdvisories: fixedAdvisories
+        .filter(({ fixingName }) => fixingName === null || fixingName === move.name)
+        .map(({ affected }) => affected),
       updateCommand: formatUpdateCommand({
         options: params.updateOptions,
         registry: params.registry,
         // bell update refuses a name the lockfile lacks.
-        names: movingNames.filter((name) => findLockedRegistryPackage(plan.lockfile, name) !== null),
+        names: [...commandNames].filter((name) => findGraphVersion(params.plan, name) !== null),
       }),
     };
   });

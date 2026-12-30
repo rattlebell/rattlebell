@@ -2,12 +2,15 @@ import type { ContractChangeTier } from '@rattlebell/contracts-comparison/contra
 
 import { describe, expect, it } from 'vitest';
 
+import type { ReviewedPackage } from './contract-review.ts';
+
+import { toSpecVersion } from '../../testing/dependency-commands.ts';
 import {
   buildSpecLostClause,
   buildSpecReviewedPackage,
   buildSpecUncomparedPackage,
 } from './contract-review.fixtures.ts';
-import { isWeakerMove } from './contract-review.ts';
+import { isVersionLeftOut, isWeakerMove } from './contract-review.ts';
 
 const move = { name: 'json', previousVersion: '1.0.0', version: '1.1.0' };
 
@@ -29,5 +32,26 @@ describe('isWeakerMove', () =>
   it('takes a move nobody could compare as weaker', () =>
   {
     expect(isWeakerMove(buildSpecUncomparedPackage(move))).toBe(true);
+  });
+});
+
+describe('isVersionLeftOut', () =>
+{
+  const listLeftOut = (reviewed: ReviewedPackage): string[] =>
+  {
+    return ['1.0.0', '1.1.0', '1.2.0'].filter((version) => isVersionLeftOut(reviewed, toSpecVersion(version)));
+  };
+
+  it('answers for the version of the entry alone, compared or not', () =>
+  {
+    expect(listLeftOut(buildSpecReviewedPackage(move, []))).toEqual(['1.1.0']);
+    expect(listLeftOut(buildSpecUncomparedPackage(move))).toEqual(['1.1.0']);
+  });
+
+  it('answers for every version but the locked one where that one has no contracts', () =>
+  {
+    const reviewed = buildSpecUncomparedPackage(move, { missingVersion: toSpecVersion('1.0.0') });
+
+    expect(listLeftOut(reviewed)).toEqual(['1.1.0', '1.2.0']);
   });
 });
