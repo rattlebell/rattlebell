@@ -10,7 +10,7 @@ import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtu
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { saveManifest } from '../lib/project.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_MAC_HOST } from '../testing/command-context.ts';
+import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specListedRelease, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -39,7 +39,10 @@ const examineProject = async (
   const context = machine.buildContext({ isOffline: isOffline });
   const result = getSpecValue(
     await doctor.run(
-      { options: { 'project': true, 'build-only': isBuildOnly, target: target }, positionals: [] },
+      {
+        options: { 'project': true, 'packages-only': false, 'build-only': isBuildOnly, target: target },
+        positionals: [],
+      },
       context,
     ),
   );
@@ -59,7 +62,7 @@ const fetchOn = async (machine: SpecMachine, isBuildOnly = false, target: string
 {
   const fetched = getSpecValue(
     await fetchCommand.run(
-      { options: { 'build-only': isBuildOnly, target: target }, positionals: [] },
+      { options: { 'packages-only': false, 'build-only': isBuildOnly, target: target }, positionals: [] },
       machine.buildContext({ isOffline: false }),
     ),
   );
@@ -251,7 +254,7 @@ describe('bell doctor --project', () =>
   {
     const { machine } = await createSpecCheckout();
     const result = await doctor.run(
-      { options: { 'project': false, 'build-only': true, 'target': null }, positionals: [] },
+      { options: { 'project': false, 'packages-only': false, 'build-only': true, 'target': null }, positionals: [] },
       machine.buildContext({ isOffline: false }),
     );
 
@@ -284,6 +287,63 @@ describe('bell doctor --project', () =>
     await fetchOn(machine);
     expect((await examineProject(machine)).project).toMatchObject({ state: 'ok', missing: [] });
   });
+
+  it('checks only documents and tarballs for a package install without probing the host', async () =>
+  {
+    const { machine } = await createSpecCheckout({ host: SPEC_CONTAINER_HOST, env: { PATH: '/nowhere' } });
+    const options = { 'packages-only': true, 'build-only': false, 'target': null };
+    const input = { options: { ...options, project: true }, positionals: [] };
+    const cold = getSpecValue(await doctor.run(input, machine.buildContext({ isOffline: false })));
+
+    expect(cold.isHealthy).toBe(false);
+    expect(cold).not.toHaveProperty('compiler');
+    expect(cold).not.toHaveProperty('keptPrograms');
+    expect(cold).not.toHaveProperty('nativePrograms');
+    expect(cold.project).toMatchObject({
+      state: 'problem',
+      isPackagesOnly: true,
+      lockedToolchain: 'proof-kit',
+      fetchCommand: 'bell fetch --no-offline --packages-only --registry https://r.test',
+      missing: [
+        { kind: 'document', name: 'geometry' },
+        { kind: 'document', name: 'shapes' },
+        { kind: 'tarball', name: 'geometry' },
+        { kind: 'tarball', name: 'shapes' },
+      ],
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(await readdir(machine.homeFolderPath)).toEqual([]);
+
+    getSpecValue(
+      await fetchCommand.run({ options: options, positionals: [] }, machine.buildContext({ isOffline: false })),
+    );
+    fakeRegistry.requests.splice(0);
+    const ready = getSpecValue(await doctor.run(input, machine.buildContext({ isOffline: true })));
+
+    expect(doctor.exitStatus?.(ready)).toBe(0);
+    expect(ready.project).toMatchObject({ state: 'ok', isPackagesOnly: true, missing: [], fetchCommand: null });
+    expect(drawSpecResult(doctor, ready).plain).toContain('offline package files');
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it.each([
+    { project: false, target: null, build: false },
+    { project: true, target: 'aarch64-darwin', build: false },
+    { project: true, target: null, build: true },
+  ])(
+    'rejects conflicting package checks before probing the host ($project, $target, $build)',
+    async ({ project, target, build }) =>
+    {
+      const { machine } = await createSpecCheckout({ host: SPEC_CONTAINER_HOST });
+      const result = await doctor.run(
+        { options: { 'packages-only': true, 'build-only': build, target: target, project: project }, positionals: [] },
+        machine.buildContext({ isOffline: false }),
+      );
+
+      expect(result).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+      expect(fakeRegistry.requests).toEqual([]);
+    },
+  );
 
   it('checks the same Mac files as fetch and ignores a missing Linux image and proof kit', async () =>
   {

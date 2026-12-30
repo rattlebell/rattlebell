@@ -1,7 +1,12 @@
+import type { CommandCatalogue } from '@rattlebell/contract/commands';
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { compilerTargetSchema, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
+
+import type { CommandOptionValues } from '../command.ts';
+
+import { refuseArguments } from '../command.ts';
 
 const targetOptionTexts = {
   'x86_64-linux': '',
@@ -40,20 +45,35 @@ export const parseTargetOption = (text: string | null): BellResult<CompilerTarge
   return { success: true, value: target.data };
 };
 
+export type FetchSelection =
+  | { kind: 'packages'; }
+  | { kind: 'toolchains'; target: CompilerTarget | null; isBuildOnly: boolean; };
+
 // Fetching without --target can bring both builds. A build command defaults to Linux.
-export const parseFetchTarget = (text: string | null): BellResult<CompilerTarget | null> =>
+export const parseFetchSelection = (
+  command: 'fetch' | 'doctor',
+  options: CommandOptionValues<CommandCatalogue['fetch']['options']>,
+): BellResult<FetchSelection> =>
 {
-  if (text === null)
+  if (options['packages-only'])
   {
-    return { success: true, value: null };
+    return options.target === null && !options['build-only']
+      ? { success: true, value: { kind: 'packages' } }
+      : refuseArguments(command, 'Leave out --target and --build-only when using --packages-only.');
   }
 
-  const target = parseTargetOption(text);
+  const target = options.target === null ? null : parseTargetOption(options.target);
 
-  return target.success
-    ? target
-    : {
+  if (target !== null && !target.success)
+  {
+    return {
       success: false,
       error: { ...target.error, fix: 'Name one of them, or leave out --target to use the defaults for this machine.' },
     };
+  }
+
+  return {
+    success: true,
+    value: { kind: 'toolchains', target: target?.value ?? null, isBuildOnly: options['build-only'] },
+  };
 };

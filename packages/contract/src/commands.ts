@@ -436,7 +436,7 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Prepare for offline work by loading the packages, their documents and the locked toolchains.',
-    usage: 'bell fetch [--target <target>] [--build-only]',
+    usage: 'bell fetch [--packages-only | [--target <target>] [--build-only]]',
     options: {
       target: {
         type: 'string',
@@ -445,6 +445,12 @@ export const commandCatalogue = {
         choices: compilerTargets,
         description:
           'Fetch only the locked toolchain for x86_64-linux or aarch64-darwin. The Mac build needs no Docker image or proof kit.',
+      },
+      'packages-only': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Load only package documents and tarballs for a frozen offline install. Leave out --target and --build-only.',
       },
       'build-only': {
         type: 'boolean',
@@ -1596,7 +1602,7 @@ export const commandCatalogue = {
     group: 'machine',
     alias: null,
     summary: 'Look for problems of this machine that stop bell or a kept program.',
-    usage: 'bell doctor [--target <target>] [--project [--build-only]]',
+    usage: 'bell doctor [--target <target>] [--project [--build-only | --packages-only]]',
     options: {
       'target': {
         type: 'string',
@@ -1605,6 +1611,12 @@ export const commandCatalogue = {
         choices: compilerTargets,
         description:
           'Check the compiler for x86_64-linux or aarch64-darwin. With --project, check the files for that target. Skip published and globally installed programs.',
+      },
+      'packages-only': {
+        type: 'boolean',
+        default: false,
+        description:
+          'With --project, check just the package documents and tarballs. Skip machine checks. Leave out --target and --build-only.',
       },
       'build-only': {
         type: 'boolean',

@@ -37,7 +37,8 @@ type FetchParams = {
   context: CommandContext;
   loadToolchains: LoadToolchains;
   projectFolderPath: string;
-  toolchains: FetchToolchains;
+  // A package-only fetch also skips the list of the registry, even for an unpinned project.
+  toolchains: FetchToolchains | null;
 };
 
 // A fetch and a check of the store must agree on exactly which archives to look for.
@@ -105,6 +106,19 @@ const fetchMacToolchain = async (
 // downloading any of the Linux archives.
 export const fetchProjectToolchain = async (params: FetchParams): Promise<BellResult<ProjectToolchainFetch>> =>
 {
+  if (params.toolchains === null)
+  {
+    return { success: true, value: { toolchain: null, macToolchain: null, image: null } };
+  }
+
+  // Store the list even when the machine already holds every archive.
+  const list = await params.loadToolchains();
+
+  if (!list.success)
+  {
+    return list;
+  }
+
   const { linux, mac, commandText } = params.toolchains;
   const macToolchain = await fetchMacToolchain(params, mac);
 

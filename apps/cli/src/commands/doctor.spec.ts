@@ -43,7 +43,10 @@ const examine = async (context: CommandContext, systemRelease = MACOS_15_RELEASE
 {
   const command = buildDoctorCommand(systemRelease);
   const result = getSpecValue(
-    await command.run({ options: { 'project': false, 'build-only': false, 'target': null }, positionals: [] }, context),
+    await command.run({
+      options: { 'project': false, 'packages-only': false, 'build-only': false, 'target': null },
+      positionals: [],
+    }, context),
   );
 
   expect(result).not.toHaveProperty('project');
@@ -200,7 +203,7 @@ describe('bell doctor --target', () =>
     const command = buildDoctorCommand(release);
     const result = getSpecValue(
       await command.run({
-        options: { 'target': target, 'project': false, 'build-only': false },
+        options: { 'target': target, 'project': false, 'packages-only': false, 'build-only': false },
         positionals: [],
       }, context),
     );
@@ -269,7 +272,7 @@ describe('bell doctor --target', () =>
   {
     const context = await setUpHost(SPEC_CONTAINER_HOST, '/nowhere');
     const answer = await buildDoctorCommand(MACOS_15_RELEASE).run({
-      options: { 'target': 'unknown', 'project': false, 'build-only': false },
+      options: { 'target': 'unknown', 'project': false, 'packages-only': false, 'build-only': false },
       positionals: [],
     }, context);
 
@@ -315,7 +318,7 @@ describe('a Mac in bell doctor', () =>
       error: { code: 'host-unsupported' },
     });
     expect(plain).toContain(message);
-    expect(result.compiler.state).toBe('ok');
+    expect(result.compiler?.state).toBe('ok');
     expect(exitStatus).toBe(1);
   });
 
@@ -444,6 +447,6 @@ describe('the kept programs in bell doctor', () =>
     const { result } = await examine(context);
 
     expect(result.keptPrograms).toMatchObject({ state: 'problem', error: { code: 'file-system-failed' } });
-    expect(result.compiler.state).toBe('ok');
+    expect(result.compiler?.state).toBe('ok');
   });
 });

@@ -17,13 +17,14 @@ import { findProjectFolderPath } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
-import { parseFetchTarget } from '../resolve/build-target.ts';
+import { parseFetchSelection } from '../resolve/build-target.ts';
 import { fetchProjectToolchain, getFetchToolchains } from '../toolchain/project-fetch.ts';
 import { buildRunDocumentLoader, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 export type FetchResult = BroughtPackages & LockedVersionReport & ProjectToolchainFetch & {
   isBuildOnly?: true;
+  isPackagesOnly?: true;
   target?: CompilerTarget;
 };
 
@@ -52,8 +53,13 @@ const listImageRows = (image: FetchResult['image']): StatusRow[] =>
 };
 
 // What the project lacks, so a later run offline lacks it too.
-const listGapBlocks = ({ toolchain, isBuildOnly, target }: FetchResult): Block[] =>
+const listGapBlocks = ({ toolchain, isBuildOnly, isPackagesOnly, target }: FetchResult): Block[] =>
 {
+  if (isPackagesOnly === true)
+  {
+    return [buildNote(parseProse('Run `bell install --offline --frozen-lockfile` to install the packages.'))];
+  }
+
   if (target === 'aarch64-darwin')
   {
     return [
@@ -108,11 +114,11 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return { success: false, error: buildNetworkRequiredError() };
     }
 
-    const target = parseFetchTarget(input.options.target);
+    const selection = parseFetchSelection('fetch', input.options);
 
-    if (!target.success)
+    if (!selection.success)
     {
-      return target;
+      return selection;
     }
 
     const projectFolderPath = await findProjectFolderPath(context.cwd);
@@ -141,24 +147,24 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
     }
 
     const { plan, report } = frozen.value;
-    const isBuildOnly = input.options['build-only'];
+    const scope = selection.value;
 
     if (!report.success)
     {
       return report;
     }
 
-    const selection = getFetchToolchains({
+    const toolchains = scope.kind === 'packages' ? null : getFetchToolchains({
       context: context,
       projectFolderPath: projectFolderPath.value,
       plan: plan,
-      target: target.value,
-      isBuildOnly: isBuildOnly,
+      target: scope.target,
+      isBuildOnly: scope.isBuildOnly,
     });
 
-    if (!selection.success)
+    if (toolchains !== null && !toolchains.success)
     {
-      return selection;
+      return toolchains;
     }
 
     const downloaded = await downloadMissingTarballs({
@@ -171,20 +177,11 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return downloaded;
     }
 
-    // Store the list even when the machine already holds every archive.
-    const loadToolchains = buildRunToolchainLoader(context);
-    const toolchains = await loadToolchains();
-
-    if (!toolchains.success)
-    {
-      return toolchains;
-    }
-
     const fetched = await fetchProjectToolchain({
       context: context,
       projectFolderPath: projectFolderPath.value,
-      loadToolchains: loadToolchains,
-      toolchains: selection.value,
+      loadToolchains: buildRunToolchainLoader(context),
+      toolchains: toolchains?.value ?? null,
     });
 
     if (!fetched.success)
@@ -206,8 +203,10 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         downloaded: downloaded.value.map((tarball) => tarball.name),
         ...report.value,
         ...fetched.value,
-        ...(target.value === null ? {} : { target: target.value }),
-        ...(isBuildOnly ? { isBuildOnly: true } : {}),
+        ...(scope.kind === 'packages' ? { isPackagesOnly: true } : {
+          ...(scope.target === null ? {} : { target: scope.target }),
+          ...(scope.isBuildOnly ? { isBuildOnly: true } : {}),
+        }),
       },
     };
   },

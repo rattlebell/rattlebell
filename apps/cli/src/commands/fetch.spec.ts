@@ -43,6 +43,7 @@ import {
 } from '../testing/served-answers.ts';
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { fetchCommand } from './fetch.ts';
+import { installCommand } from './install.ts';
 
 const NOT_FOUND: BellError = { code: 'not-found', message: 'There is no package geometry.', fix: 'Check the name.' };
 
@@ -59,7 +60,10 @@ const runFetch = (
   target: string | null = null,
 ): Promise<BellResult<FetchResult>> =>
 {
-  return fetchCommand.run({ options: { 'build-only': isBuildOnly, target: target }, positionals: [] }, context);
+  return fetchCommand.run({
+    options: { 'packages-only': false, 'build-only': isBuildOnly, target: target },
+    positionals: [],
+  }, context);
 };
 
 const runFetchOn = (
@@ -97,6 +101,68 @@ describe('fetchCommand', () =>
   {
     serveSpecLockedApp();
   });
+
+  it('fetches only the packages for a frozen offline install even with two locked builds and no Docker', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout({ host: SPEC_CONTAINER_HOST, env: { PATH: '/nowhere' } });
+    await lockSpecMacToolchain(folderPath);
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [UNREACHABLE_ANSWER]);
+    const before = await readdir(folderPath, { recursive: true });
+    const lockfile = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+    const input = {
+      options: { 'packages-only': true, 'build-only': false, 'target': null },
+      positionals: [],
+    };
+    const fetched = getSpecValue(await fetchCommand.run(input, machine.buildContext({ isOffline: false })));
+
+    expect(fetched).toMatchObject({
+      isPackagesOnly: true,
+      downloaded: ['geometry', 'shapes'],
+      toolchain: null,
+      macToolchain: null,
+      image: null,
+    });
+    expect(fetched).not.toHaveProperty('target');
+    expect(fetched).not.toHaveProperty('isBuildOnly');
+    expect(drawSpecResult(fetchCommand, fetched).plain).toContain('bell install --offline --frozen-lockfile');
+    expect(drawSpecResult(fetchCommand, fetched).person).not.toContain('pins no toolchain');
+    expect(getSpecValue(await fetchCommand.run(input, machine.buildContext({ isOffline: false }))).downloaded).toEqual(
+      [],
+    );
+    expect(countToolchainLists()).toBe(0);
+    expect(listArchiveRequests()).toEqual([]);
+    expect(await readdir(folderPath, { recursive: true })).toEqual(before);
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(lockfile);
+
+    fakeRegistry.requests.splice(0);
+    getSpecValue(
+      await installCommand.run(
+        { options: { 'frozen-lockfile': true }, positionals: [] },
+        machine.buildContext({ isOffline: true }),
+      ),
+    );
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('registry-unreachable');
+  });
+
+  it.each([
+    { target: 'x86_64-linux', build: false },
+    { target: 'aarch64-darwin', build: false },
+    { target: null, build: true },
+  ])(
+    'refuses a compiler option next to --packages-only before a request ($target, $build)',
+    async ({ target, build }) =>
+    {
+      const { machine } = await createSpecCheckout();
+      const result = await fetchCommand.run(
+        { options: { 'packages-only': true, 'build-only': build, target: target }, positionals: [] },
+        machine.buildContext({ isOffline: false }),
+      );
+
+      expect(getSpecError(result).code).toBe('invalid-request');
+      expect(fakeRegistry.requests).toEqual([]);
+    },
+  );
 
   it('fetches the locked Mac build and packages without probing Docker, Python or the Linux compiler', async () =>
   {
