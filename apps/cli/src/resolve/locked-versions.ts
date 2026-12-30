@@ -460,7 +460,7 @@ export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): Depreca
 };
 
 // An unpublished version counts, since the project still builds with it.
-const listReachingAdvisories = (
+export const listReachingAdvisories = (
   locked: Pick<JudgedLockedVersion, 'name' | 'version' | 'listed'>,
 ): AffectedVersion[] =>
 {

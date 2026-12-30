@@ -1,36 +1,45 @@
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 
 import type { LoadDocument } from './resolve.ts';
 
-// Limit extra requests. A read the search needs now always goes first, even where all these slots are taken.
+// Limit extra requests. A read the caller needs now always goes first, even where all these slots are taken.
 const EXTRA_READ_COUNT = 8;
 
-export type DocumentReader = {
-  loadDocument: LoadDocument;
-  start: (names: Iterable<PackageName>) => void;
+export type ReadAhead<TItem, TAnswer> = {
+  // Each key loads once; a later call takes the answer of the first, a failure too.
+  load: (item: TItem) => Promise<TAnswer>;
+  // Reads the items in their order, as far as nobody did before.
+  start: (items: Iterable<TItem>) => void;
   finish: () => Promise<void>;
 };
 
-// A hint can be stale. Keep each answer for the search, which alone decides which ones count. Stop starting
-// requests when the search ends and let those already running finish their store writes before the command returns.
-export const createDocumentReader = (load: LoadDocument, fixedNames: Set<PackageName>): DocumentReader =>
+// A hint can be stale. Keep each answer for the caller, which alone decides which ones count. Stop starting requests
+// when the caller ends and let those already running finish their store writes before the command returns.
+export const createReadAhead = <TItem, TAnswer>(params: {
+  load: (item: TItem) => Promise<TAnswer>;
+  getKey: (item: TItem) => string;
+  // Of the items that start passes over.
+  knownKeys: Set<string>;
+}): ReadAhead<TItem, TAnswer> =>
 {
-  const started = new Set(fixedNames);
-  const waiting = new Set<PackageName>();
+  const answers = new Map<string, Promise<TAnswer>>();
+  const waiting = new Map<string, TItem>();
   const pending = new Set<Promise<void>>();
-  const loadDocument = memoizeLoad(async (name) =>
-  {
-    started.add(name);
-    waiting.delete(name);
 
-    return load(name);
-  });
+  const load = (item: TItem): Promise<TAnswer> =>
+  {
+    const key = params.getKey(item);
+
+    waiting.delete(key);
+
+    return getOrBuildValue(answers, key, async () => params.load(item));
+  };
 
   const fill = (): void =>
   {
-    for (const name of waiting)
+    for (const item of waiting.values())
     {
       if (pending.size >= EXTRA_READ_COUNT)
       {
@@ -42,21 +51,23 @@ export const createDocumentReader = (load: LoadDocument, fixedNames: Set<Package
         pending.delete(read);
         fill();
       };
-      // The memo keeps a rejection too. Only a search that asks for this document observes it.
-      const read = loadDocument(name).then(done, done);
+      // The memo keeps a rejection too. Only a caller that asks for this answer observes it.
+      const read = load(item).then(done, done);
       pending.add(read);
     }
   };
 
   return {
-    loadDocument: loadDocument,
-    start: (names) =>
+    load: load,
+    start: (items) =>
     {
-      for (const name of names)
+      for (const item of items)
       {
-        if (!started.has(name))
+        const key = params.getKey(item);
+
+        if (!params.knownKeys.has(key) && !answers.has(key))
         {
-          waiting.add(name);
+          waiting.set(key, item);
         }
       }
 
@@ -68,4 +79,17 @@ export const createDocumentReader = (load: LoadDocument, fixedNames: Set<Package
       await Promise.all(pending);
     },
   };
+};
+
+export type DocumentReader = {
+  loadDocument: LoadDocument;
+  start: (names: Iterable<PackageName>) => void;
+  finish: () => Promise<void>;
+};
+
+export const createDocumentReader = (load: LoadDocument, fixedNames: Set<PackageName>): DocumentReader =>
+{
+  const readAhead = createReadAhead({ load: load, getKey: (name: PackageName) => name, knownKeys: fixedNames });
+
+  return { loadDocument: readAhead.load, start: readAhead.start, finish: readAhead.finish };
 };

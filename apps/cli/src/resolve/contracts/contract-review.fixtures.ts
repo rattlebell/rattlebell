@@ -7,11 +7,22 @@ import type { ReviewedPackage } from './contract-review.ts';
 import type { PackageComparisonCompared } from './versions-comparison.ts';
 
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
+import { formatDiffCommand } from './diff-command.ts';
 
 type SpecMove = {
   name: string;
   previousVersion: string;
   version: string;
+};
+
+const formatSpecDiffCommand = (move: SpecMove): string =>
+{
+  return formatDiffCommand({
+    name: toSpecName(move.name),
+    before: toSpecVersion(move.previousVersion),
+    after: toSpecVersion(move.version),
+    registry: null,
+  });
 };
 
 // The function lost the clause that says what it returns.
@@ -49,6 +60,7 @@ export const buildSpecReviewedPackage = (move: SpecMove, changes: ContractChange
     name: toSpecName(move.name),
     previousVersion: toSpecVersion(move.previousVersion),
     version: toSpecVersion(move.version),
+    diffCommand: formatSpecDiffCommand(move),
     comparison: buildSpecComparison({
       before: move.previousVersion,
       after: move.version,
@@ -65,12 +77,13 @@ export const buildSpecUncomparedPackage = (move: SpecMove): ReviewedPackage =>
     name: toSpecName(move.name),
     previousVersion: toSpecVersion(move.previousVersion),
     version: toSpecVersion(move.version),
+    diffCommand: formatSpecDiffCommand(move),
     comparison: {
       kind: 'not-compared',
       reason: `The registry holds no contracts of ${move.name} ${move.version}.`,
       missingVersion: toSpecVersion(move.version),
       cause: 'none',
-      fix: `Run \`bell diff ${move.name}@${move.previousVersion} ${move.name}@${move.version}\`.`,
+      fix: `Run \`${formatSpecDiffCommand(move)}\`.`,
     },
   };
 };

@@ -37,6 +37,7 @@ import { buildUnansweredRunError, deriveSourcesTexts } from './project-build.ts'
 import { openBuildRun, openLockedToolchain, rootRunAtCrate, runProjectCommand, toBuildKey } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 import { findMissingBuildTexts, loadPublishedProject, resolveReportedPackage } from './published-project.ts';
+import { loadServedContracts } from './served-contracts.ts';
 
 type ContractsParams = {
   context: CommandContext;
@@ -223,46 +224,6 @@ const openVersionRun = async (
     : project;
 };
 
-// null offline, and where the registry has none, which a registry without the route says too.
-export const loadServedContracts = async (
-  params: PackageAtVersion & { context: CommandContext; },
-): Promise<BellResult<LoadedContracts | null>> =>
-{
-  if (params.context.offline !== null)
-  {
-    return { success: true, value: null };
-  }
-
-  params.context.report({
-    kind: 'activity',
-    label: `Asking the registry for the contracts of ${formatCrate(params)}`,
-    progress: null,
-  });
-
-  const reading = await params.context.registry.packages.getContractsDocument({
-    name: params.name,
-    version: params.version,
-  });
-
-  if (!reading.success)
-  {
-    return reading.error.code === 'not-found' ? { success: true, value: null } : reading;
-  }
-
-  switch (reading.value.state)
-  {
-    case 'available':
-      // The schema drops the state, which is no field of the document.
-      return {
-        success: true,
-        value: { origin: 'registry', document: contractsDocumentSchema.parse(reading.value) },
-      };
-    case 'pending':
-    case 'none':
-      return { success: true, value: null };
-  }
-};
-
 const buildVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
 {
   const resolved = await resolveReportedPackage({
@@ -327,9 +288,13 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     return served;
   }
 
-  return served.value === null
-    ? buildVersionContracts(params)
-    : { success: true, value: served.value };
+  switch (served.value.kind)
+  {
+    case 'served':
+      return { success: true, value: served.value.contracts };
+    case 'not-served':
+      return buildVersionContracts(params);
+  }
 };
 
 // The contracts of the installed project as its files stand, or of a crate below it, with the toolchain the project pins

@@ -19,17 +19,27 @@ import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
-import type { InstallParams, InstallReport } from './install.ts';
+import type { ContractReview } from '../resolve/contracts/contract-review.ts';
+import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
+import type { HiddenVersions } from '../resolve/hidden-versions.ts';
+import type { InstallParams, InstallPlan, InstallReport } from './install.ts';
+import type { ReviewedInstallPlan } from './plan-without-weaker-contracts.ts';
+import type { ContractsSource } from './review-contracts.ts';
 
+import { formatUpdateCommand } from '../lib/dependency-lists.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { buildNote } from '../output/blocks.ts';
 import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listChangeBlocks } from '../output/package-changes.ts';
-import { installReviewedProject, previewProjectInstall } from './install.ts';
+import { createServedContractsReader } from '../toolchain/served-contracts.ts';
+import { buildRunDocumentLoader, installReviewedProject, previewProjectInstall } from './install.ts';
+import { planWithoutWeakerContracts } from './plan-without-weaker-contracts.ts';
 import { reviewCapabilities } from './review-capabilities.ts';
+import { loadContractReview } from './review-contracts.ts';
 
 type RangeChange = { name: PackageName; from: Range; to: Range; };
 
@@ -51,7 +61,12 @@ export type UpdateResult = InstallReport & (AppliedUpdate | UpdatePreview) & {
   changes: PackageChange[];
   // Only for --latest. A package can move without the range in the manifest changing.
   rangeChanges?: RangeChange[];
+  contracts: ContractReview;
+  // null without --no-weaker-contracts.
+  heldBack: HeldBackPackage[] | null;
 };
+
+type UpdatePlan = InstallPlan & Pick<UpdateResult, 'contracts' | 'heldBack'>;
 
 // null when no name is given, which releases every package.
 export const parseReleasedNames = (positionals: string[], usage: string): BellResult<PackageName[] | null> =>
@@ -176,12 +191,19 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return project;
     }
 
-    const params: InstallParams = {
+    const { latest } = input.options;
+    const registry = findRegistryOption(context);
+    const loadDocument = buildRunDocumentLoader(context);
+    // Beside the plan, which is made anew for an edit of the project, so no attempt asks for a version again.
+    const contractsSource: ContractsSource = { reader: createServedContractsReader(context), registry: registry };
+
+    const params: InstallParams<UpdatePlan> = {
       context: context,
       projectFolderPath: project.value.folderPath,
+      loadDocument: loadDocument,
       buildDraft: (manifest, lockfile) =>
       {
-        if (!input.options.latest)
+        if (!latest)
         {
           return manifest;
         }
@@ -206,9 +228,53 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        const plan = await resolveInstall(released.value, { kind: 'wait' });
+        const loadReviewedPlan = async (hiddenVersions: HiddenVersions): Promise<BellResult<ReviewedInstallPlan>> =>
+        {
+          const resolved = await resolveInstall({
+            released: released.value,
+            young: { kind: 'wait' },
+            hiddenVersions: hiddenVersions,
+          });
 
-        if (!plan.success || !input.options.latest)
+          if (!resolved.success)
+          {
+            return resolved;
+          }
+
+          const contracts = await loadContractReview({
+            source: contractsSource,
+            previousLockfile: inputs.lockfile,
+            lockfile: resolved.value.lockfile,
+          });
+
+          return { success: true, value: { ...resolved.value, contracts: contracts } };
+        };
+        const loadUpdatePlan = async (): Promise<BellResult<UpdatePlan>> =>
+        {
+          if (input.options['weaker-contracts'] === false)
+          {
+            return planWithoutWeakerContracts({
+              source: contractsSource,
+              loadDocument: loadDocument,
+              now: context.now(),
+              previousLockfile: inputs.lockfile,
+              loadReviewedPlan: loadReviewedPlan,
+              updateOptions: { latest: latest },
+              unrestrictedCommand: formatUpdateCommand({
+                options: { 'latest': latest, 'dry-run': input.options['dry-run'] },
+                registry: registry,
+                names: names.value ?? [],
+              }),
+            });
+          }
+
+          const reviewed = await loadReviewedPlan(new Map());
+
+          return reviewed.success ? { success: true, value: { ...reviewed.value, heldBack: null } } : reviewed;
+        };
+        const plan = await loadUpdatePlan();
+
+        if (!plan.success || !latest)
         {
           return plan;
         }
@@ -238,10 +304,12 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return update;
     }
 
-    const { previous, report, lockfile, manifest } = update.value;
+    const { previous, plan, report, lockfile, manifest } = update.value;
     const changes = {
       changes: listPackageChanges(previous.lockfile, lockfile.packages),
-      ...(input.options.latest ? { rangeChanges: listRangeChanges(previous.project.manifest, manifest) } : {}),
+      ...(latest ? { rangeChanges: listRangeChanges(previous.project.manifest, manifest) } : {}),
+      contracts: plan.contracts,
+      heldBack: plan.heldBack,
     };
 
     if ('review' in update.value)

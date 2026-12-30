@@ -33,6 +33,7 @@ import {
   specJsonDocument,
   specWorld,
   toSpecName,
+  toSpecVersion,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
@@ -72,6 +73,33 @@ const setUpTwoOutdatedDependencies = (): void =>
     json: buildLockedRegistryPackage('json', '1.0.0'),
   });
 };
+
+// Of a registry that serves no contracts.
+const buildUncomparedJson = (previousVersion: string, version: string): Pick<UpdateResult, 'contracts' | 'heldBack'> =>
+{
+  const diffCommand = `bell diff --registry https://r.test json@${previousVersion} json@${version}`;
+
+  return {
+    contracts: {
+      packages: [{
+        name: toSpecName('json'),
+        previousVersion: toSpecVersion(previousVersion),
+        version: toSpecVersion(version),
+        diffCommand: diffCommand,
+        comparison: {
+          kind: 'not-compared',
+          missingVersion: toSpecVersion(previousVersion),
+          cause: 'not-found',
+          reason: `The registry knows no contracts of json ${previousVersion}.`,
+          fix: `Run \`${diffCommand}\`, which builds the contracts the registry lacks.`,
+        },
+      }],
+    },
+    heldBack: null,
+  };
+};
+
+const nothingToCompare: Pick<UpdateResult, 'contracts' | 'heldBack'> = { contracts: { packages: [] }, heldBack: null };
 
 const jsonYank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.1.0.',
@@ -329,6 +357,7 @@ describe('updateCommand', () =>
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...buildUncomparedJson('1.0.0', '1.2.0'),
       capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
@@ -485,6 +514,7 @@ warning  Could not read what 1 package may do
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...nothingToCompare,
       capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
@@ -510,6 +540,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...nothingToCompare,
       capabilities: emptyCapabilityReview,
       changes: [{ kind: 'added', name: 'json', tookVersion: '1.2.0' }],
       lockfileChanged: true,
@@ -524,6 +555,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...buildUncomparedJson('1.2.0', '1.1.0'),
       capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.2.0', tookVersion: '1.1.0' }],
       lockfileChanged: true,
@@ -577,6 +609,7 @@ Lockfile  unchanged
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...nothingToCompare,
       capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
@@ -640,6 +673,7 @@ warning  Yanked, but still locked: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...nothingToCompare,
       capabilities: emptyCapabilityReview,
       changes: [],
       lockfileChanged: false,
@@ -658,6 +692,7 @@ warning  Yanked, but still locked: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...buildUncomparedJson('1.0.0', '1.2.0'),
       capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
@@ -684,6 +719,7 @@ warning  Deprecated: 1 package
 
     expect(updated).toEqual({
       ...emptyInstallReport,
+      ...buildUncomparedJson('1.0.0', '1.2.0'),
       capabilities: emptyCapabilityReview,
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,

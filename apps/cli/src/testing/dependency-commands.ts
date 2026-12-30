@@ -494,6 +494,7 @@ export const fakeResolveModule: Pick<
       success: true,
       value: {
         lockfile: { formatVersion: 2, packages: packages },
+        requirements: [],
         passedOver: specWorld.resolutionPassedOver,
         releaseAgeHold: specWorld.resolutionReleaseAgeHold,
       },
@@ -776,17 +777,35 @@ const answerSpecRequest = (url: string): Response =>
   return Response.json({ code: 'not-found', message: `Nothing at ${url}.`, fix: 'Publish it.' }, { status: 404 });
 };
 
-const specFetch = (input: string | URL | Request): Promise<Response> =>
+const toSpecUrl = (input: string | URL | Request): string =>
 {
-  return Promise.resolve(answerSpecRequest(input instanceof Request ? input.url : String(input)));
+  return input instanceof Request ? input.url : String(input);
 };
 
-export const buildSpecCommandContext = (env: Record<string, string> = {}): CommandContext =>
+const specFetch = (input: string | URL | Request): Promise<Response> =>
+{
+  return Promise.resolve(answerSpecRequest(toSpecUrl(input)));
+};
+
+// The registry of the world, whose contracts come from fetchContracts, such as the fetch of the fakeRegistry.
+export const buildSpecContractsFetch = (fetchContracts: typeof fetch): typeof fetch =>
+{
+  return (input, init) =>
+  {
+    return toSpecUrl(input).endsWith('/contracts') ? fetchContracts(input, init) : specFetch(input);
+  };
+};
+
+// By default, a registry that serves no contracts.
+export const buildSpecCommandContext = (
+  env: Record<string, string> = {},
+  fetchFromRegistry: typeof fetch = specFetch,
+): CommandContext =>
 {
   return buildSpecCommandContextFromFetch({
     cwd: `${SPEC_PROJECT_FOLDER_PATH}/src`,
     env: env,
-    fetch: specFetch,
+    fetch: fetchFromRegistry,
     store: specPackageStore,
     report: (event) =>
     {
