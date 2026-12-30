@@ -211,9 +211,8 @@ const buildHeldBackLine = (params: {
   reader: OutputReader;
 }): DetailedLine =>
 {
-  const { name, tookVersion, heldBackVersion, causes, fixedAdvisories, updateCommand } = params.heldBack;
+  const { name, heldBackVersion, causes, fixedAdvisories, updateCommand } = params.heldBack;
   const [cause] = causes;
-  const tookText = formatPackageVersionDisplayName(name, tookVersion);
   const takeText = `\`${updateCommand}\` takes ${heldBackVersion} anyway`;
 
   return {
@@ -223,10 +222,12 @@ const buildHeldBackLine = (params: {
       ...listCauseLines(params.heldBack),
       ...listFurtherCauseLines(params.heldBack, params.reader),
       // The message stands last, so what a stranger wrote passes for no word of bell.
-      ...fixedAdvisories.map(({ id, severity, message }) =>
+      ...fixedAdvisories.map(({ name: affectedName, version, advisory }) =>
       {
-        return `${heldBackVersion} fixes the security advisory ${id} (${severity}), which reaches ${tookText}: ${
-          toVersionNoticeLine(message)
+        const affectedText = formatPackageVersionDisplayName(affectedName, version);
+
+        return `Left out with it: the fix of the security advisory ${advisory.id} (${advisory.severity}), which reaches ${affectedText}: ${
+          toVersionNoticeLine(advisory.message)
         }`;
       }),
       parseProse(params.isDryRun ? `After the update, ${takeText}` : takeText),

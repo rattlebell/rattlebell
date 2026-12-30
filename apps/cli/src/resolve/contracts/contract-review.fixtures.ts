@@ -3,7 +3,7 @@ import type { ContractChange, ContractChangeTier } from '@rattlebell/contracts-c
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import type { ContractsOrigin } from '../loaded-contracts.ts';
-import type { ReviewedPackage } from './contract-review.ts';
+import type { ReviewComparisonNotCompared, ReviewedPackage } from './contract-review.ts';
 import type { PackageComparisonCompared } from './versions-comparison.ts';
 
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
@@ -70,8 +70,11 @@ export const buildSpecReviewedPackage = (move: SpecMove, changes: ContractChange
   };
 };
 
-// The registry holds no contracts of the later version.
-export const buildSpecUncomparedPackage = (move: SpecMove): ReviewedPackage =>
+// The registry holds no contracts of the later version, unless the fields say something else.
+export const buildSpecUncomparedPackage = (
+  move: SpecMove,
+  fields: Partial<Omit<ReviewComparisonNotCompared, 'kind'>> = {},
+): ReviewedPackage =>
 {
   return {
     name: toSpecName(move.name),
@@ -84,6 +87,7 @@ export const buildSpecUncomparedPackage = (move: SpecMove): ReviewedPackage =>
       missingVersion: toSpecVersion(move.version),
       cause: 'none',
       fix: `Run \`${formatSpecDiffCommand(move)}\`.`,
+      ...fields,
     },
   };
 };
