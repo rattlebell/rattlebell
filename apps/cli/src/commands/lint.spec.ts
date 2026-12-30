@@ -3,16 +3,17 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { LintResult } from '@rattlebell/contract/lint-command';
 import type { LintOutcome, SourceLint } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
-import type { LintResult } from './lint.ts';
 
+import { parseJsonText } from '@rattlebell/contract/json-text';
+import { lintCommandJsonDocumentSchema } from '@rattlebell/contract/lint-command';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
@@ -197,7 +198,15 @@ warning  Code: 2 lints
     const run = await runSpecBellInContext(project.context, ['lint', '--allow-code-warnings', '--json']);
 
     expect(run.exitStatus).toBe(status);
-    const result = getSpecRunResult<LintResult>(run);
+    const json = parseJsonText(run.stdout);
+    const document = lintCommandJsonDocumentSchema.parse(json);
+    expect(document).toEqual(json);
+    if (!document.ok)
+    {
+      throw new Error(document.error.message);
+    }
+
+    const { result } = document;
     expect(result).toEqual({
       projectName: 'app',
       projectFolder: project.projectFolderPath,
@@ -220,7 +229,11 @@ warning  Code: 2 lints
     const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(rejected.value) });
     const run = await runSpecBellInContext(project.context, ['lint', '--allow-code-warnings', '--json']);
 
-    expect(getSpecRunError(run).code).toBe('build-failed');
+    expect(run.exitStatus).toBe(1);
+    expect(lintCommandJsonDocumentSchema.parse(parseJsonText(run.stdout))).toMatchObject({
+      ok: false,
+      error: { code: 'build-failed' },
+    });
   });
 
   it('annotates the lines in the order it shows them, with an error for each lint that ends it with 2', () =>
