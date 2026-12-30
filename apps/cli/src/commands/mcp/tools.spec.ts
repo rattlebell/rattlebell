@@ -23,6 +23,7 @@ describe('tools', () =>
     expect(Object.fromEntries(tools.map((tool) => [tool.name, Object.keys(readSchema(tool).properties)]))).toEqual({
       get_project: ['folder', 'start'],
       get_contracts: ['package', 'path', 'folder', 'start'],
+      get_contract_coverage: ['package', 'path', 'folder', 'start'],
       prove: ['function', 'folder', 'start'],
       check: ['timeoutSeconds', 'folder', 'start'],
       check_sources: ['program', 'release', 'folder', 'start'],
@@ -46,6 +47,7 @@ describe('tools', () =>
     expect(facts).toEqual([
       ['get_project', false, true, false, false],
       ['get_contracts', true, true, false, true],
+      ['get_contract_coverage', true, true, false, true],
       ['prove', true, true, false, true],
       ['check', true, true, false, true],
       ['check_sources', true, true, false, true],

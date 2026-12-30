@@ -1,12 +1,18 @@
 import type { SpecFunctionFields } from '@rattlebell/contract/contracts-document.fixtures';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { buildSpecClause, buildSpecFunction, buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
+import {
+  buildSpecClause,
+  buildSpecContracts,
+  buildSpecFunction,
+  buildSpecStruct,
+} from '@rattlebell/contract/contracts-document.fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { SpecCheckout } from '../../testing/locked-project.ts';
 import type { SpecProofSystem } from '../../testing/proof-system.ts';
 
+import { serveSpecContracts } from '../../testing/contracts.ts';
 import {
   createSpecInstalledCheckout,
   createSpecMachine,
@@ -16,7 +22,7 @@ import {
 import { createSpecProofSystem } from '../../testing/proof-system.ts';
 import { serveSpecPackage } from '../../testing/served-answers.ts';
 import { runSpecTool } from '../../testing/tool-answers.ts';
-import { getContractsTool, getProjectTool } from './project-tools.ts';
+import { getContractCoverageTool, getContractsTool, getProjectTool } from './project-tools.ts';
 
 beforeEach(() =>
 {
@@ -173,5 +179,115 @@ describe('get_contracts', () =>
       error: { code: 'function-not-found', fix: expect.not.stringContaining('evil') as unknown },
       untrusted: { message: expect.stringContaining('The closest one is "app::run_bell_add_evil_now".') as unknown },
     });
+  });
+});
+
+describe('get_contract_coverage', () =>
+{
+  const tool = getContractCoverageTool;
+  const geometry = { name: 'geometry', version: '1.0.0' };
+  const inherited = buildSpecClause('ensures', 'result > 0', { place: null });
+  const covered = buildSpecFunction('geometry::covered', { clauses: [inherited] });
+  const incomplete = buildSpecFunction('geometry::partial', { isComplete: false, clauses: [inherited] });
+  const missing = buildSpecFunction('geometry::bare', { docComment: 'A comment alone.', isTotal: true });
+
+  it('counts the project without returning signatures, comments or clauses', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+    const answer = await runSpecTool({ machine: machine, tool: tool });
+
+    expect(answer).toMatchObject({
+      isError: false,
+      document: {
+        result: {
+          name: 'app',
+          origin: 'project-build',
+          path: null,
+          coverage: { total: 1, withClauses: 0, withoutClauses: 1, incomplete: 0 },
+          gaps: [{ reason: 'no-clauses', place: { path: 'src/lib.rt' } }],
+          exitStatus: 2,
+        },
+        leftOut: [],
+      },
+    });
+    expect(answer.document).not.toHaveProperty('result.declarations');
+    expect(answer.document).not.toHaveProperty('result.gaps.0.untrusted');
+    expect(machine.proofSystem.proofRuns).toEqual([]);
+  });
+
+  it('keeps the whole selection and verdict beside a later page of gaps of the locked version', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+    const document = buildSpecContracts({ ...geometry, functions: [missing, covered, incomplete] });
+
+    serveSpecPackage('geometry', { version: '1.1.0' });
+    serveSpecContracts(geometry, document);
+
+    const answer = await runSpecTool({ machine: machine, tool: tool, input: { package: 'geometry', start: 1 } });
+
+    expect(answer.document).toMatchObject({
+      result: {
+        name: 'geometry',
+        origin: 'registry',
+        version: '1.0.0',
+        compiler: document.compiler,
+        coverage: { total: 3, withClauses: 1, withoutClauses: 1, incomplete: 1 },
+        exitStatus: 2,
+        gaps: [{
+          path: incomplete.path,
+          compilerPath: incomplete.compilerPath,
+          place: incomplete.place,
+          reason: 'incomplete',
+        }],
+      },
+      leftOut: [],
+    });
+    expect(machine.proofSystem.contractsRuns).toEqual([]);
+  });
+
+  it.each([
+    { path: 'covered', status: 0, total: 1, withClauses: 1, incomplete: 0 },
+    { path: 'partial', status: 3, total: 1, withClauses: 0, incomplete: 1 },
+    { path: 'Shape', status: 3, total: 0, withClauses: 0, incomplete: 0 },
+  ])('counts only the public functions below $path', async (test) =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+
+    serveSpecContracts(
+      geometry,
+      buildSpecContracts({
+        ...geometry,
+        functions: [missing, covered, incomplete],
+        types: [buildSpecStruct({ path: 'geometry::Shape' })],
+      }),
+    );
+
+    const answer = await runSpecTool({
+      machine: machine,
+      tool: tool,
+      input: { package: 'geometry', path: test.path },
+    });
+
+    expect(answer.document).toMatchObject({
+      result: {
+        path: test.path,
+        exitStatus: test.status,
+        coverage: { total: test.total, withClauses: test.withClauses, withoutClauses: 0, incomplete: test.incomplete },
+      },
+    });
+  });
+
+  it('refuses other packages before any request and keeps a missing path distinct from an empty selection', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+    const outside = await runSpecTool({ machine: machine, tool: tool, input: { package: 'circles' } });
+
+    expect(outside).toMatchObject({ isError: true, document: { error: { code: 'not-in-graph' } } });
+    expect(machine.proofSystem.contractsRuns).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
+
+    const absent = await runSpecTool({ machine: machine, tool: tool, input: { path: 'absent' } });
+
+    expect(absent).toMatchObject({ isError: true, document: { error: { code: 'function-not-found' } } });
   });
 });

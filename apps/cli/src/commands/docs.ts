@@ -26,7 +26,7 @@ import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
 import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
-import { buildDocsCoverage, buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
+import { buildDocsCoverage, buildDocsListing, buildDocsPage, getDocsCoverageExitStatus } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import {
@@ -203,7 +203,7 @@ const narrowToPath = (document: ContractsDocument, path: string): BellResult<Con
   };
 };
 
-// The same document and path selection for the terminal, a file and get_contracts.
+// The same document and path selection for the terminal, a file and the MCP tools.
 export const loadDocsSource = async (
   args: DocsArguments,
   context: CommandContext,
@@ -328,20 +328,5 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverag
       ? listDocsBlocks(buildDocsPage(result))
       : [buildStatus({ state: 'done', title: `Wrote ${basename(result.file)}`, lines: [result.file] })];
   },
-  exitStatus: (result) =>
-  {
-    if (!('coverage' in result) || !result.failOnMissing)
-    {
-      return 0;
-    }
-
-    const { withoutClauses, incomplete, total } = result.coverage;
-
-    if (withoutClauses > 0)
-    {
-      return 2;
-    }
-
-    return incomplete > 0 || total === 0 ? 3 : 0;
-  },
+  exitStatus: (result) => 'coverage' in result ? getDocsCoverageExitStatus(result) : 0,
 };

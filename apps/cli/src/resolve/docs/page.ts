@@ -412,6 +412,23 @@ export const buildDocsCoverage = (source: DocsPageSource, failOnMissing: boolean
   };
 };
 
+export const getDocsCoverageExitStatus = (result: DocsCoverage): 0 | 2 | 3 =>
+{
+  if (!result.failOnMissing)
+  {
+    return 0;
+  }
+
+  const { withoutClauses, incomplete, total } = result.coverage;
+
+  if (withoutClauses > 0)
+  {
+    return 2;
+  }
+
+  return incomplete > 0 || total === 0 ? 3 : 0;
+};
+
 export const buildDocsPage = (source: DocsPageSource): DocsPage =>
 {
   return {
