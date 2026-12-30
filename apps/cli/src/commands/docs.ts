@@ -29,8 +29,11 @@ import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
 import { buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
-import { loadProjectContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
-import { loadServedContracts } from '../toolchain/served-contracts.ts';
+import {
+  loadProjectContracts,
+  loadServedOrBuiltContracts,
+  loadVersionContracts,
+} from '../toolchain/contracts-documents.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
@@ -73,34 +76,26 @@ const parseDocsFormat = (
     : { success: true, value: format };
 };
 
-const loadInstalledContracts = async (
+const loadInstalledContracts = (
   subject: DocsSubjectInstalled,
   context: CommandContext,
 ): Promise<BellResult<LoadedContracts>> =>
 {
   const { name, publishedVersion } = subject;
 
-  if (publishedVersion !== null)
+  const build = (): Promise<BellResult<LoadedContracts>> =>
   {
-    const served = await loadServedContracts({ context: context, name: name, version: publishedVersion });
+    return loadProjectContracts({
+      context: context,
+      commandText: COMMAND_TEXT,
+      crateName: name,
+      workFolderName: `dependency-docs/${name}`,
+    });
+  };
 
-    if (!served.success)
-    {
-      return served;
-    }
-
-    if (served.value.kind === 'served')
-    {
-      return { success: true, value: served.value.contracts };
-    }
-  }
-
-  return loadProjectContracts({
-    context: context,
-    commandText: COMMAND_TEXT,
-    crateName: name,
-    workFolderName: `dependency-docs/${name}`,
-  });
+  return publishedVersion === null
+    ? build()
+    : loadServedOrBuiltContracts({ context: context, name: name, version: publishedVersion }, build);
 };
 
 const loadNewestReadableVersion = async (

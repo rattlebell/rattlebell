@@ -5,9 +5,9 @@ import type { CommandContext } from '../command.ts';
 
 import { installCommand } from '../commands/install.ts';
 import { removeCommand } from '../commands/remove.ts';
-import { updateCommand } from '../commands/update.ts';
 import { buildSpecManifest } from './dependency-commands.ts';
 import { runSpecAdd } from './project-adds.ts';
+import { runSpecUpdate } from './project-updates.ts';
 
 type InstallingCommand = {
   title: string;
@@ -48,13 +48,7 @@ export const installingCommands: InstallingCommand[] = [
   },
   {
     title: 'bell update',
-    run: (context) =>
-    {
-      return updateCommand.run({
-        options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false },
-        positionals: [],
-      }, context);
-    },
+    run: (context) => runSpecUpdate({ context: context }),
     manifest: specTwoDependenciesManifest,
   },
 ];

@@ -36,8 +36,8 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecIntegrity } from '../testing/package-documents.ts';
+import { runSpecUpdate } from '../testing/project-updates.ts';
 import { outdatedCommand } from './outdated.ts';
-import { updateCommand } from './update.ts';
 
 const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
 {
@@ -232,10 +232,7 @@ json             direct      1.0.0   1.2.0   2.0.0
     setUpMixedProject();
 
     const outdated = getSpecValue(await runOutdated([]));
-    const updated = await updateCommand.run(
-      { options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false }, positionals: [] },
-      buildSpecCommandContext(),
-    );
+    const updated = await runSpecUpdate({ context: buildSpecCommandContext() });
     const updatedPackages = specWorld.savedLockfiles[0]?.packages ?? {};
 
     expect(updated.success).toBe(true);
