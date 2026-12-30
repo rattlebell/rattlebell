@@ -15,6 +15,7 @@ import {
 import '../testing/dependency-command-mocks.ts';
 
 import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
+import { buildSpecUncomparedPackage } from '../resolve/contracts/contract-review.fixtures.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { specUnreadError } from '../testing/capability-readings.ts';
 import {
@@ -37,30 +38,15 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { runSpecUpdate } from '../testing/project-updates.ts';
 import { updateCommand } from './update.ts';
 
-const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
+const runUpdate = (
+  names: string[],
+  options: { latest?: boolean; dryRun?: boolean; } = {},
+): Promise<BellResult<UpdateResult>> =>
 {
-  return updateCommand.run(
-    { options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false }, positionals: positionals },
-    buildSpecCommandContext(env),
-  );
-};
-
-const runLatest = (positionals: string[]): Promise<BellResult<UpdateResult>> =>
-{
-  return updateCommand.run(
-    { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': false }, positionals: positionals },
-    buildSpecCommandContext(),
-  );
-};
-
-const preview = (positionals: string[], latest = false): Promise<BellResult<UpdateResult>> =>
-{
-  return updateCommand.run(
-    { options: { 'latest': latest, 'weaker-contracts': null, 'dry-run': true }, positionals: positionals },
-    buildSpecCommandContext(),
-  );
+  return runSpecUpdate({ context: buildSpecCommandContext(), names: names, ...options });
 };
 
 const setUpTwoOutdatedDependencies = (): void =>
@@ -78,25 +64,14 @@ const setUpTwoOutdatedDependencies = (): void =>
 const buildUncomparedJson = (previousVersion: string, version: string): Pick<UpdateResult, 'contracts' | 'heldBack'> =>
 {
   const diffCommand = `bell diff --registry https://r.test json@${previousVersion} json@${version}`;
+  const uncompared = buildSpecUncomparedPackage({ name: 'json', previousVersion: previousVersion, version: version }, {
+    missingVersion: toSpecVersion(previousVersion),
+    cause: 'not-found',
+    reason: `The registry knows no contracts of json ${previousVersion}.`,
+    fix: `Run \`${diffCommand}\`, which builds the contracts the registry lacks.`,
+  });
 
-  return {
-    contracts: {
-      packages: [{
-        name: toSpecName('json'),
-        previousVersion: toSpecVersion(previousVersion),
-        version: toSpecVersion(version),
-        diffCommand: diffCommand,
-        comparison: {
-          kind: 'not-compared',
-          missingVersion: toSpecVersion(previousVersion),
-          cause: 'not-found',
-          reason: `The registry knows no contracts of json ${previousVersion}.`,
-          fix: `Run \`${diffCommand}\`, which builds the contracts the registry lacks.`,
-        },
-      }],
-    },
-    heldBack: null,
-  };
+  return { contracts: { packages: [{ ...uncompared, diffCommand: diffCommand }] }, heldBack: null };
 };
 
 const nothingToCompare: Pick<UpdateResult, 'contracts' | 'heldBack'> = { contracts: { packages: [] }, heldBack: null };
@@ -133,7 +108,7 @@ describe('updateCommand', () =>
   it.each([true, false])('previews the same named change with latest set to %s without installing', async (latest) =>
   {
     setUpTwoOutdatedDependencies();
-    const planned = getSpecValue(await preview(['json'], latest));
+    const planned = getSpecValue(await runUpdate(['json'], { latest: latest, dryRun: true }));
 
     expect(planned).toMatchObject({
       isDryRun: true,
@@ -156,7 +131,7 @@ describe('updateCommand', () =>
       expect(text).toContain(latest ? '^1.0.0 → ^2.0.0' : '1.0.0 → 1.2.0');
     }
 
-    const applied = getSpecValue(await (latest ? runLatest(['json']) : runUpdate(['json'])));
+    const applied = getSpecValue(await runUpdate(['json'], { latest: latest }));
 
     expect(planned.changes).toEqual(applied.changes);
     expect(planned.rangeChanges).toEqual(applied.rangeChanges);
@@ -168,7 +143,7 @@ describe('updateCommand', () =>
     setUpTwoOutdatedDependencies();
     getSpecValue(await runUpdate([]));
     const before = [...specWorld.writes];
-    const result = getSpecValue(await preview([]));
+    const result = getSpecValue(await runUpdate([], { dryRun: true }));
 
     expect(result).toMatchObject({ isDryRun: true, wouldChangeLockfile: false, changes: [] });
     expect(specWorld.writes).toEqual(before);
@@ -178,18 +153,11 @@ describe('updateCommand', () =>
   it('can preview offline with the documents alone and still needs the archives to apply', async () =>
   {
     setUpTwoOutdatedDependencies();
-    const planned = getSpecValue(
-      await updateCommand.run(
-        { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': true }, positionals: ['json'] },
-        buildSpecOfflineCommandContext(),
-      ),
-    );
+    const offlineUpdate = { context: buildSpecOfflineCommandContext(), names: ['json'], latest: true };
+    const planned = getSpecValue(await runSpecUpdate({ ...offlineUpdate, dryRun: true }));
 
     expect(planned.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
-    const applied = await updateCommand.run(
-      { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': false }, positionals: ['json'] },
-      buildSpecOfflineCommandContext(),
-    );
+    const applied = await runSpecUpdate(offlineUpdate);
 
     expect(applied).toMatchObject({ success: false, error: { code: 'not-stored' } });
     expect(specWorld.writes).toEqual([]);
@@ -199,7 +167,7 @@ describe('updateCommand', () =>
   it('refuses the same missing name in a dry run before looking for archives', async () =>
   {
     setUpTwoOutdatedDependencies();
-    const planned = await preview(['unknown'], true);
+    const planned = await runUpdate(['unknown'], { latest: true, dryRun: true });
 
     expect(planned).toMatchObject({ success: false, error: { code: 'not-found' } });
     expect(specWorld.tarballFetches).toEqual([]);
@@ -209,7 +177,7 @@ describe('updateCommand', () =>
   it('moves only a named range with --latest, showing the edit that also reached the review', async () =>
   {
     setUpTwoOutdatedDependencies();
-    const updated = getSpecValue(await runLatest(['json']));
+    const updated = getSpecValue(await runUpdate(['json'], { latest: true }));
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '2.0.0' }]);
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
@@ -232,7 +200,7 @@ describe('updateCommand', () =>
   {
     setUpTwoOutdatedDependencies();
     specWorld.manifest = buildSpecManifest({ json: range, acme__file_path: '>=2.0.0 <3.0.0' });
-    const updated = getSpecValue(await runLatest([]));
+    const updated = getSpecValue(await runUpdate([], { latest: true }));
 
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: range, to: expected }]);
     expect(specWorld.savedManifests[0]?.dependencies).toEqual({ json: expected, acme__file_path: '>=2.0.0 <3.0.0' });
@@ -256,7 +224,7 @@ describe('updateCommand', () =>
       other: buildLockedRegistryPackage('other', '1.0.0'),
     });
 
-    const updated = getSpecValue(await runLatest([]));
+    const updated = getSpecValue(await runUpdate([], { latest: true }));
 
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
     expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({ other: '^1.0.0' });
@@ -269,7 +237,7 @@ describe('updateCommand', () =>
     specWorld.documents.push(buildSpecHttpDocument([{ json: '1.0.0' }, { json: '1.1.0' }]));
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0', http: '^1.0.0' });
     specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
-    const updated = getSpecValue(await runLatest(['json']));
+    const updated = getSpecValue(await runUpdate(['json'], { latest: true }));
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
     expect(updated.rangeChanges).toEqual([]);
@@ -289,7 +257,7 @@ describe('updateCommand', () =>
       local_lib: { source: 'path', path: '../lib', dependencies: [] },
     });
 
-    const updated = getSpecValue(await runLatest([]));
+    const updated = getSpecValue(await runUpdate([], { latest: true }));
 
     expect(updated.rangeChanges).toEqual([]);
     expect(specWorld.savedManifests).toEqual([]);
@@ -308,7 +276,7 @@ describe('updateCommand', () =>
     }));
     specWorld.manifest = { ...buildSpecManifest({ json: '^1.0.0' }), minimumReleaseAgeHours: 48 };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
-    const updated = getSpecValue(await runLatest(['json']));
+    const updated = getSpecValue(await runUpdate(['json'], { latest: true }));
 
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
     expect(updated.releaseAgeExclusion?.versions).toMatchObject([
@@ -324,7 +292,7 @@ describe('updateCommand', () =>
     publishSpecPackage('json', ['1.0.0']);
     specWorld.manifest = buildSpecManifest({ json: '^2.0.0' });
     specWorld.lockfile = null;
-    const updated = await runLatest([]);
+    const updated = await runUpdate([], { latest: true });
 
     expect(updated.success).toBe(false);
     expect(specWorld.savedManifests).toEqual([]);
@@ -339,7 +307,7 @@ describe('updateCommand', () =>
       specWorld.manifest = buildSpecManifest({ json: '~1.0.0', acme__file_path: '^2.0.0' });
     };
 
-    const updated = getSpecValue(await runLatest(['json']));
+    const updated = getSpecValue(await runUpdate(['json'], { latest: true }));
 
     expect(updated.rangeChanges).toEqual([{ name: 'json', from: '~1.0.0', to: '~2.0.0' }]);
     expect(specWorld.savedManifests).toEqual([buildSpecManifest({ json: '~2.0.0', acme__file_path: '^2.0.0' })]);
@@ -350,7 +318,7 @@ describe('updateCommand', () =>
     setUpTwoOutdatedDependencies();
     setSpecTarballFault('json', '2.0.0', 'not-found');
 
-    expect((await runLatest(['json'])).success).toBe(false);
+    expect((await runUpdate(['json'], { latest: true })).success).toBe(false);
     expect(specWorld.savedManifests).toEqual([]);
     expect(specWorld.savedLockfiles).toEqual([]);
   });
@@ -489,7 +457,7 @@ warning  Could not read what 1 package may do
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
     });
 
-    const planned = getSpecValue(await preview(['http']));
+    const planned = getSpecValue(await runUpdate(['http'], { dryRun: true }));
     const shown = drawSpecResult(updateCommand, planned).plain;
     expect(shown).toContain('would add 1.2.0');
     expect(shown).toContain('would remove 0.3.0');
@@ -840,7 +808,9 @@ warning  Reached by a security advisory: 1 package
   {
     setUpTwoOutdatedDependencies();
 
-    const updated = getSpecValue(await runUpdate(['json'], { CI: 'true' }));
+    const updated = getSpecValue(
+      await runSpecUpdate({ context: buildSpecCommandContext({ CI: 'true' }), names: ['json'] }),
+    );
 
     expect(updated.lockfileChanged).toBe(true);
     expect(specWorld.savedLockfiles).toHaveLength(1);

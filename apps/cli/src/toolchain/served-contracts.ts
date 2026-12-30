@@ -73,14 +73,9 @@ export type ServedContractsReader = {
 // One per run of a command, so the run asks for each version once.
 export const createServedContractsReader = (context: CommandContext): ServedContractsReader =>
 {
-  const toKey = ({ name, version }: PackageAtVersion): string =>
-  {
-    return `${name}@${version}`;
-  };
-  const askedKeys = new Set<string>();
   const readAhead = createReadAhead({
     load: (version: PackageAtVersion) => requestServedContracts(context, version),
-    getKey: toKey,
+    getKey: ({ name, version }) => `${name}@${version}`,
     knownKeys: new Set(),
   });
 
@@ -93,23 +88,17 @@ export const createServedContractsReader = (context: CommandContext): ServedCont
         return;
       }
 
-      const newVersions = new Map(
-        versions.map((version): [string, PackageAtVersion] => [toKey(version), version])
-          .filter(([key]) => !askedKeys.has(key)),
-      );
+      const askedVersions = readAhead.start(versions);
       const countOneDone = startCountedActivity({
         report: context.report,
         label: 'Asking the registry for contracts',
-        total: newVersions.size,
+        total: askedVersions.length,
       });
 
-      readAhead.start(newVersions.values());
-
       // In the order they started, so the wait for one never sends a request beside those of the reader.
-      for (const [key, version] of newVersions)
+      for (const version of askedVersions)
       {
         await readAhead.load(version);
-        askedKeys.add(key);
         countOneDone();
       }
     },

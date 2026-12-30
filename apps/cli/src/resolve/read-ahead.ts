@@ -1,8 +1,4 @@
-import type { PackageName } from '@rattlebell/contract/names';
-
 import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
-
-import type { LoadDocument } from './resolve.ts';
 
 // Limit extra requests. A read the caller needs now always goes first, even where all these slots are taken.
 const EXTRA_READ_COUNT = 8;
@@ -10,8 +6,8 @@ const EXTRA_READ_COUNT = 8;
 export type ReadAhead<TItem, TAnswer> = {
   // Each key loads once; a later call takes the answer of the first, a failure too.
   load: (item: TItem) => Promise<TAnswer>;
-  // Reads the items in their order, as far as nobody did before.
-  start: (items: Iterable<TItem>) => void;
+  // Reads the items in their order, as far as nobody asked for them before, and answers those it newly took.
+  start: (items: Iterable<TItem>) => TItem[];
   finish: () => Promise<void>;
 };
 
@@ -61,17 +57,22 @@ export const createReadAhead = <TItem, TAnswer>(params: {
     load: load,
     start: (items) =>
     {
+      const taken: TItem[] = [];
+
       for (const item of items)
       {
         const key = params.getKey(item);
 
-        if (!params.knownKeys.has(key) && !answers.has(key))
+        if (!params.knownKeys.has(key) && !answers.has(key) && !waiting.has(key))
         {
           waiting.set(key, item);
+          taken.push(item);
         }
       }
 
       fill();
+
+      return taken;
     },
     finish: async () =>
     {
@@ -79,17 +80,4 @@ export const createReadAhead = <TItem, TAnswer>(params: {
       await Promise.all(pending);
     },
   };
-};
-
-export type DocumentReader = {
-  loadDocument: LoadDocument;
-  start: (names: Iterable<PackageName>) => void;
-  finish: () => Promise<void>;
-};
-
-export const createDocumentReader = (load: LoadDocument, fixedNames: Set<PackageName>): DocumentReader =>
-{
-  const readAhead = createReadAhead({ load: load, getKey: (name: PackageName) => name, knownKeys: fixedNames });
-
-  return { loadDocument: readAhead.load, start: readAhead.start, finish: readAhead.finish };
 };

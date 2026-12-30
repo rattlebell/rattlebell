@@ -61,11 +61,12 @@ import {
   listPublishedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
-import type { DocumentReader } from './read-ahead.ts';
+import type { ReadAhead } from './read-ahead.ts';
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 
 import { collectReachableNames } from '../lib/locked-packages.ts';
-import { createDocumentReader } from './read-ahead.ts';
+import { loadDocuments } from './load-documents.ts';
+import { createReadAhead } from './read-ahead.ts';
 import {
   buildCombinationConflictError,
   buildResolutionGaveUpError,
@@ -206,7 +207,7 @@ type SearchContext = Omit<ConflictContext, 'registry'> & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
-  startDocuments?: DocumentReader['start'];
+  startDocuments?: ReadAhead<PackageName, BellResult<PackageDocument>>['start'];
   // Counted down by every search made from this context, beside the bound each search has of its own.
   budget: SearchBudget;
 };
@@ -1010,7 +1011,11 @@ const buildResolvedLockfile = (params: {
 
 const searchReadingAhead = async (context: SearchContext): Promise<SearchOutcome<Decision, BellError>> =>
 {
-  const reader = createDocumentReader(context.loadDocument, context.fixedNames);
+  const reader = createReadAhead({
+    load: context.loadDocument,
+    getKey: (name: PackageName) => name,
+    knownKeys: context.fixedNames,
+  });
   const direct = new Set(context.requirements.map((requirement) => requirement.name));
 
   if (context.locked !== null)
@@ -1038,7 +1043,7 @@ const searchReadingAhead = async (context: SearchContext): Promise<SearchOutcome
   try
   {
     return await searchGraph(
-      { ...context, loadDocument: reader.loadDocument, startDocuments: reader.start },
+      { ...context, loadDocument: reader.load, startDocuments: reader.start },
       keepCandidates,
     );
   }
@@ -1267,22 +1272,21 @@ const loadLiftingOverrides = async (
   names: Set<PackageName>,
 ): Promise<BellResult<Overrides>> =>
 {
-  const loadedDocuments = await Promise.all([...names].map((name) => loadDocument(name)));
-  const overrides: Overrides = {};
+  const documents = await loadDocuments(loadDocument, names);
 
-  for (const loaded of loadedDocuments)
+  if (!documents.success)
   {
-    if (!loaded.success)
-    {
-      return loaded;
-    }
-
-    const versions = listPublishedVersions(loaded.value).map((version) => version.version);
-
-    overrides[loaded.value.name] = versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '));
+    return documents;
   }
 
-  return { success: true, value: overrides };
+  const overrides = documents.value.map((document): [PackageName, Range] =>
+  {
+    const versions = listPublishedVersions(document).map((version) => version.version);
+
+    return [document.name, versions.length === 0 ? anyVersionRange : rangeSchema.parse(versions.join(' || '))];
+  });
+
+  return { success: true, value: Object.fromEntries(overrides) };
 };
 
 type ProjectGraphSearchFound = {

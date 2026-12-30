@@ -69,6 +69,31 @@ describe('createServedContractsReader', () =>
     expect(fakeRegistry.requests).toHaveLength(versions.length);
   });
 
+  it('counts only the versions nobody asked for before, each once, and reports nothing where none is left', async () =>
+  {
+    const { context, reportedEvents } = buildFakeRegistrySpecContext({});
+    const reader = createServedContractsReader(context);
+    const [first, second, third] = versions;
+
+    if (first === undefined || second === undefined || third === undefined)
+    {
+      throw new Error('The spec lists versions.');
+    }
+
+    await reader.load(first);
+    await reader.loadAhead([first, second, third, second]);
+    await reader.loadAhead([first, second, third]);
+
+    expect(reportedEvents).toEqual([0, 1, 2].map((done) =>
+    {
+      return {
+        kind: 'activity',
+        label: 'Asking the registry for contracts',
+        progress: { done: done, total: 2 },
+      };
+    }));
+  });
+
   it('keeps a failure too, so no later round asks a registry that is down again', async () =>
   {
     const [version] = versions;

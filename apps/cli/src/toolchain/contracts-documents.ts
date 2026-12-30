@@ -269,9 +269,11 @@ const buildVersionContracts = async (params: VersionContractsParams): Promise<Be
     : document;
 };
 
-// The contracts of one published version, whatever its age and whether it is yanked: the document of the registry, and
-// where it holds none, one built on this machine. It reads and writes no folder of the user.
-export const loadVersionContracts = async (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+// The document of the registry, and where it serves none, the one the caller builds on this machine.
+export const loadServedOrBuiltContracts = async (
+  params: PackageAtVersion & { context: CommandContext; },
+  build: () => Promise<BellResult<LoadedContracts>>,
+): Promise<BellResult<LoadedContracts>> =>
 {
   const served = await loadServedContracts(params);
 
@@ -285,8 +287,15 @@ export const loadVersionContracts = async (params: VersionContractsParams): Prom
     case 'served':
       return { success: true, value: served.value.contracts };
     case 'not-served':
-      return buildVersionContracts(params);
+      return build();
   }
+};
+
+// The contracts of one published version, whatever its age and whether it is yanked. It reads and writes no folder of
+// the user.
+export const loadVersionContracts = (params: VersionContractsParams): Promise<BellResult<LoadedContracts>> =>
+{
+  return loadServedOrBuiltContracts(params, () => buildVersionContracts(params));
 };
 
 // The contracts of the installed project as its files stand, or of a crate below it, with the toolchain the project pins
