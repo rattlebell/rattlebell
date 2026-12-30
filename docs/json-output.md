@@ -675,9 +675,10 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 - `packages`: each package as the lockfile locks it, by its name.
 - `downloaded`: the names of the packages this run downloaded; the store held the others.
 - `yanks`, `deprecated`, `advisories`, and `platform`: what the result of `bell install` holds under the same names.
-- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none or the run used `--build-only`.
-- `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
-- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
+- `target` names the requested [target](/docs/offline#prepare-a-native-mac-build) when the command includes `--target`. Other runs omit it.
+- `toolchain` describes the Linux toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`. It is `null` for a project without a pin and with `--target aarch64-darwin`. `proofKit` is `null` where the lockfile locks none or the run used `--build-only`.
+- `macToolchain` describes the build [for a Mac](/docs/lockfile#mactoolchain) in the same form. It is present for `--target aarch64-darwin` on any machine and by default on Apple silicon with a Mac lock. Otherwise it is `null`.
+- `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` when the fetch skips Linux or needs no image.
 
 With [`--build-only`](/docs/offline#prepare-for-offline-builds-and-tests), `isBuildOnly` is `true`. The nested `toolchain` still describes the full lock, including the integrity of any locked proof kit. The `proofKit` field reports only what the command asked for.
 

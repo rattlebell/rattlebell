@@ -1,4 +1,4 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -17,19 +17,15 @@ import { findProjectFolderPath } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
-import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
+import { parseFetchTarget } from '../resolve/build-target.ts';
+import { fetchProjectToolchain, getFetchToolchains } from '../toolchain/project-fetch.ts';
 import { buildRunDocumentLoader, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-export type FetchResult = BroughtPackages & LockedVersionReport & {
+export type FetchResult = BroughtPackages & LockedVersionReport & ProjectToolchainFetch & {
   isBuildOnly?: true;
-  // null for a project that pins no toolchain.
-  toolchain: ProjectToolchainFetch['toolchain'] | null;
-  macToolchain: ProjectToolchainFetch['macToolchain'];
-  image: ProjectToolchainFetch['image'];
+  target?: CompilerTarget;
 };
-
-const nothingFetched = { toolchain: null, macToolchain: null, image: null };
 
 // Also of a package the project waives, which an install takes without its document, because a later resolution needs
 // it. That the registry does not know such a package is an answer, which the store holds too.
@@ -56,8 +52,19 @@ const listImageRows = (image: FetchResult['image']): StatusRow[] =>
 };
 
 // What the project lacks, so a later run offline lacks it too.
-const listGapBlocks = ({ toolchain, isBuildOnly }: FetchResult): Block[] =>
+const listGapBlocks = ({ toolchain, isBuildOnly, target }: FetchResult): Block[] =>
 {
+  if (target === 'aarch64-darwin')
+  {
+    return [
+      buildNote(
+        parseProse(
+          'On Apple silicon, run `bell install --offline` and `bell build --target aarch64-darwin --offline`.',
+        ),
+      ),
+    ];
+  }
+
   if (toolchain === null)
   {
     return [
@@ -101,6 +108,13 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return { success: false, error: buildNetworkRequiredError() };
     }
 
+    const target = parseFetchTarget(input.options.target);
+
+    if (!target.success)
+    {
+      return target;
+    }
+
     const projectFolderPath = await findProjectFolderPath(context.cwd);
 
     if (!projectFolderPath.success)
@@ -134,6 +148,19 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return report;
     }
 
+    const selection = getFetchToolchains({
+      context: context,
+      projectFolderPath: projectFolderPath.value,
+      plan: plan,
+      target: target.value,
+      isBuildOnly: isBuildOnly,
+    });
+
+    if (!selection.success)
+    {
+      return selection;
+    }
+
     const downloaded = await downloadMissingTarballs({
       context: context,
       versions: listLockedRegistryVersions(plan.lockfile),
@@ -153,16 +180,12 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
       return toolchains;
     }
 
-    const fetched: BellResult<Pick<FetchResult, 'toolchain' | 'macToolchain' | 'image'>> = plan.manifest.rattle === null
-      ? { success: true, value: nothingFetched }
-      : await fetchProjectToolchain({
-        context: context,
-        projectFolderPath: projectFolderPath.value,
-        pin: plan.manifest.rattle,
-        loadToolchains: loadToolchains,
-        isBuildOnly: isBuildOnly,
-        lockfile: plan.lockfile,
-      });
+    const fetched = await fetchProjectToolchain({
+      context: context,
+      projectFolderPath: projectFolderPath.value,
+      loadToolchains: loadToolchains,
+      toolchains: selection.value,
+    });
 
     if (!fetched.success)
     {
@@ -183,6 +206,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         downloaded: downloaded.value.map((tarball) => tarball.name),
         ...report.value,
         ...fetched.value,
+        ...(target.value === null ? {} : { target: target.value }),
         ...(isBuildOnly ? { isBuildOnly: true } : {}),
       },
     };

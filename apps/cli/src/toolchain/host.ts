@@ -80,6 +80,7 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 export type CompilerCommandText =
   | BuildCommand['text']
   | TestCommandText
+  | `bell fetch${'' | ` --target ${CompilerTarget}`}${'' | ' --build-only'}`
   | 'bell mutate --list'
   | `bell ${CommandName}`;
 

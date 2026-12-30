@@ -16,7 +16,6 @@ export const formatTargetOption = (target: CompilerTarget): TargetOptionText =>
   return targetOptionTexts[target];
 };
 
-// The target the option --target names; null for a command line without it.
 export const parseTargetOption = (text: string | null): BellResult<CompilerTarget> =>
 {
   if (text === null)
@@ -39,4 +38,22 @@ export const parseTargetOption = (text: string | null): BellResult<CompilerTarge
   }
 
   return { success: true, value: target.data };
+};
+
+// Fetching without --target can bring both builds. A build command defaults to Linux.
+export const parseFetchTarget = (text: string | null): BellResult<CompilerTarget | null> =>
+{
+  if (text === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const target = parseTargetOption(text);
+
+  return target.success
+    ? target
+    : {
+      success: false,
+      error: { ...target.error, fix: 'Name one of them, or leave out --target to use the defaults for this machine.' },
+    };
 };

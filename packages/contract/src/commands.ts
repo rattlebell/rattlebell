@@ -432,8 +432,16 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Prepare for offline work by loading the packages, their documents and the locked toolchains.',
-    usage: 'bell fetch [--build-only]',
+    usage: 'bell fetch [--target <target>] [--build-only]',
     options: {
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        choices: compilerTargets,
+        description:
+          'Fetch only the locked toolchain for x86_64-linux or aarch64-darwin. The Mac build needs no Docker image or proof kit.',
+      },
       'build-only': {
         type: 'boolean',
         default: false,
@@ -443,7 +451,7 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: offlineGuide,
     note:
-      'It takes rattlebell.lock as it stands and changes no file of the project. By default it also loads the locked proof kit. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
+      'It takes rattlebell.lock as it stands and changes no file of the project. By default it fetches the Linux toolchain with the locked proof kit and, on Apple silicon, any locked Mac build. The toolchain and its proof kit take several gigabytes. On a machine that runs the compiler in Docker, it also pulls the image. What this machine holds already is not loaded again, except the documents and the list of the toolchains, which can change.',
   },
   update: {
     group: 'packages',

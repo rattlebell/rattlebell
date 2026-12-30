@@ -131,7 +131,7 @@ export type OpenedFormatRun = ToolchainRun<InstalledToolchain> & {
   project: Project;
 };
 
-const findPinnedToolchain = (
+export const findPinnedToolchain = (
   files: InstalledProjectFiles,
   params: Pick<PinnedRunParams, 'commandText' | 'target' | 'firstCompilerVersion'>,
 ): BellResult<LockedCompilerToolchain> =>
