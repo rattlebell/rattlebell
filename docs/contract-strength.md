@@ -16,6 +16,18 @@ With no name the compiler checks the public functions it supports in your projec
 
 Use `--timeout` with a positive whole number of seconds to limit the compiler run. By default there is no time limit. A timeout ends the command with an error and discards any partial answers.
 
+## Try the default tactic
+
+The compiler uses the proofs of each crate to check what a contract allows. If a question stays open, check whether that crate has a `proofs/Lib.antt` with a [default tactic](/docs/proving#--default-tactic).
+
+```sh
+bell strength positive --default-tactic
+```
+
+This writes a missing `proofs/Lib.antt` for the project and each internal crate under `crates/`, even when you name one function. It leaves existing files, links, dependencies and programs under `bins/` alone. The new files are part of your sources. They stay in place even if the check fails. Without the option, `bell strength` writes no proof files.
+
+The tactic can help show that a contract fixes the outcome or check two different outcomes. A question can still stay open, for example when there is no result to compare.
+
 ## Read the answers
 
 Consider a function that promises to return at least its input.

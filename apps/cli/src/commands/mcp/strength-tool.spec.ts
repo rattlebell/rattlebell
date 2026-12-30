@@ -1,9 +1,12 @@
 import type { FunctionStrength } from '@rattlebell/contract/strength-command';
 import type { StrengthOutcome } from '@rattlebell/proof-system/proof-system';
 
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { createSpecInstalledCheckout } from '../../testing/locked-project.ts';
+import { isPathPresent } from '../../testing/path-presence.ts';
 import { createSpecProofSystem } from '../../testing/proof-system.ts';
 import { runSpecTool } from '../../testing/tool-answers.ts';
 import { measureStrengthTool } from './strength-tool.ts';
@@ -20,10 +23,11 @@ const ask = async (outcome: StrengthOutcome, input: Record<string, unknown> = {}
   const proofSystem = createSpecProofSystem({
     measureStrength: () => Promise.resolve({ success: true, value: outcome }),
   });
-  const { machine } = await createSpecInstalledCheckout(proofSystem, 'testing');
+  const { machine, folderPath } = await createSpecInstalledCheckout(proofSystem, 'testing');
   const answer = await runSpecTool({ machine: machine, tool: measureStrengthTool, input: input });
 
   expect(proofSystem.proofRuns).toEqual([]);
+  expect(await isPathPresent(join(folderPath, 'proofs'))).toBe(false);
 
   return { ...answer, runs: proofSystem.strengthRuns };
 };
@@ -109,7 +113,14 @@ describe('measure_strength', () =>
     });
   });
 
-  it.each([{ function: ' ' }, { timeoutSeconds: 0 }, { timeoutSeconds: 1.5 }, { failOnLoose: false }])(
+  it.each([
+    { function: ' ' },
+    { timeoutSeconds: 0 },
+    { timeoutSeconds: 1.5 },
+    { failOnLoose: false },
+    { defaultTactic: true },
+    { 'default-tactic': true },
+  ])(
     'refuses a call with %j',
     (input) =>
     {

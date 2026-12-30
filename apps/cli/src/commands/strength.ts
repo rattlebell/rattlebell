@@ -10,7 +10,9 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { getStrengthExitStatus } from '@rattlebell/contract/strength-command';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
+import { prepareProofsRoots } from '../lib/default-tactic.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
@@ -107,6 +109,20 @@ export const strengthCommand: Command<'strength', StrengthResult> = {
       open: openStrengthRun,
       run: async (opened, workFolderPath) =>
       {
+        if (input.options['default-tactic'])
+        {
+          const prepared = await prepareProofsRoots({
+            rootCrate: getRootCrate(opened.run.project),
+            isDefaultTacticWanted: true,
+            report: context.report,
+          });
+
+          if (!prepared.success)
+          {
+            return prepared;
+          }
+        }
+
         context.report({ kind: 'activity', label: 'Checking what the contracts allow', progress: null });
 
         const names = [...new Set(input.positionals)];

@@ -962,8 +962,14 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Ask whether the contract of each public function fixes its result for a given input.',
-    usage: 'bell strength [<function>...] [--timeout <seconds>] [--fail-on-loose]',
+    usage: 'bell strength [<function>...] [--default-tactic] [--timeout <seconds>] [--fail-on-loose]',
     options: {
+      'default-tactic': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Before the check, write a missing proofs/Lib.antt with the default tactic in the project and each internal crate. Keep existing files.',
+      },
       'timeout': {
         type: 'string',
         default: null,
