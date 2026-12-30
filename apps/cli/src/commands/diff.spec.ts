@@ -19,6 +19,7 @@ import {
 } from '@rattlebell/contract/contracts-document.fixtures';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunError, getSpecRunResult } from '../testing/bell-run.ts';
@@ -82,15 +83,11 @@ const createSpecDiffMachine = async (contracts: SpecContracts, cwd: string): Pro
         return Promise.reject(new Error('The spec states no contracts for this version.'));
       }
 
-      return Promise.resolve({
-        success: true,
-        value: functions === 'rejected'
-          ? {
-            kind: 'sources-rejected',
-            errors: [{ crateName: toSpecName('acme__shapes'), message: 'expected `;`', place: null }],
-          }
-          : { kind: 'loaded', functions: functions, types: [] },
-      });
+      return Promise.resolve(
+        functions === 'rejected'
+          ? buildSpecSourcesRejected({ crateName: 'acme__shapes', message: 'expected `;`' })
+          : { success: true, value: { kind: 'loaded', functions: functions, types: [] } },
+      );
     },
   });
   const machine = await createSpecMachine({ cwd: cwd, proofSystem: proofSystem });

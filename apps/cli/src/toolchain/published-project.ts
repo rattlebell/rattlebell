@@ -3,6 +3,7 @@ import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { dependencyRules } from '@rattlebell/proof-system/package/rules';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -10,7 +11,7 @@ import type { PublishedPackageRequest, ResolvedPackage } from '../resolve/publis
 import type { StoredProjectParams } from './stored-project.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
+import { loadCratePrograms } from '../lib/installed-crates.ts';
 import { nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
@@ -75,9 +76,9 @@ export const loadPublishedProject = async (
   return loadStoredProject({
     context: params.context,
     versions: listSourceVersions(params.resolved),
-    ownPackages: [],
+    ownCrates: [],
     rootName: params.resolved.name,
-    loadPrograms: (root) => loadFolderPrograms(root.folderPath),
+    loadPrograms: (root) => loadCratePrograms(root, dependencyRules),
     commandText: params.commandText,
     sourceText: `The source of ${formatResolvedPackage(params.resolved)}`,
     mismatchFix: params.mismatchFix,

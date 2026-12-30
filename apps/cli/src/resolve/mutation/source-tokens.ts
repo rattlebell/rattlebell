@@ -1,89 +1,24 @@
-import { codeLiteralPattern, lifetimePattern, lineCommentPattern } from '@rattlebell/contracts-comparison/code-text';
-import {
-  codeClosersByOpener,
-  findBlockCommentEnd,
-  matchAt,
-  readLogicPiece,
-} from '@rattlebell/contracts-comparison/logic-text';
+import type { CodeToken } from '@rattlebell/contract/source-text';
+
+import { codeClosersByOpener } from '@rattlebell/contract/logic-text';
+import { isCodeToken, isOperandEnd, listCodeTokens } from '@rattlebell/contract/source-text';
 
 // The tokens of Rattle code, as deep as a change of a function body needs them: brackets are matched, comments left out,
 // and types not told from expressions.
 
-const plainTokenKinds = ['text', 'lifetime', 'number', 'word', 'sign'] as const;
-
-// In characters of the text the tokens were read from, the end excluded.
-type TokenRange = {
-  start: number;
-  end: number;
-};
-
-type SourceTokenPlain = TokenRange & {
-  // A lifetime is also the label of a loop.
-  kind: (typeof plainTokenKinds)[number];
-  text: string;
-};
-
-// The braces of a clause or of prove!, with the AnTT between them, which nothing looks into.
-type SourceTokenLogic = TokenRange & {
-  kind: 'logic';
-};
-
 type GroupOpener = keyof typeof codeClosersByOpener;
 
-export type SourceTokenGroup = TokenRange & {
+export type SourceTokenGroup = Pick<CodeToken, 'start' | 'end'> & {
   kind: 'group';
   opener: GroupOpener;
   items: SourceToken[];
 };
 
-export type SourceToken = SourceTokenPlain | SourceTokenLogic | SourceTokenGroup;
+export type SourceToken = CodeToken | SourceTokenGroup;
 
-const codePattern = new RegExp(
-  [
-    `(?<gap>\\s+|${lineCommentPattern.source})`,
-    `(?<text>${codeLiteralPattern.source})`,
-    `(?<lifetime>${lifetimePattern.source})`,
-    // The point of 1..2, of 1.max(2), and of pair.0.first is none of the number before it.
-    /(?<number>0[box]\w*|\d[\d_]*(?:\.\d[\d_]*|\.(?![\w.]))?(?:e[+\-]?_*\d[\d_]*)?\w*)/u.source,
-    /(?<word>(?:r#|\$)?[a-z_]\w*)/u.source,
-    /(?<sign><<=|>>=|\.\.\.|\.\.=|::|->|=>|&&|\|\||[=!<>+\-*\/%^&|]=|<<|>>|\.\.|[^\w\s"'])/u.source,
-  ].join('|'),
-  'isuy',
-);
-
-const findLogicEnd = (text: string, start: number): number | null =>
+export const isPlainToken = (token: SourceToken | undefined, ...texts: string[]): token is CodeToken =>
 {
-  let depth = 1;
-  let index = start + 1;
-
-  while (depth > 0)
-  {
-    const piece = readLogicPiece(text, index);
-
-    if (piece === null || (piece.kind === 'comment' && !piece.isClosed))
-    {
-      return null;
-    }
-
-    if (piece.kind === 'bracket' && piece.text === '{')
-    {
-      depth += 1;
-    }
-
-    if (piece.kind === 'bracket' && piece.text === '}')
-    {
-      depth -= 1;
-    }
-
-    index = piece.end;
-  }
-
-  return index;
-};
-
-export const isPlainToken = (token: SourceToken | undefined, ...texts: string[]): token is SourceTokenPlain =>
-{
-  return token !== undefined && token.kind !== 'group' && token.kind !== 'logic' && texts.includes(token.text);
+  return token?.kind !== 'group' && isCodeToken(token, ...texts);
 };
 
 export const isBraceGroup = (token: SourceToken | undefined): token is SourceTokenGroup =>
@@ -91,52 +26,10 @@ export const isBraceGroup = (token: SourceToken | undefined): token is SourceTok
   return token?.kind === 'group' && token.opener === '{';
 };
 
-const wordsBeforeOperand = /^(?:as|break|const|dyn|else|for|if|in|let|loop|match|move|mut|ref|return|unsafe|while)$/u;
-
 // Whether a value can end with the token, so that a sign behind it takes two operands.
 export const endsOperand = (token: SourceToken | undefined): boolean =>
 {
-  return token?.kind === 'word'
-    ? !wordsBeforeOperand.test(token.text)
-    : token?.kind === 'group' || token?.kind === 'number' || token?.kind === 'text' || isPlainToken(token, '?');
-};
-
-const reservedClauseWords = ['requires', 'ensures', 'ghost'];
-
-// Ordinary names but where a clause can follow: behind the result type of a function, the parameters of a closure, or
-// another clause.
-const freeClauseWords = ['always', 'canceled', 'panics_only_if', 'spec', 'total_if'];
-
-// Such as `ensures io`, `requires*`, or `ghost limit:`.
-const CLAUSE_START_MAX_LENGTH = 4;
-
-const canClauseFollow = (token: SourceToken | undefined): boolean =>
-{
-  return endsOperand(token) || token?.kind === 'logic' || isPlainToken(token, '>', '>>', '|', '||', '!');
-};
-
-// Whether a brace behind the tokens opens logic.
-const opensLogic = (tokens: SourceToken[]): boolean =>
-{
-  if (isPlainToken(tokens.at(-1), '!') && isPlainToken(tokens.at(-2), 'prove'))
-  {
-    return true;
-  }
-
-  const lastTokens = tokens.slice(-CLAUSE_START_MAX_LENGTH);
-  const wordIndex = lastTokens.findLastIndex((token) =>
-  {
-    return isPlainToken(token, ...reservedClauseWords, ...freeClauseWords);
-  });
-  const isClauseStart = wordIndex !== -1 && lastTokens.slice(wordIndex + 1).every((token) =>
-  {
-    return token.kind === 'word' || isPlainToken(token, '*', ':', '=');
-  });
-
-  return isClauseStart && (
-    isPlainToken(lastTokens[wordIndex], ...reservedClauseWords)
-    || canClauseFollow(tokens[tokens.length - lastTokens.length + wordIndex - 1])
-  );
+  return token?.kind === 'group' || isOperandEnd(token);
 };
 
 const closers: string[] = Object.values(codeClosersByOpener);
@@ -152,63 +45,30 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
   // Each with the tokens that stand before it in the group around it.
   const openGroups: { opener: GroupOpener; start: number; before: SourceToken[]; }[] = [];
   let tokens: SourceToken[] = [];
-  let index = 0;
 
-  while (index < text.length)
+  // A change is judged by a contract, and only a .rt file can hold one.
+  for (const token of listCodeTokens(text, '.rt'))
   {
-    if (text.startsWith('/*', index))
-    {
-      const commentEnd = findBlockCommentEnd(text, index);
-
-      if (commentEnd === null)
-      {
-        return null;
-      }
-
-      index = commentEnd;
-      continue;
-    }
-
-    const match = matchAt(codePattern, text, index);
-
-    if (match === null)
+    if (!token.isClosed)
     {
       return null;
     }
 
-    const start = index;
-    const word = match[0];
-    const kind = plainTokenKinds.find((plainKind) => match.groups?.[plainKind] !== undefined);
-
-    index += word.length;
-
-    if (kind === undefined)
+    if (token.kind === 'gap' || token.kind === 'comment')
     {
       continue;
     }
 
-    if (word === '{' && opensLogic(tokens))
+    if (isGroupOpener(token.text))
     {
-      const logicEnd = findLogicEnd(text, start);
-
-      if (logicEnd === null)
-      {
-        return null;
-      }
-
-      tokens.push({ kind: 'logic', start: start, end: logicEnd });
-      index = logicEnd;
-    }
-    else if (isGroupOpener(word))
-    {
-      openGroups.push({ opener: word, start: start, before: tokens });
+      openGroups.push({ opener: token.text, start: token.start, before: tokens });
       tokens = [];
     }
-    else if (closers.includes(word))
+    else if (closers.includes(token.text))
     {
       const openGroup = openGroups.pop();
 
-      if (openGroup === undefined || codeClosersByOpener[openGroup.opener] !== word)
+      if (openGroup === undefined || codeClosersByOpener[openGroup.opener] !== token.text)
       {
         return null;
       }
@@ -218,13 +78,13 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
         opener: openGroup.opener,
         items: tokens,
         start: openGroup.start,
-        end: index,
+        end: token.end,
       });
       tokens = openGroup.before;
     }
     else
     {
-      tokens.push({ kind: kind, text: word, start: start, end: index });
+      tokens.push(token);
     }
   }
 

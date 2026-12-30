@@ -1,7 +1,8 @@
+import { logicClosersByOpener, readLogicPiece } from '@rattlebell/contract/logic-text';
+
 import type { GenericPositions } from './generic-names.ts';
 
 import { listWordNames, toPositionalWord } from './generic-names.ts';
-import { logicClosersByOpener, readLogicPiece } from './logic-text.ts';
 
 // The parts of a clause that each hold on their own, so that another order, another split into clauses, or another
 // layout is no change: `P → (A × B)` says `P → A` and `P → B`. It compares texts and knows no meaning of one.
@@ -28,7 +29,7 @@ type Token = {
 
 type TokenList = {
   tokens: Token[];
-  // Whether each literal and each comment ends.
+  // Whether each literal, each marked name, and each comment ends.
   isClosed: boolean;
 };
 

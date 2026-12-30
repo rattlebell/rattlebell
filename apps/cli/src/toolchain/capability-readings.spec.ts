@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import type { LocalPackage } from '../resolve/resolve.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { LockedGraph, LockedGraphReadings, ProjectCapabilityReadings } from './capability-readings.ts';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { buildCapabilityReading } from '@rattlebell/contract/capabilities';
@@ -26,6 +27,7 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
 import { loadInstalledManifest } from '../lib/project.ts';
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
@@ -123,6 +125,26 @@ const listRootNames = (proofSystem: SpecProofSystem): string[] =>
   });
 };
 
+// The main crate of http uses codec, and nothing uses spare.
+const httpFilesWithInternalCrates = {
+  'src/lib.rt': 'use http___codec::decode;\n',
+  'crates/codec/src/lib.rt': '',
+  'crates/spare/src/lib.rt': '',
+};
+
+// By the root of each run that holds http.
+const listHttpInternalCrates = (proofSystem: SpecProofSystem): [rootName: string, crateNames: string[]][] =>
+{
+  return proofSystem.crateFunctionsRuns.flatMap((run) =>
+  {
+    const http = run.project.crates.find((crate) => crate.name === httpManifest.name);
+
+    return http === undefined
+      ? []
+      : [[getRootCrate(run.project).name, http.internalCrates.found.map((entry) => entry.name)]];
+  });
+};
+
 // What stands for each package: its reading, or the code of its error.
 const listOutcomes = (readings: PackageReadings): Record<string, CapabilityReading | string> =>
 {
@@ -171,7 +193,10 @@ describe('loadProjectReadings', () =>
     rattle: specAppManifest.rattle,
   });
 
-  const loadSpecProject = async (loadCrateFunctions: LoadCrateFunctions): Promise<{
+  const loadSpecProject = async (
+    loadCrateFunctions: LoadCrateFunctions,
+    httpFiles: Record<string, string> = {},
+  ): Promise<{
     result: BellResult<ProjectCapabilityReadings>;
     proofSystem: SpecProofSystem;
     project: SpecCompilerProject;
@@ -184,6 +209,9 @@ describe('loadProjectReadings', () =>
       lockfile: chainLockfile,
       crateManifests: Object.fromEntries(chainManifests.map((manifest) => [manifest.name, manifest])),
     });
+
+    await writeFolderFiles(buildCrateLinkFolderPath(project.projectFolderPath, httpManifest.name), httpFiles);
+
     const opened = getSpecValue(
       await openBuildRun({ context: project.context, commandText: 'bell capabilities', target: 'x86_64-linux' }),
     );
@@ -259,6 +287,17 @@ describe('loadProjectReadings', () =>
 
     expect(listRootNames(proofSystem)).toEqual(['app 1.0.0', 'http 1.0.0', 'sqlite 1.0.0']);
     expect(listOutcomes(result.readings)).toMatchObject({ app: 'build-failed', json: buildIoReading('json') });
+  });
+
+  // The adapter takes no other internal crate of a package below the root either, so both runs read the same of http.
+  it('starts a run from a package below the project with the internal crates alone that its main crate uses', async () =>
+  {
+    const { proofSystem } = await loadSpecProject(rejectSpecCrate('app'), httpFilesWithInternalCrates);
+
+    expect(listHttpInternalCrates(proofSystem)).toEqual([
+      ['app', ['http___codec', 'http___spare']],
+      ['http', ['http___codec']],
+    ]);
   });
 
   it('ends at a fault of the machine, with its error as it is', async () =>
@@ -459,19 +498,24 @@ describe('loadLockedReadings', () =>
   it('reads a path package from its folder with the manifest it is given, and keeps nothing above it', async () =>
   {
     const review = await setUpReview();
-    const nextLockfile = buildLockfile([jsonManifest], { text: { source: 'path', path: '../text', dependencies: [] } });
+    const folderPath = join(review.project.projectFolderPath, 'libs', 'text');
+    const nextLockfile = buildLockfile([jsonManifest], {
+      text: { source: 'path', path: 'libs/text', dependencies: [] },
+    });
+
+    await mkdir(folderPath, { recursive: true });
 
     const readings = await review.read({
       names: ['json'],
       nextLockfile: nextLockfile,
       previousLockfile: buildLockfile([]),
-      locals: { text: { manifest: textManifest, path: '../text' } },
+      locals: { text: { manifest: textManifest, path: 'libs/text' } },
     });
 
     expect(listOutcomes(readings.next)).toEqual({ json: buildIoReading('json') });
     expect(review.proofSystem.crateFunctionsRuns[0]?.project.crates[0]).toMatchObject({
       name: 'text',
-      folderPath: join(review.project.projectFolderPath, '..', 'text'),
+      folderPath: folderPath,
     });
     expect(await readdir(review.context.store.rootFolderPath)).not.toContain('.capabilities');
   });
@@ -484,20 +528,53 @@ describe('loadLockedReadings', () =>
       return buildLockfile([jsonManifest], { text: { source: 'path', path: path, dependencies: [] } });
     };
 
+    await mkdir(join(review.project.projectFolderPath, 'libs', 'text'), { recursive: true });
+
     const readings = await review.read({
       names: ['json'],
-      previousLockfile: buildPathLockfile('../old-text'),
-      nextLockfile: buildPathLockfile('../text'),
-      locals: { text: { manifest: textManifest, path: '../text' } },
+      previousLockfile: buildPathLockfile('libs/old-text'),
+      nextLockfile: buildPathLockfile('libs/text'),
+      locals: { text: { manifest: textManifest, path: 'libs/text' } },
     });
 
     expect(listOutcomes(readings.next)).toEqual({ json: buildIoReading('json') });
     expect(findError(readings.previous, 'json')).toEqual({
       code: 'manifest-not-found',
-      message: 'The project no longer reads text from ../old-text.',
+      message: 'The project no longer reads text from libs/old-text.',
       fix: toReadAgainFix(review),
     });
     expect(review.proofSystem.crateFunctionsRuns).toHaveLength(1);
+  });
+
+  it('settles a package whose folder the system does not let it read, and reads the rest', async () =>
+  {
+    const review = await setUpReview();
+
+    const readings = await review.read({
+      names: ['json', 'sqlite'],
+      previousLockfile: buildLockfile([]),
+      nextLockfile: buildLockfile([jsonManifest, sqliteManifest], {
+        text: { source: 'path', path: 'libs/text', dependencies: [] },
+      }),
+      locals: { text: { manifest: textManifest, path: 'libs/text' } },
+    });
+
+    expect(listOutcomes(readings.next)).toEqual({ json: 'file-system-failed', sqlite: emptyReading });
+    expect(findError(readings.next, 'json')).toMatchObject({
+      message: expect.stringContaining('could not read the internal crates of') as unknown,
+      fix: toReadAgainFix(review),
+    });
+  });
+
+  it('reads of a package the internal crates alone that its main crate uses, also where a run starts from it', async () =>
+  {
+    const review = await setUpReview();
+    const httpFolderPath = review.context.store.getPackageFolderPath(toSpecStoredVersion(httpManifest));
+    await writeFolderFiles(httpFolderPath, httpFilesWithInternalCrates);
+
+    await review.read({ names: ['http'], previousLockfile: buildLockfile([]) });
+
+    expect(listHttpInternalCrates(review.proofSystem)).toEqual([['http', ['http___codec']]]);
   });
 
   it('leaves a package the old graph took from a path out of its readings', async () =>

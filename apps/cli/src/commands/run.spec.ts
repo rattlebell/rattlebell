@@ -13,11 +13,13 @@ import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { writeEmptyFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { createSpecProgram, skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
@@ -238,13 +240,7 @@ echo "${run.mode} $1"`,
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve({
-            success: true,
-            value: {
-              kind: 'sources-rejected',
-              errors: [{ crateName: specAppManifest.name, message: 'expected `;`', place: null }],
-            },
-          });
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
         },
       }),
     });
@@ -331,13 +327,7 @@ echo "${run.mode} $1"`,
         {
           const [fault] = run.project.programs.faults;
 
-          return Promise.resolve({
-            success: true,
-            value: {
-              kind: 'sources-rejected',
-              errors: [{ crateName: specAppManifest.name, message: fault ?? 'no fault', place: null }],
-            },
-          });
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: fault ?? 'no fault' }));
         },
       }),
     });
@@ -1136,13 +1126,7 @@ exit 1`);
       title: 'the compiler rejects the sources',
       buildProject: () =>
       {
-        return Promise.resolve({
-          success: true,
-          value: {
-            kind: 'sources-rejected',
-            errors: [{ crateName: specAppManifest.name, message: 'expected `;`', place: null }],
-          },
-        });
+        return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
       },
       code: 'build-failed',
     },
@@ -1216,6 +1200,29 @@ describe('runCommand with a program of a dependency', () =>
       { kind: 'notice', text: SPEC_SYNC_NOTICE },
       { kind: 'program-output', stream: 'stdout', line: 'acme__http sync --port 1' },
     ]);
+  });
+
+  it('builds the program with the internal crates of its package it uses', async () =>
+  {
+    const proofSystem = createSpecProofSystem({
+      buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh\nexit 0' }),
+    });
+    const project = await setUpNamedProject({ dependencies: [specHttpDependency], proofSystem: proofSystem });
+
+    await writeFolderFiles(buildCrateLinkFolderPath(project.projectFolderPath, specHttpDependency.lockedName), {
+      'bins/sync/src/main.rt': 'use acme__http___codec::decode;\n',
+      'crates/codec/src/lib.rt': '',
+    });
+
+    getSpecValue(await runCommand.run(buildNamedInput('sync'), project.context));
+
+    expect(proofSystem.buildRuns[0]?.project).toMatchObject({
+      crates: [{ name: 'acme__http', internalCrates: { found: [{ name: 'acme__http___codec' }], faults: [] } }],
+      programs: {
+        found: [{ name: 'serve', usedCrateNames: [] }, { name: 'sync', usedCrateNames: ['acme__http___codec'] }],
+        faults: [],
+      },
+    });
   });
 
   it('writes the notice as one line on stderr, and as a notice under --json', async () =>
@@ -1512,13 +1519,7 @@ describe('runCommand with a program of a dependency', () =>
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve({
-            success: true,
-            value: {
-              kind: 'sources-rejected',
-              errors: [{ crateName: specHttpDependency.manifest.name, message: 'expected `;`', place: null }],
-            },
-          });
+          return Promise.resolve(buildSpecSourcesRejected({ crateName: 'acme__http', message: 'expected `;`' }));
         },
       }),
     });

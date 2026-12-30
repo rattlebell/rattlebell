@@ -1,11 +1,11 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { SourceFile } from '@rattlebell/proof-system/package-sources';
+import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { copyPackageFiles, findPackageFilePaths, loadPackageSources } from '@rattlebell/proof-system/package-sources';
+import { copyPackageFiles, findPackageFilePaths, loadPackageSources } from '@rattlebell/proof-system/package/sources';
 
 import { attemptFileSystemCall } from './file-system.ts';
 
@@ -32,8 +32,8 @@ export const loadSourceFiles = async (packageFolderPath: string): Promise<BellRe
   });
 };
 
-// Copies the files of any kind in the source folders of a package and of its programs, without its manifest. It makes
-// each folder a file needs, so a package without a file leaves the other folder as it was.
+// Copies the files of any kind in the source folders of a package, of its internal crates, and of its programs, without
+// its manifest. It makes each folder a file needs, so a package without a file leaves the other folder as it was.
 export const copySourceFiles = async (params: {
   fromFolderPath: string;
   toFolderPath: string;

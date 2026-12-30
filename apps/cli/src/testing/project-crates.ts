@@ -1,6 +1,9 @@
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { PackageManifest } from '@rattlebell/proof-system/proof-project';
+import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
+import type { LockedPackageSource } from '../lib/installed-crates.ts';
 import type { Project } from '../lib/project.ts';
 
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
@@ -9,6 +12,10 @@ import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
+import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
+import { dependencyRules } from '@rattlebell/proof-system/package/rules';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
+import { buildProofProject, readManifestCrate } from '@rattlebell/proof-system/proof-project';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -88,6 +95,72 @@ export const specTestingPin = compilerPinSchema.parse('rattle-foundation@0.1.0-p
 export const specTestingAppLockfile: LockfileFormat2 = {
   ...specAppLockfile,
   toolchain: specLockedTestingRelease,
+};
+
+// The crate of a package without internal crates, for a spec that writes no file.
+export const buildSpecManifestCrate = (manifest: PackageManifest, folderPath: string): ProofCrate =>
+{
+  return buildSpecCrate(manifest.name, { ...readManifestCrate(manifest), folderPath: folderPath });
+};
+
+const SPEC_INSTALLED_FOLDER_PATH = '/work/app';
+
+// As lib/installed-crates.ts lists a package behind its link in the project.
+export const buildSpecLockedPackage = (params: {
+  projectFolderPath: string;
+  lockedName: string;
+  manifest: ProjectManifest;
+}): LockedPackageSource =>
+{
+  const lockedName = packageNameSchema.parse(params.lockedName);
+
+  return {
+    lockedName: lockedName,
+    source: {
+      manifest: params.manifest,
+      folderPath: buildCrateLinkFolderPath(params.projectFolderPath, lockedName),
+      rules: dependencyRules,
+    },
+  };
+};
+
+// The locked packages of a project in SPEC_INSTALLED_FOLDER_PATH, in the order given.
+export const buildSpecLockedPackages = (
+  // By the name the lockfile gives each.
+  lockedManifests: Record<string, ProjectManifest>,
+): LockedPackageSource[] =>
+{
+  return Object.entries(lockedManifests).map(([lockedName, manifest]) =>
+  {
+    return buildSpecLockedPackage({
+      projectFolderPath: SPEC_INSTALLED_FOLDER_PATH,
+      lockedName: lockedName,
+      manifest: manifest,
+    });
+  });
+};
+
+// The project in SPEC_INSTALLED_FOLDER_PATH as loadProofProject answers it where no package holds a file.
+export const buildSpecInstalledProject = (
+  projectManifest: ProjectManifest,
+  lockedManifests: ProjectManifest[],
+): ProofProject =>
+{
+  const lockedPackages = buildSpecLockedPackages(
+    Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
+  );
+  const built = buildProofProject({
+    root: buildSpecManifestCrate(projectManifest, SPEC_INSTALLED_FOLDER_PATH),
+    programs: noPackagePrograms,
+    dependencies: lockedPackages.map(({ source }) => buildSpecManifestCrate(source.manifest, source.folderPath)),
+  });
+
+  if (built.kind !== 'built')
+  {
+    throw new Error(`The project of the spec has the fault ${built.kind}.`);
+  }
+
+  return built.project;
 };
 
 // Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and

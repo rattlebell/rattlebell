@@ -5,11 +5,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./code-text": "./src/code-text.ts",
     "./compare-contracts": "./src/compare-contracts.ts",
     "./contract-change": "./src/contract-change.ts",
-    "./contract-text": "./src/contract-text.ts",
-    "./logic-text": "./src/logic-text.ts"
+    "./contract-text": "./src/contract-text.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",

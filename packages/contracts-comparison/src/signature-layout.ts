@@ -1,5 +1,5 @@
-import { closingBracketsByOpening } from './code-text.ts';
-import { codeClosersByOpener } from './logic-text.ts';
+import { codeClosersByOpener } from '@rattlebell/contract/logic-text';
+import { closingBracketsByOpening } from '@rattlebell/contract/source-text';
 
 type OpenList = {
   closingText: string;

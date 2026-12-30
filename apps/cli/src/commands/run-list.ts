@@ -18,9 +18,10 @@ import {
   listPackageNames,
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
+import { dependencyRules } from '@rattlebell/proof-system/package/rules';
 import { listEntryErrors, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
+import { loadCratePrograms, loadFolderPrograms } from '../lib/installed-crates.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -58,7 +59,14 @@ export const loadProjectPrograms = async (
   const loaded = await loadFolderPrograms(project.folderPath);
 
   return loaded.success
-    ? { success: true, value: namePackagePrograms({ manifest: project.manifest, programs: loaded.value }) }
+    ? {
+      success: true,
+      value: namePackagePrograms({
+        packageName: project.manifest.name,
+        rootFilePath: project.manifest.root,
+        programs: loaded.value,
+      }),
+    }
     : loaded;
 };
 
@@ -89,7 +97,7 @@ export const loadRunCrates = async (
 
 export const loadDependencyPrograms = async (crate: ProofCrate): Promise<BellResult<DependencyPrograms>> =>
 {
-  const programs = await loadFolderPrograms(crate.folderPath);
+  const programs = await loadCratePrograms(crate, dependencyRules);
 
   return programs.success
     ? { success: true, value: nameDependencyPrograms(crate, programs.value) }

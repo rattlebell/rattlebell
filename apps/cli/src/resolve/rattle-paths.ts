@@ -1,7 +1,7 @@
 // What the paths of a contracts document are made of. The compiler wrote them over names of a stranger, so each function
 // takes any text, in linear time.
 
-import { closingBracketsByOpening } from '@rattlebell/contracts-comparison/code-text';
+import { closingBracketsByOpening } from '@rattlebell/contract/source-text';
 
 import { findClosestName } from '../lib/closest-name.ts';
 

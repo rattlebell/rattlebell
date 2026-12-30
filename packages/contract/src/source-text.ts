@@ -1,9 +1,12 @@
-import type { SourceExtension } from '@rattlebell/contract/source-language';
+import type { SourceExtension } from './source-language.ts';
 
-import { findBlockCommentEnd, findTextMark, matchAt, readLogicPiece } from './logic-text.ts';
+import { codeClosersByOpener, findBlockCommentEnd, findTextMark, matchAt, readLogicPiece } from './logic-text.ts';
 
 // The lexical rules of Rattle, and what of a source of either language is code. Every text is read to its end, also one
 // that is no code, since who asks has to answer for a source that does not compile.
+
+// Those of paths and signatures too. A map, since a word of foreign text can be the name of a property every object has.
+export const closingBracketsByOpening = new Map<string, string>([...Object.entries(codeClosersByOpener), ['<', '>']]);
 
 const codeTokenKinds = ['gap', 'comment', 'text', 'lifetime', 'number', 'word', 'sign'] as const;
 

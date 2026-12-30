@@ -16,6 +16,7 @@ import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { VersionFixes } from '../resolve/version-fixes.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { buildSpecEnum } from '@rattlebell/contract/contracts-document.fixtures';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
@@ -595,6 +596,23 @@ describe('loadProjectContracts', () =>
     expect(proofSystem.contractsRuns.map((run) => run.workFolderPath)).toEqual([
       expect.stringMatching(buildStoreWorkFolderPattern('contracts')),
     ]);
+  });
+
+  it('hands over the internal crates alone that the main crate uses', async () =>
+  {
+    const proofSystem = answerContracts(specEmptyContracts);
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    await writeFolderFiles(project.projectFolderPath, {
+      'src/main.rt': 'use app___codec::decode;\n\nfn main() {}\n',
+      'crates/codec/src/lib.rt': '',
+      'crates/spare/src/lib.rt': '',
+    });
+
+    getSpecValue(await loadSpecProject(project.context));
+
+    const rootCrate = proofSystem.contractsRuns[0]?.project.crates.at(-1);
+
+    expect(rootCrate?.internalCrates.found.map((entry) => entry.name)).toEqual(['app___codec']);
   });
 
   it('refuses a project without a pin', async () =>

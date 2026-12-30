@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
-import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package-sources';
+import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package/sources';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FormatAnswer, FormatRun, SourceText } from '@rattlebell/proof-system/proof-system';

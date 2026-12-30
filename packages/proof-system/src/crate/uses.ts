@@ -1,7 +1,7 @@
 import type { InternalCrateName } from '@rattlebell/contract/names';
 import type { SourceExtension } from '@rattlebell/contract/source-language';
 
-import { blankCommentsAndTexts, listCodeWords } from '../source-text.ts';
+import { blankCommentsAndTexts, listCodeWords } from '@rattlebell/contract/source-text';
 
 export type CrateUse = {
   name: InternalCrateName;
