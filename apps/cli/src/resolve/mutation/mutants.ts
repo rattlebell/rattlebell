@@ -18,11 +18,29 @@ const countLineBreaks = (text: string): number =>
   return text.split('\n').length - 1;
 };
 
-const findBytePlace = (source: SourceFile, byte: number): SourcePlace =>
-{
-  const lines = decodeText(source.content.subarray(0, byte)).split('\n');
+type FindBytePlace = (source: SourceFile, byte: number) => SourcePlace;
 
-  return { path: source.path, line: lines.length, column: [...lines.at(-1) ?? ''].length + 1 };
+// Most changes follow each other in the source. Read only the text since the last one. A nested function can
+// take us back to an earlier byte, in which case we count from the start of the file again.
+const createBytePlaceReader = (): FindBytePlace =>
+{
+  let previous: { place: SourcePlace; byte: number; } | null = null;
+
+  return (source, byte) =>
+  {
+    const start = previous?.place.path === source.path && previous.byte <= byte ? previous : null;
+    const lines = decodeText(source.content.subarray(start?.byte ?? 0, byte)).split('\n');
+    const column = lines.length === 1 ? start?.place.column ?? 1 : 1;
+    const place = {
+      path: source.path,
+      line: (start?.place.line ?? 1) + lines.length - 1,
+      column: column + [...lines.at(-1) ?? ''].length,
+    };
+
+    previous = { place: place, byte: byte };
+
+    return place;
+  };
 };
 
 export const areOverlapping = (left: SourceRange, right: SourceRange): boolean =>
@@ -31,6 +49,7 @@ export const areOverlapping = (left: SourceRange, right: SourceRange): boolean =
 };
 
 type MutantSources = {
+  findBytePlace: FindBytePlace;
   // Every function of the root.
   ownFunctions: SourceFunction[];
   sources: SourceFile[];
@@ -70,9 +89,13 @@ const findFunctionMutants = (
     .map((other) => other.body)
     .filter((other) => other !== null && other.startByte > body.startByte && other.endByte < body.endByte);
 
+  // listBodyChanges orders edits by their start. Two edits can start at the very same byte.
+  let startByte = body.startByte;
+  let previousStart = 0;
   const mutants = changes.map((change): Mutant =>
   {
-    const startByte = body.startByte + Buffer.byteLength(bodyText.slice(0, change.start));
+    startByte += Buffer.byteLength(bodyText.slice(previousStart, change.start));
+    previousStart = change.start;
 
     return {
       mutatedFunction: {
@@ -82,7 +105,7 @@ const findFunctionMutants = (
         hasSizeProof: context.proofNamesWithSize.includes(proofName),
       },
       kind: change.kind,
-      place: findBytePlace(source, startByte),
+      place: context.findBytePlace(source, startByte),
       range: { startByte: startByte, endByte: startByte + Buffer.byteLength(change.original) },
       original: change.original,
       replacement: change.replacement,
@@ -112,6 +135,7 @@ export const listMutants = (params: {
 }): ListedMutants =>
 {
   const context = {
+    findBytePlace: createBytePlaceReader(),
     ownFunctions: params.ownFunctions,
     sources: params.sources,
     proofNamesWithSize: listProofNamesWithSize(params.sources),
