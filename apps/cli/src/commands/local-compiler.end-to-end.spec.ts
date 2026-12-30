@@ -3,13 +3,18 @@ import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+import { answerBytes } from '@rattlebell/child-process/spec-registry.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
+import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { SpecBellProject } from '../testing/bell-process.ts';
 
 import { openSpecBellProject } from '../testing/bell-process.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { answerSpecPackage } from '../testing/published-programs.ts';
+import { buildSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder, createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 
 // Runs an unpacked compiler from RATTLE_MAC_PATH on Apple silicon. No registry has to serve it.
@@ -50,6 +55,10 @@ it.skipIf(isMac)('refuses this host before it looks for the compiler', { timeout
     });
   }
 
+  expect(await project.runBell(['x', '--target', target, '--compiler', 'absent', '@acme/hello'])).toMatchObject({
+    exitStatus: 1,
+    outcome: { ok: false, error: { code: 'host-unsupported' } },
+  });
   expect(project.requestPaths()).toEqual([]);
 });
 
@@ -116,5 +125,57 @@ it.runIf(isMac && compiler !== '')(
     }
 
     expect(project.requestPaths()).toEqual([]);
+  },
+);
+
+it.runIf(isMac && compiler !== '')(
+  'runs a published program twice with a local compiler and downloads only the document and source',
+  { timeout: 240_000 },
+  async () =>
+  {
+    const compilerFolderPath = await realpath(compiler);
+    const tarball = buildSpecTarball({
+      manifest: buildSpecCrateManifest({ name: 'acme__hello', version: '1.2.0', root: 'src/main.rt' }),
+      files: { 'src/main.rt': 'fn main() -> u8 { println!("built from source"); 17 }\n' },
+    });
+    const { name, version, integrity } = tarball.version;
+    const tarballPath = buildTarballPath(name, version);
+    const program = buildSpecServedProgram({ name: 'hello' });
+    const published = await openSpecBellProject({
+      folderPath: await createTemporaryFolder(),
+      homeFolderPath: await createTemporaryFolder(),
+      answers: {
+        ...answerSpecPackage(name, [{
+          version: version,
+          integrity: integrity,
+          platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [program] }])],
+        }]),
+        [tarballPath]: answerBytes(tarball.bytes),
+      },
+    });
+
+    for (const options of [[], ['--offline']])
+    {
+      const run = await published.runBell([
+        'x',
+        ...options,
+        '--target',
+        target,
+        '--compiler',
+        compilerFolderPath,
+        '--yes',
+        '@acme/hello',
+      ]);
+
+      expect(run).toMatchObject({
+        exitStatus: 17,
+        outcome: {
+          ok: true,
+          result: { origin: 'built', route: 'native', target: target, compilerFolderPath: compilerFolderPath },
+        },
+      });
+      expect(run.events).toContainEqual({ kind: 'program-output', stream: 'stdout', line: 'built from source' });
+      expect(published.requestPaths()).toEqual([`/api/v1/packages/${name}/document`, tarballPath]);
+    }
   },
 );

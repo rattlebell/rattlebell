@@ -108,6 +108,11 @@ export const isNativeCompilerHost = (host: CompilerHost): boolean =>
   return host.platform === 'linux' && host.arch === 'x64';
 };
 
+export const isMacCompilerHost = (host: CompilerHost): boolean =>
+{
+  return host.platform === 'darwin' && host.arch === 'arm64';
+};
+
 // Whether bell runs the compiler of x86-64 Linux in Docker on this machine.
 const isContainerCompilerHost = (host: CompilerHost): boolean =>
 {
@@ -265,7 +270,7 @@ const formatMacHostFix = (host: CompilerHost): string =>
 // Null on a machine that runs the compiler of a Mac and what it builds, which nothing but such a Mac does.
 export const findMacHostFault = (host: CompilerHost, commandText: CompilerCommandText): BellError | null =>
 {
-  if (host.platform === 'darwin' && host.arch === 'arm64')
+  if (isMacCompilerHost(host))
   {
     return null;
   }
@@ -376,7 +381,7 @@ export const findNativeProgramMachine = (host: CompilerHost, cpuInfoText: string
     return { kind: 'runs', targets: ['x86_64-linux'] };
   }
 
-  if (host.platform === 'darwin' && host.arch === 'arm64')
+  if (isMacCompilerHost(host))
   {
     return { kind: 'runs', targets: ['aarch64-darwin'] };
   }

@@ -753,6 +753,7 @@ The result of [bell x](/docs/published-programs) holds:
 - `route`: `native` where the machine started the program itself, and `container` where it ran [in Docker](/docs/published-programs#in-docker).
 - `youngVersions`: the version and the packages below it that are younger than 72 hours, each with its `name`, its `version`, and its `publishedAt`; empty without a young one. Only `--allow-young` lets one in.
 - `origin`: `proved` for the file the registry serves, and `built` for a program a Mac with Apple silicon built from its source, which is tested, not proved.
+- `compilerFolderPath` appears only for [a build with `--compiler`](/docs/published-programs#build-it-for-a-mac). It gives the absolute path of the folder.
 - `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
 - `path`: where the file stands on this machine.
 - `exitStatus`: the status the program ended with, as for `bell run`.

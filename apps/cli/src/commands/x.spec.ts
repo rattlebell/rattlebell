@@ -1,5 +1,5 @@
 import { chmod, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +8,11 @@ import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecProgramCheck,
+  buildSpecServedProgram,
+  buildSpecWithheldProgram,
+} from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
@@ -25,7 +29,9 @@ import {
   SPEC_WINDOWS_HOST,
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
+import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   answerSpecPackage,
@@ -178,9 +184,9 @@ describe('bell x', () =>
       error: {
         code: 'invalid-request',
         message:
-          'The command takes exactly one package as <name>[@<version>], and got none; the usage is `bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]`.',
+          'The command takes exactly one package as <name>[@<version>], and got none; the usage is `bell x [--allow-young] [--bin <program>] [--target <target> [--compiler <folder>]] [--yes] <name>[@<version>] [<argument>...]`.',
         fix:
-          'Run `bell x [--allow-young] [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.',
+          'Run `bell x [--allow-young] [--bin <program>] [--target <target> [--compiler <folder>]] [--yes] <name>[@<version>] [<argument>...]` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.',
       },
     },
   ])('refuses $title', async (testCase) =>
@@ -316,6 +322,165 @@ describe('bell x', () =>
     expect(await readdir(published.context.cwd)).toEqual(['seen']);
   });
 
+  it('builds a published program with a local Mac compiler without requesting a toolchain', async () =>
+  {
+    skipWithoutPosixShell();
+    const { context, proofSystem, published } = await setUpSpecMacPackage({
+      file: buildScriptFile('http', 'echo served'),
+      builtText: '#!/bin/sh\necho "built $*"\nexit 17\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+    const args = ['--target', 'aarch64-darwin', '--compiler', relative(context.cwd, compiler), '--yes', 'acme__http'];
+
+    const online = await runJsonX(context, [...args, '--compiler', 'program argument']);
+    const offline = await runJsonX({ ...context, offline: specOfflineRun }, args);
+
+    expect(online.programLines).toEqual(['built --compiler program argument']);
+    expect(offline.programLines).toEqual(['built ']);
+
+    for (const run of [online, offline])
+    {
+      expect(run.exitStatus).toBe(17);
+      expect(run.document).toMatchObject({
+        ok: true,
+        result: {
+          origin: 'built',
+          route: 'native',
+          target: 'aarch64-darwin',
+          compilerFolderPath: compiler,
+          exitStatus: 17,
+        },
+      });
+      const notices = listSpecNoticeTexts(run.events).join('\n');
+
+      expect(notices).toContain(SPEC_LOCAL_COMMIT);
+      expect(notices).toContain('tested, not proved');
+    }
+
+    expect(proofSystem.buildRuns).toHaveLength(2);
+
+    for (const build of proofSystem.buildRuns)
+    {
+      expect(build.toolchain).toMatchObject({ folderPath: compiler, integrities: null });
+      expect(build.mode).toBe('release');
+    }
+
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+    expect(published.registry.requests.map((request) => request.path).join('\n')).not.toContain('toolchain');
+  });
+
+  it('still needs permission to run the published source with a local compiler', async () =>
+  {
+    const { context, proofSystem, published } = await setUpSpecMacPackage({
+      file: buildScriptFile('http', 'echo served'),
+      builtText: '#!/bin/sh\necho built\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+
+    const run = await runJsonX(context, ['--target', 'aarch64-darwin', '--compiler', compiler, 'acme__http']);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'confirmation-required' } });
+
+    if (!run.document.ok)
+    {
+      expect(run.document.error.fix).toContain('--compiler');
+      expect(run.document.error.fix).toContain(compiler);
+    }
+
+    expect(proofSystem.buildRuns).toEqual([]);
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  it('asks for a missing source alone when the compiler folder is present offline', async () =>
+  {
+    const { context, proofSystem } = await setUpSpecMacPackage({
+      file: buildScriptFile('http', 'echo served'),
+      builtText: '#!/bin/sh\necho built\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+
+    const run = await runJsonX(
+      { ...context, offline: specOfflineRun },
+      ['--target', 'aarch64-darwin', '--compiler', compiler, 'acme__http'],
+    );
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'not-stored' } });
+
+    if (!run.document.ok)
+    {
+      expect(run.document.error.message).toContain('tarball of @acme/http@1.2.0');
+      expect(run.document.error.message).not.toContain('toolchain');
+    }
+
+    expect(proofSystem.buildRuns).toEqual([]);
+  });
+
+  it('checks a local Mac compiler before asking to run or downloading the sources', async () =>
+  {
+    const { context, proofSystem, published } = await setUpSpecMacPackage({
+      file: buildScriptFile('http', 'echo served'),
+      builtText: '#!/bin/sh\necho built\n',
+    });
+    const compiler = await createSpecLocalCompiler({ VERSION: null });
+
+    const run = await runJsonX(context, ['--target', 'aarch64-darwin', '--compiler', compiler, 'acme__http']);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+
+    if (!run.document.ok)
+    {
+      expect(run.document.error.message).toContain('VERSION');
+    }
+
+    expect(proofSystem.buildRuns).toEqual([]);
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  it('refuses a compiler option when the target already has a served file', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({
+      host: SPEC_MAC_HOST,
+      files: [],
+      programs: [buildSpecServedProgram({ name: 'http', target: 'aarch64-darwin' })],
+    });
+
+    const run = await runJsonX(published.context, [
+      '--target',
+      'aarch64-darwin',
+      '--compiler',
+      'compiler',
+      'acme__http',
+    ]);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+
+    if (!run.document.ok)
+    {
+      expect(run.document.error.message).toContain('Leave out --compiler');
+    }
+
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  it.each([
+    { options: ['--compiler', 'folder'], message: 'Use --compiler' },
+    { options: ['--compiler', 'folder', '--target', 'x86_64-linux'], message: 'Use --compiler' },
+    { options: ['--compiler=', '--target', 'aarch64-darwin'], message: 'needs the path' },
+  ])('refuses $options before asking the registry', async ({ options, message }) =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'echo served')] });
+    const run = await runJsonX(published.context, [...options, '--yes', 'acme__http']);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+
+    if (!run.document.ok)
+    {
+      expect(run.document.error.message).toContain(message);
+    }
+
+    expect(published.registry.requests).toEqual([]);
+  });
+
   it('builds for the target of a Mac from the source, and says at each run that it is tested, not proved', async () =>
   {
     const builtText = '#!/bin/sh\necho built\n';
@@ -396,7 +561,11 @@ describe('bell x of a young version', () =>
 
   it('keeps every other option of the command in the call that takes it', async () =>
   {
-    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
+    const published = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      host: SPEC_MAC_HOST,
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
     const otherWords = listSpecOptionWords('x');
     const { document } = await runJsonX(published.context, [...otherWords, 'acme__http']);
 
@@ -496,7 +665,7 @@ describe('bell x of a young version', () =>
 
     getSpecValue(
       await xCommand.run({
-        options: { 'allow-young': true, 'bin': null, 'target': null, 'yes': false },
+        options: { 'allow-young': true, 'bin': null, 'target': null, 'compiler': null, 'yes': false },
         positionals: ['acme__http'],
         programArguments: [],
       }, { ...published.context, askPerson: person.askPerson }),
@@ -530,7 +699,7 @@ describe('bell x of a version whose program file changed', () =>
 
     getSpecValue(
       await xCommand.run({
-        options: { 'allow-young': false, 'bin': null, 'target': null, 'yes': false },
+        options: { 'allow-young': false, 'bin': null, 'target': null, 'compiler': null, 'yes': false },
         positionals: ['acme__http@1.2.0'],
         programArguments: [],
       }, { ...published.context, askPerson: person.askPerson }),

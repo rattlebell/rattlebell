@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { BuiltProgram, ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { BuiltProgram, ProofProject, UnpackedToolchain } from '@rattlebell/proof-system/proof-system';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
@@ -22,14 +22,14 @@ import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildPrograms } from './project-build.ts';
-import { openToolchainRun } from './project-run.ts';
+import { openLocalToolchain, openToolchainRun } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
 import { loadPublishedProject } from './published-project.ts';
 
 // What a build needs of the machine and of the registry, settled before anything is downloaded.
 export type PreparedBuild = {
   route: CompilerRouteNative;
-  toolchain: LockedCompilerToolchain;
+  toolchain: LockedCompilerToolchain | UnpackedToolchain;
 };
 
 type PublishedBuildParams = {
@@ -137,7 +137,7 @@ const addNamedPrograms = (
   });
 };
 
-// Builds from the source of the registry alone, and reads and writes no folder of the user.
+// Builds the sources of the registry outside any project. Only a compiler named on this call can come from a folder.
 export const buildPublishedPrograms = async (params: PublishedBuildParams): Promise<BellResult<ReadyProgram[]>> =>
 {
   const project = await loadPublishedProject({
@@ -159,14 +159,16 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     return { success: false, error: missingProgramError };
   }
 
-  const toolchainRun = await openToolchainRun({
+  const { route, toolchain } = params.prepared;
+  const place = {
     context: params.context,
     commandText: params.commandText,
     folderPath: params.context.store.rootFolderPath,
-    route: params.prepared.route,
-    key: toLockedBuild(params.prepared.toolchain),
-    loadToolchain: installBuildToolchain,
-  });
+    route: route,
+  };
+  const toolchainRun = 'folderPath' in toolchain
+    ? await openLocalToolchain({ ...place, toolchain: toolchain })
+    : await openToolchainRun({ ...place, key: toLockedBuild(toolchain), loadToolchain: installBuildToolchain });
 
   if (!toolchainRun.success)
   {

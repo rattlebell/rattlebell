@@ -793,8 +793,17 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
 };
 
 type ProgramBuildParams = TargetedRunParams & {
-  // Absolute. Only build and run take a local compiler, and only for a Mac.
+  // Absolute. Only for a native build on a Mac.
   compilerFolderPath: string | null;
+};
+
+export const openLocalToolchain = (
+  params: LocatedRunParams & { route: CompilerRoute; toolchain: UnpackedToolchain; },
+): Promise<BellResult<ToolchainRun<UnpackedToolchain>>> =>
+{
+  params.context.report({ kind: 'notice', text: formatLocalCompilerNotice(params.toolchain) });
+
+  return prepareRun(params);
 };
 
 const openLocalBuild = (params: TargetedRunParams, folderPath: string): Promise<BellResult<OpenedProgramRun>> =>
@@ -815,8 +824,7 @@ const openLocalBuild = (params: TargetedRunParams, folderPath: string): Promise<
       return route;
     }
 
-    params.context.report({ kind: 'notice', text: formatLocalCompilerNotice(local.value) });
-    const run = await prepareRun({
+    const run = await openLocalToolchain({
       ...params,
       folderPath: files.project.folderPath,
       route: route.value,
