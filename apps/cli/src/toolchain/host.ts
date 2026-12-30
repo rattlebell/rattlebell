@@ -78,7 +78,7 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 // mutation preview so that a suggested retry does not start proving changes.
 export type CompilerCommandText =
   | BuildCommand['text']
-  | 'bell test --release'
+  | `bell test${'' | ' --release'}${'' | ` --jobs ${number}`}`
   | 'bell mutate --list'
   | `bell ${CommandName}`;
 

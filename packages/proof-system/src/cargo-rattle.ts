@@ -715,11 +715,15 @@ const listTestCommands = (params: {
   run: TestRun;
 }): TestCommand[] =>
 {
-  const modeOptions = params.run.release === true ? toolModes.release.options : [];
+  const jobs = params.run.jobs;
+  const buildOptions = [
+    ...(params.run.release === true ? toolModes.release.options : []),
+    ...(jobs === undefined ? [] : ['--jobs', String(jobs)]),
+  ];
   const filterArguments = params.run.nameFilter === null ? [] : [params.run.nameFilter];
   const listArguments = params.run.list ? ['--list'] : [];
   const documentationCommand: TestCommand = {
-    options: [...modeOptions, '--doc', ...filterArguments],
+    options: [...buildOptions, '--doc', ...filterArguments],
     trailingArguments: listArguments,
     targets: 'documentation',
   };
@@ -738,7 +742,7 @@ const listTestCommands = (params: {
   const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
     options: [
-      ...modeOptions,
+      ...buildOptions,
       ...filterArguments,
       ...targetOptions,
       '--no-fail-fast',
@@ -749,6 +753,8 @@ const listTestCommands = (params: {
       ...(params.run.ignored === 'include' ? ['--include-ignored'] : []),
       ...(params.run.ignored === 'only' ? ['--ignored'] : []),
       ...(params.run.exact ? ['--exact'] : []),
+      // --jobs limits the compiler and the doc tests. Test functions run in a separate pool.
+      ...(jobs === undefined || params.run.list ? [] : ['--test-threads', String(jobs)]),
       ...listArguments,
     ],
     targets: targets,

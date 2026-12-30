@@ -851,6 +851,54 @@ describe('testProject', () =>
     ]);
   });
 
+  it('bounds compiler threads, test functions and examples with the requested jobs', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      release: true,
+      jobs: 1,
+      ignored: 'include',
+    });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested' } });
+    expect(watched.commands).toEqual([
+      [
+        'test',
+        '--release',
+        '--jobs',
+        '1',
+        '--no-fail-fast',
+        '--json',
+        '--no-doc',
+        '--',
+        '--include-ignored',
+        '--test-threads',
+        '1',
+      ],
+      ['test', '--release', '--jobs', '1', '--doc'],
+    ]);
+  });
+
+  it('bounds compilation during discovery without asking the test program to run', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      jobs: 2,
+      list: true,
+      nameFilter: 'loud',
+    });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'listed' } });
+    expect(watched.commands).toEqual([
+      ['test', '--jobs', '2', 'loud', '--no-fail-fast', '--no-doc', '--', '--list'],
+      ['test', '--jobs', '2', '--doc', 'loud', '--', '--list'],
+    ]);
+  });
+
   it('lists filtered tests in release mode, leaving --list for the test program', async () =>
   {
     const run = await createSpecRun([greetingPackage]);

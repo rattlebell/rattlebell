@@ -13,6 +13,7 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
+import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -23,6 +24,7 @@ import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { findKnownProof } from '../lib/known-proof.ts';
 import { saveNewFile } from '../lib/new-file.ts';
+import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { formatTestJUnit } from '../output/test-junit.ts';
 import { formatFailureOrigin, formatFailureTitle, listTestBlocks } from '../output/test-report.ts';
 import { splitForeignLines } from '../resolve/answer-text.ts';
@@ -36,9 +38,14 @@ import { openTestRun } from '../toolchain/project-run.ts';
 
 const COMMAND_TEXT = 'bell test';
 
-const getTestCommandText = (release: boolean): 'bell test' | 'bell test --release' =>
+// Keep a misplaced count from asking for thousands of workers.
+const TEST_JOBS_MAX = 256;
+
+const getTestCommandText = (release: boolean, jobs: number | null): CompilerCommandText =>
 {
-  return release ? 'bell test --release' : COMMAND_TEXT;
+  const command = release ? 'bell test --release' : COMMAND_TEXT;
+
+  return jobs === null ? command : `${command} --jobs ${jobs}`;
 };
 
 const loadProjectTestFiles = (projectFolderPath: string): Promise<BellResult<PackageTestFiles>> =>
@@ -54,6 +61,7 @@ const runTests = async (params: {
   context: CommandContext;
   opened: OpenedBuildRun;
   release: boolean;
+  jobs: number | null;
   testFiles: PackageTestFiles;
   target: TestTarget | null;
   filter: TestFilter;
@@ -61,7 +69,7 @@ const runTests = async (params: {
 }): Promise<BellResult<TestOutcomeTested | TestOutcomeListed>> =>
 {
   const { project, proofSystem, run } = params.opened;
-  const commandText = getTestCommandText(params.release);
+  const commandText = getTestCommandText(params.release, params.jobs);
 
   const outcome = await params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
@@ -84,6 +92,7 @@ const runTests = async (params: {
         target: params.target,
         list: params.list,
         ...(params.release ? { release: true } : {}),
+        ...(params.jobs === null ? {} : { jobs: params.jobs }),
         ...params.filter,
       });
     },
@@ -167,7 +176,19 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       return call;
     }
 
-    const commandText = getTestCommandText(input.options.release);
+    const jobs = parsePositiveIntegerOption({
+      commandName: 'test',
+      optionName: 'jobs',
+      text: input.options.jobs,
+      maximum: TEST_JOBS_MAX,
+    });
+
+    if (!jobs.success)
+    {
+      return jobs;
+    }
+
+    const commandText = getTestCommandText(input.options.release, jobs.value);
     const opened = await openTestRun({ context: context, commandText: commandText });
 
     if (!opened.success)
@@ -206,6 +227,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       context: context,
       opened: opened.value,
       release: input.options.release,
+      jobs: jobs.value,
       testFiles: testFiles.value,
       target: target.value,
       filter: call.value.filter,
@@ -223,6 +245,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       target: target.value,
       nameFilter: call.value.filter.nameFilter,
       ...(input.options.release ? { release: true } : {}),
+      ...(jobs.value === null ? {} : { jobs: jobs.value }),
       ...(call.value.filter.exact ? { exact: true } : {}),
       ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
       ...(call.value.filter.skipExamples === true ? { skipExamples: true } : {}),
