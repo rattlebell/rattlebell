@@ -9,6 +9,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { CheckResult } from './check.ts';
 
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { checkCommandJsonDocumentSchema, proveCommandJsonDocumentSchema } from '@rattlebell/contract/proof-command';
 import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -73,7 +74,8 @@ describe('annotations of a proof', () =>
   it.each(['check', 'prove'])('annotates a GitHub Actions log for bell %s while preserving its JSON', async (command) =>
   {
     const goal = {
-      ...specDetailedGoal,
+      ...(command === 'check' ? specOpenGoal : specDetailedGoal),
+      place: specDetailedGoal.place,
       functionName: 'a,b:c',
       message: '100%\nsecond line\u202E',
     };
@@ -106,7 +108,10 @@ describe('annotations of a proof', () =>
     const json = await run('--json', 'true');
     expect(json.exitStatus).toBe(2);
     expect(json.stderr).not.toContain('::error');
-    expect(JSON.parse(json.stdout)).toMatchObject({
+    const schema = command === 'check' ? checkCommandJsonDocumentSchema : proveCommandJsonDocumentSchema;
+    const document: unknown = JSON.parse(json.stdout);
+    expect(schema.parse(document)).toEqual(document);
+    expect(document).toMatchObject({
       ok: true,
       result: { projectFolder: project.projectFolderPath, packages: crates },
     });

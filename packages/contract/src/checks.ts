@@ -87,26 +87,26 @@ const acceptedCauseSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const refusedCauseSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('goals-unproved'),
-    // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
-    // its bound.
-    goals: z.array(unprovedGoalSchema).min(1).max(CHECK_GOAL_MAX_COUNT),
-    // All of them, so never below the length of goals. Only checkAnswerSchema refuses a lower one, since a released bell
-    // would refuse the whole run for it.
-    goalCount: z.number().int().positive(),
-  }),
-  // The compiler rejects a file of the package, and will on each run.
-  z.object({
-    kind: z.literal('source-rejected'),
-    message: z.string().min(1).max(CHECK_SOURCE_MESSAGE_MAX_LENGTH),
-    // null for an error of the whole package.
-    place: sourcePlaceSchema.nullable(),
-  }),
-  // A package below was refused itself.
-  z.object({ kind: z.literal('dependency-refused'), ...versionIdentitySchema.shape }),
-]);
+const buildRefusedCauseSchema = <TGoal extends z.ZodType<UnprovedGoal>>(goal: TGoal) =>
+  z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('goals-unproved'),
+      // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
+      // its bound.
+      goals: z.array(goal).min(1).max(CHECK_GOAL_MAX_COUNT),
+      // Only the local and checker schemas refuse a lower count. A released bell still reads an older run.
+      goalCount: z.number().int().positive(),
+    }),
+    // The compiler rejects a file of the package, and will on each run.
+    z.object({
+      kind: z.literal('source-rejected'),
+      message: z.string().min(1).max(CHECK_SOURCE_MESSAGE_MAX_LENGTH),
+      // null for an error of the whole package.
+      place: sourcePlaceSchema.nullable(),
+    }),
+    // A package below was refused itself.
+    z.object({ kind: z.literal('dependency-refused'), ...versionIdentitySchema.shape }),
+  ]);
 
 const undecidedCauseSchema = z.discriminatedUnion('kind', [
   // The timeout of the last attempt.
@@ -126,19 +126,25 @@ const uncheckableCauseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('dependency-uncheckable'), ...versionIdentitySchema.shape }),
 ]);
 
-const countedRefusedCauseSchema = refusedCauseSchema.refine(
-  (cause) => cause.kind !== 'goals-unproved' || cause.goalCount >= cause.goals.length,
-  { path: ['goalCount'], message: 'is below the number of goals listed' },
-);
+// A proof attempt and a verdict use the same answers. A proof attempt adds details to the listed goals.
+export const buildProofAnswerSchema = <TGoal extends z.ZodType<UnprovedGoal>>(goal: TGoal) =>
+{
+  const countedRefusedCauseSchema = buildRefusedCauseSchema(goal).refine(
+    (cause) => cause.kind !== 'goals-unproved' || cause.goalCount >= cause.goals.length,
+    { path: ['goalCount'], message: 'is below the number of goals listed' },
+  );
+
+  return z.discriminatedUnion('state', [
+    z.object({ state: z.literal('accepted'), cause: acceptedCauseSchema }),
+    z.object({ state: z.literal('refused'), cause: countedRefusedCauseSchema }),
+    z.object({ state: z.literal('undecided'), cause: undecidedCauseSchema }),
+    // The proof system cannot judge the package, which is no fault found in it. It installs only as an unsafe dependency.
+    z.object({ state: z.literal('uncheckable'), cause: uncheckableCauseSchema }),
+  ]);
+};
 
 // The answer to one check with its whole cause, as a proof system gives it and a checker writes it.
-export const checkAnswerSchema = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('accepted'), cause: acceptedCauseSchema }),
-  z.object({ state: z.literal('refused'), cause: countedRefusedCauseSchema }),
-  z.object({ state: z.literal('undecided'), cause: undecidedCauseSchema }),
-  // The proof system cannot judge the package, which is no fault found in it. It installs only as an unsafe dependency.
-  z.object({ state: z.literal('uncheckable'), cause: uncheckableCauseSchema }),
-]);
+export const checkAnswerSchema = buildProofAnswerSchema(unprovedGoalSchema);
 
 export type CheckAnswer = z.infer<typeof checkAnswerSchema>;
 
@@ -152,7 +158,7 @@ export const projectProofSchema = z.object({
 // null itself: on a check from before proof systems, whose causes have no form here.
 const listedCheckAnswerSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('accepted'), cause: buildKnownKindSchema(acceptedCauseSchema) }),
-  z.object({ state: z.literal('refused'), cause: buildKnownKindSchema(refusedCauseSchema) }),
+  z.object({ state: z.literal('refused'), cause: buildKnownKindSchema(buildRefusedCauseSchema(unprovedGoalSchema)) }),
   z.object({ state: z.literal('undecided'), cause: buildKnownKindSchema(undecidedCauseSchema) }),
   z.object({ state: z.literal('uncheckable'), cause: buildKnownKindSchema(uncheckableCauseSchema) }),
 ]);

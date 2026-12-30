@@ -1,10 +1,9 @@
-import type { CheckProvenance } from '@rattlebell/contract/checks';
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { CrateAnswer, TruncatedErrors } from '@rattlebell/proof-system/proof-system';
+import type { CheckCommandResult } from '@rattlebell/contract/proof-command';
 
 import type { Command } from '../command.ts';
 
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
+import { getCheckExitStatus } from '@rattlebell/contract/proof-command';
 
 import { formatCount } from '../lib/format-count.ts';
 import { reportIgnoredLogic } from '../lib/ignored-logic.ts';
@@ -12,27 +11,13 @@ import { rememberProof } from '../lib/known-proof.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
 import { buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
-import { getFindingsExitStatus } from '../output/finding-blocks.ts';
-import {
-  buildProvedBlock,
-  buildUnprovedBlock,
-  listCheckedPackageBlocks,
-  listPackageRowStates,
-} from '../output/proof-report.ts';
+import { buildProvedBlock, buildUnprovedBlock, listCheckedPackageBlocks } from '../output/proof-report.ts';
 import { countUnprovedGoals } from '../resolve/answer-text.ts';
 import { isEveryPackageAccepted } from '../resolve/package-answers.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 import { listProofAnnotations } from './proof-annotations.ts';
 
-export type CheckResult = {
-  compiler: CompilerIdentity;
-  provenance: CheckProvenance;
-  // Absolute. In the last package alone the places are relative to this folder.
-  projectFolder: string;
-  truncatedErrors?: TruncatedErrors;
-  // One per package of the project, each after the packages it depends on, the project itself last.
-  packages: CrateAnswer[];
-};
+export type CheckResult = CheckCommandResult & { projectFolder: string; };
 
 const COMMAND_TEXT = 'bell check';
 
@@ -132,8 +117,5 @@ export const checkCommand: Command<'check', CheckResult> = {
     ];
   },
   annotations: listProofAnnotations,
-  exitStatus: (result) =>
-  {
-    return getFindingsExitStatus(listPackageRowStates(result.packages));
-  },
+  exitStatus: getCheckExitStatus,
 };

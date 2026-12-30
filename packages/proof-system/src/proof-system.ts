@@ -1,11 +1,5 @@
 import type { ReadableFunction } from '@rattlebell/contract/capabilities';
-import type {
-  CheckAnswer,
-  CheckProvenance,
-  ProofSystemIdentity,
-  SourcePlace,
-  UnprovedGoal,
-} from '@rattlebell/contract/checks';
+import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -13,6 +7,7 @@ import type { SourceLint } from '@rattlebell/contract/lint-command';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
 import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
+import type { DetailedAnswer, TruncatedErrors } from '@rattlebell/contract/proof-command';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { ListedTest, TestAnswer, TestAnswerTarget, TestTarget } from '@rattlebell/contract/test-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
@@ -150,72 +145,15 @@ export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   answer: TAnswer;
 };
 
-type NamedValue = {
-  // As the author calls it, such as balance.old for a parameter or now.i for the variable of a loop.
-  name: string;
-  value: string;
-};
-
-// Values for which everything known at a goal holds and the goal does not. They hint that the code, its contract, or an
-// invariant lacks something, and are no counterexample: an invariant that says too little admits values no run reaches.
-export type BreakingValues = {
-  // At least one. The prover can have chosen more, which the proof system has no name for or cannot write as a number.
-  values: NamedValue[];
-  // Why they say less than that; null where the proof system names no reason.
-  caveat: string | null;
-};
-
-// What holds at a goal, so its proof may use it.
-export type KnownFact = {
-  name: string;
-  text: string;
-};
-
-// What the proof of a function takes from proofs/Invariants.antt, such as the invariant of a loop. It does not say
-// whether the author wrote it yet.
-type AuthorGiven = {
-  name: string;
-  // What it has to be, which is no statement that holds.
-  type: string;
-};
-
-// A text for the proofs of the package.
-export type ProofPaste = {
-  // What the text is. answer: a file with its header that states the answer to the goal, with a tactic to start from.
-  // default-tactic: one line to add to the file. invariants: a file with its header, and `..` where the author has to
-  // write. other: nothing more is known of it.
-  purpose: 'answer' | 'default-tactic' | 'invariants' | 'other';
-  // Relative to the folder of the package, without a slash at its end. In a folder, any module will do.
-  destination: { kind: 'file' | 'folder'; path: string; };
-  text: string;
-};
-
-// What the proof system says of an open goal beside it. A field is absent where it does not say it in a form its adapter
-// knows; null and an empty list say that it names none.
-export type GoalDetails = {
-  // null says nothing about the goal, also not that the prover found no such values, which notes may hold.
-  brokenBy?: BreakingValues | null;
-  facts?: KnownFact[];
-  givens?: AuthorGiven[];
-  // What the prover said of its attempt, in its own terms.
-  notes?: string[];
-  pastes?: ProofPaste[];
-};
-
-export type OpenGoal = UnprovedGoal & GoalDetails;
-
-type RefusedAnswer = Extract<CheckAnswer, { state: 'refused'; }>;
-
-type GoalsUnprovedCause = Extract<RefusedAnswer['cause'], { kind: 'goals-unproved'; }>;
-
-type DetailedGoalsUnprovedCause = Omit<GoalsUnprovedCause, 'goals'> & { goals: OpenGoal[]; };
-
-type DetailedRefusedAnswer = Omit<RefusedAnswer, 'cause'> & {
-  cause: Exclude<RefusedAnswer['cause'], GoalsUnprovedCause> | DetailedGoalsUnprovedCause;
-};
-
-// The answer with what the proof system says of each open goal. No check stores one.
-export type DetailedAnswer = Exclude<CheckAnswer, RefusedAnswer> | DetailedRefusedAnswer;
+export type {
+  BreakingValues,
+  DetailedAnswer,
+  GoalDetails,
+  KnownFact,
+  OpenGoal,
+  ProofPaste,
+  TruncatedErrors,
+} from '@rattlebell/contract/proof-command';
 
 // A program of the root whose proof a run made.
 export type ProvedProgram = {
@@ -248,13 +186,6 @@ export type ProofFindings = {
   entries: ProofFinding[];
   // False where the run found more than the entries hold, or ended before it could say.
   isComplete: boolean;
-};
-
-// Of the steps whose errors the compiler cut short, over the whole run. One error can hold several goals.
-export type TruncatedErrors = {
-  found: number;
-  // Null where the compiler gave only the total.
-  listed: number | null;
 };
 
 export type ProofOutcome = {

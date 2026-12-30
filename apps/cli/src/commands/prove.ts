@@ -1,5 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer, DetailedAnswer, ProofRun, TruncatedErrors } from '@rattlebell/proof-system/proof-system';
+import type { ProveCommandResult } from '@rattlebell/contract/proof-command';
+import type { CrateAnswer, DetailedAnswer, ProofRun } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
 import type { PackageStore } from '../lib/store.ts';
@@ -10,6 +11,7 @@ import type { OpenedProofRun } from '../toolchain/project-run.ts';
 import { join } from 'node:path';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
+import { getProveExitStatus, isStoppedProof } from '@rattlebell/contract/proof-command';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 import { DEFAULT_TACTIC_PROOFS_TEXT } from '@rattlebell/proof-system/proofs-root';
 
@@ -32,13 +34,7 @@ import { listOpenProofsRootPaths, listProofsRootPaths } from '../resolve/proofs-
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 import { listProofAnnotations } from './proof-annotations.ts';
 
-export type ProveResult = {
-  // Absolute. In the last package alone the places are relative to this folder.
-  projectFolder: string;
-  truncatedErrors?: TruncatedErrors;
-  // One per package of the project, each after the packages it depends on, the project itself last.
-  packages: CrateAnswer<DetailedAnswer>[];
-};
+export type ProveResult = ProveCommandResult & { projectFolder: string; };
 
 // Answers the entry on the way to the root of the proofs that is a link, for which it writes nothing; null when none is.
 const createDefaultTacticProofs = async (params: {
@@ -142,25 +138,6 @@ const reportMissingProofsRoots = async (params: {
   }
 };
 
-// The packages without a proof for another cause than an open goal, of their own or of another package.
-const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
-{
-  return packages.filter((crate) =>
-  {
-    switch (crate.answer.state)
-    {
-      case 'accepted':
-        return false;
-      case 'refused':
-        return crate.answer.cause.kind === 'source-rejected';
-      case 'undecided':
-        return !isUnreachedPackage(crate);
-      case 'uncheckable':
-        return true;
-    }
-  });
-};
-
 const formatOpenGoals = (count: number, isTruncated: boolean): string =>
 {
   if (count === 0)
@@ -175,7 +152,7 @@ const formatOpenGoals = (count: number, isTruncated: boolean): string =>
 
 const formatGoalCounts = (packages: CrateAnswer[], isTruncated: boolean): string =>
 {
-  const stoppedCount = listStoppedPackages(packages).length;
+  const stoppedCount = packages.filter(isStoppedProof).length;
   const goalText = formatOpenGoals(countOpenGoals(packages), isTruncated);
 
   return stoppedCount === 0
@@ -323,13 +300,5 @@ export const proveCommand: Command<'prove', ProveResult> = {
     ];
   },
   annotations: listProofAnnotations,
-  exitStatus: (result) =>
-  {
-    if (listStoppedPackages(result.packages).length > 0)
-    {
-      return 1;
-    }
-
-    return isEveryPackageAccepted(result.packages) ? 0 : 2;
-  },
+  exitStatus: getProveExitStatus,
 };
