@@ -7,14 +7,27 @@ A proof shows that the code keeps its contract. It does not show that the contra
 ## bell mutate
 
 ```sh
-bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--fail-on-survivors]
+bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
 ```
 
-Run it in a project after `bell install`, once [bell prove](/docs/proving) shows no open goal. It proves the project as it stands first, and ends with [project-not-proved](/docs/errors#mutation-errors) when that proof is not accepted.
+Run it in a project after `bell install`. You can [list changes](#preview-the-changes) once the compiler can read the contracts. To try them, first make sure [bell prove](/docs/proving) shows no open goal. A run that tries changes proves the project as it stands first, and ends with [project-not-proved](/docs/errors#mutation-errors) when that proof is not accepted.
 
-It needs what `bell prove` needs: the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits), which it downloads when the store lacks them, a machine that [runs the compiler](/docs/building#where-the-compiler-runs), and [a current install](/docs/building#a-current-install).
+To try changes, you need a machine that [runs the compiler](/docs/building#where-the-compiler-runs), [a current install](/docs/building#a-current-install) and the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits). The command downloads the toolchain and proof kit if the store lacks them.
 
 `bell mutate` changes copies alone. It writes to no file of the project, so you can go on to edit while it runs, and it runs no changed program.
+
+## Preview the changes
+
+```sh
+bell mutate --list
+bell mutate codec::encode_with --max-mutants 5 --list
+```
+
+Use `--list` to see which changes a run would select. It names each function and shows the place, kind and proposed edit. It also lists the functions [left out](#functions-it-leaves-out) and why. The compiler can read a contract even when the body fails to build. A list says nothing about which changes would compile or survive.
+
+The list takes the same [functions and files](#choose-the-functions) as a run. With `--max-mutants` it takes one change per function in turn up to the limit and shows the full count too. A run can [try several together](#how-it-proves-several-changes-at-once) and may run out of time before reaching them all. Use [`--json`](/docs/json-output#what-a-mutation-run-finds) for the full text of each edit.
+
+Listing needs a current install and the pinned compiler. It reads the contracts from a copy, runs no proof, and needs no proof kit. The [time limit](#bound-a-run) still applies to reading the contracts. A successful list exits with 0 even when it is empty. Leave out `--fail-on-survivors` when listing.
 
 ## Read the output
 
@@ -147,7 +160,7 @@ The job fails when a change survives. An equivalent change survives on every run
 
 ## The JSON result
 
-With `--json`, the result holds every change with its place and its outcome, the functions left out with their reasons, and what stopped the run. [JSON output](/docs/json-output#what-a-mutation-run-finds) lists the fields. `ok` is `true` also when changes survive; it is `false` only for an error of the command.
+With `--json --list`, the result holds just the selected changes with their places and no outcomes. With `--json` alone, the result holds every change with its place and its outcome, the functions left out with their reasons, and what stopped the run. [JSON output](/docs/json-output#what-a-mutation-run-finds) lists the fields. `ok` is `true` also when changes survive; it is `false` only for an error of the command.
 
 ## Where it keeps its files
 

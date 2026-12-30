@@ -1,7 +1,15 @@
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { Mutant, MutantOutcome, MutateResult, SettledMutant, UnmutatedFunction } from './mutant.ts';
+import type {
+  ListedMutant,
+  Mutant,
+  MutantOutcome,
+  MutateResult,
+  MutationList,
+  SettledMutant,
+  UnmutatedFunction,
+} from './mutant.ts';
 
 import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
 
@@ -21,18 +29,46 @@ const findStopCause = (params: {
   return params.chosenMutants.length < params.mutants.length ? 'max-mutants' : null;
 };
 
-export const buildMutateResult = (params: {
+export type MutationSelection = {
   name: PackageName;
   version: Version;
   // Of the selected functions, in the order of the source.
   mutants: Mutant[];
   // Those among them that --max-mutants let in.
   chosenMutants: Mutant[];
-  settledMutants: SettledMutant[];
   unmutatedFunctions: UnmutatedFunction[];
-  isInterrupted: boolean;
-  failsOnSurvivors: boolean;
-}): MutateResult =>
+};
+
+const describeMutant = (mutant: Mutant): ListedMutant =>
+{
+  return {
+    functionPath: mutant.mutatedFunction.path,
+    place: mutant.place,
+    kind: mutant.kind,
+    original: mutant.original,
+    replacement: mutant.replacement,
+  };
+};
+
+export const buildMutationList = (selection: MutationSelection): MutationList =>
+{
+  return {
+    listed: true,
+    name: selection.name,
+    version: selection.version,
+    availableCount: selection.mutants.length,
+    mutants: selection.chosenMutants.map(describeMutant),
+    unmutatedFunctions: selection.unmutatedFunctions,
+  };
+};
+
+export const buildMutateResult = (
+  params: MutationSelection & {
+    settledMutants: SettledMutant[];
+    isInterrupted: boolean;
+    failsOnSurvivors: boolean;
+  },
+): MutateResult =>
 {
   const outcomes = new Map(params.settledMutants.map((settled) => [settled.mutant, settled.outcome]));
 
@@ -41,14 +77,7 @@ export const buildMutateResult = (params: {
     version: params.version,
     mutants: params.mutants.map((mutant) =>
     {
-      return {
-        functionPath: mutant.mutatedFunction.path,
-        place: mutant.place,
-        kind: mutant.kind,
-        original: mutant.original,
-        replacement: mutant.replacement,
-        outcome: outcomes.get(mutant) ?? null,
-      };
+      return { ...describeMutant(mutant), outcome: outcomes.get(mutant) ?? null };
     }),
     unmutatedFunctions: params.unmutatedFunctions,
     stoppedBy: findStopCause({

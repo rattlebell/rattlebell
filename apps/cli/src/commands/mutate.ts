@@ -1,18 +1,32 @@
 import type { Command } from '../command.ts';
 import type { BarPart, Block, OutputReader, StatusState } from '../output/blocks.ts';
-import type { MutantOutcome, MutateResult, ReportedMutant, UnmutatedFunction } from '../resolve/mutation/mutant.ts';
+import type {
+  ListedMutant,
+  MutantOutcome,
+  MutateResult,
+  MutationList,
+  ReportedMutant,
+  UnmutatedFunction,
+} from '../resolve/mutation/mutant.ts';
 
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS } from '@rattlebell/contract/commands';
+import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 
+import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
 import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
-import { MUTATE_COMMAND_TEXT, mutateProject } from '../toolchain/mutation-run.ts';
-import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
+import {
+  LIST_MUTATIONS_COMMAND_TEXT,
+  listProjectMutations,
+  MUTATE_COMMAND_TEXT,
+  mutateProject,
+} from '../toolchain/mutation-run.ts';
+import { openBuildRun, openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
 
 // Far above what any project holds.
 const MUTANT_COUNT_MAX = 1_000_000;
@@ -157,7 +171,7 @@ const unmutatedTitles: Record<UnmutatedFunction['reason'], string> = {
   'no-mutant': 'Not changed, since the body holds nothing bell changes',
 };
 
-const listUnmutatedBlocks = (result: MutateResult): Block[] =>
+const listUnmutatedBlocks = (result: MutateResult | MutationList): Block[] =>
 {
   // Object.keys answers the keys of the literal, whose type is the reason.
   const reasons = Object.keys(unmutatedTitles) as UnmutatedFunction['reason'][];
@@ -211,9 +225,40 @@ const listDetailBlocks = (result: MutateResult, reader: OutputReader): Block[] =
     : [];
 };
 
-export const mutateCommand: Command<'mutate', MutateResult> = {
+const formatProposal = (mutant: ListedMutant): string =>
+{
+  const original = formatSourceText(mutant.original);
+  const replacement = formatSourceText(mutant.replacement);
+  const change = replacement === '' ? `omit \`${original}\`` : `change \`${original}\` to \`${replacement}\``;
+
+  return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)} (${mutant.kind}): ${change}`;
+};
+
+const listProposalBlocks = (list: MutationList): Block[] =>
+{
+  const count = list.mutants.length;
+  const total = formatCount(list.availableCount, 'change', 'changes');
+  const chosen = count < list.availableCount ? `${count} of ${total}` : total;
+
+  return [
+    buildStatus({
+      state: count === 0 ? 'attention' : 'done',
+      title: count === 0 ? 'Nothing to change' : `${chosen} to try`,
+      lines: [buildAside('No proof ran')],
+    }),
+    ...list.mutants.map((mutant) => buildNote(formatProposal(mutant))),
+    ...listUnmutatedBlocks(list),
+  ];
+};
+
+export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
   run: async (input, context) =>
   {
+    if (input.options.list && input.options['fail-on-survivors'])
+    {
+      return refuseArguments('mutate', 'bell mutate --list takes no --fail-on-survivors. Listing runs no proof.');
+    }
+
     const mutantMaxCount = parsePositiveIntegerOption({
       commandName: 'mutate',
       optionName: 'max-mutants',
@@ -238,6 +283,25 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
       return timeoutSeconds;
     }
 
+    const selection = {
+      context: context,
+      selection: input.positionals,
+      mutantMaxCount: mutantMaxCount.value,
+      timeoutSeconds: timeoutSeconds.value ?? DEFAULT_MUTATE_TIMEOUT_SECONDS,
+    };
+
+    if (input.options.list)
+    {
+      return runProjectCommand({
+        context: context,
+        commandText: LIST_MUTATIONS_COMMAND_TEXT,
+        workFolderName: 'mutate',
+        open: (params) => openBuildRun({ ...params, target: PROVING_COMPILER_TARGET }),
+        run: (opened, workFolderPath) =>
+          listProjectMutations({ ...selection, opened: opened, workFolderPath: workFolderPath }),
+      });
+    }
+
     return runProjectCommand({
       context: context,
       commandText: MUTATE_COMMAND_TEXT,
@@ -246,12 +310,9 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
       run: (opened, workFolderPath) =>
       {
         return mutateProject({
-          context: context,
+          ...selection,
           opened: opened,
           workFolderPath: workFolderPath,
-          selection: input.positionals,
-          mutantMaxCount: mutantMaxCount.value,
-          timeoutSeconds: timeoutSeconds.value ?? DEFAULT_MUTATE_TIMEOUT_SECONDS,
           failsOnSurvivors: input.options['fail-on-survivors'],
         });
       },
@@ -259,6 +320,11 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
   },
   blocks: (result, reader) =>
   {
+    if (result.listed === true)
+    {
+      return listProposalBlocks(result);
+    }
+
     return [
       buildSummaryBlock(result),
       ...listSurvivorBlocks(result),
@@ -268,5 +334,5 @@ export const mutateCommand: Command<'mutate', MutateResult> = {
       ...listStopBlocks(result),
     ];
   },
-  exitStatus: getMutateExitStatus,
+  exitStatus: (result) => result.listed === true ? 0 : getMutateExitStatus(result),
 };

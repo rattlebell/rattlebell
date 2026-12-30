@@ -12,9 +12,10 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { FunctionSelector, UnmatchedSelector } from '../resolve/mutation/function-selection.ts';
 import type { BatchJudgement, MutantBatch } from '../resolve/mutation/mutant-batches.ts';
-import type { Mutant, MutateResult, SettledMutant } from '../resolve/mutation/mutant.ts';
+import type { Mutant, MutateResult, MutationList, SettledMutant } from '../resolve/mutation/mutant.ts';
+import type { MutationSelection } from '../resolve/mutation/mutate-result.ts';
 import type { TryBound } from '../resolve/mutation/try-bound.ts';
-import type { OpenedProofRun } from './project-run.ts';
+import type { OpenedBuildRun, OpenedProofRun } from './project-run.ts';
 
 import { join, relative, resolve } from 'node:path';
 
@@ -34,16 +35,19 @@ import { formatProofAnswerClause } from '../resolve/answer-text.ts';
 import { parseFunctionSelector, selectFunctions } from '../resolve/mutation/function-selection.ts';
 import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from '../resolve/mutation/mutant-batches.ts';
 import { listMutants, orderMutants, plantMutants } from '../resolve/mutation/mutants.ts';
-import { buildMutateResult } from '../resolve/mutation/mutate-result.ts';
+import { buildMutateResult, buildMutationList } from '../resolve/mutation/mutate-result.ts';
 import { getTryBound } from '../resolve/mutation/try-bound.ts';
 import { isEveryPackageAccepted, isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from './project-build.ts';
 
 export const MUTATE_COMMAND_TEXT = 'bell mutate';
+export const LIST_MUTATIONS_COMMAND_TEXT = 'bell mutate --list';
 
-type MutationParams = {
+type MutationCommand = typeof MUTATE_COMMAND_TEXT | typeof LIST_MUTATIONS_COMMAND_TEXT;
+
+type SelectionParams = {
   context: CommandContext;
-  opened: OpenedProofRun;
+  opened: OpenedBuildRun;
   workFolderPath: string;
   // The arguments of the call, each a function or a file; none for every function.
   selection: string[];
@@ -51,6 +55,10 @@ type MutationParams = {
   mutantMaxCount: number | null;
   // Of the whole run, the proof of the unchanged project included.
   timeoutSeconds: number;
+};
+
+type MutationParams = SelectionParams & {
+  opened: OpenedProofRun;
   failsOnSurvivors: boolean;
 };
 
@@ -66,12 +74,15 @@ type CopiedProject = WorkFolders & {
   sources: SourceFile[];
 };
 
-type MutationRun = {
-  params: MutationParams;
+type SelectionRun<TParams extends SelectionParams = SelectionParams> = {
+  params: TParams;
+  commandText: MutationCommand;
   copy: CopiedProject;
   isInterrupted: () => boolean;
   getLeftSeconds: () => number;
 };
+
+type MutationRun = SelectionRun<MutationParams>;
 
 const prepareWorkFolders = async (workFolderPath: string): Promise<BellResult<WorkFolders>> =>
 {
@@ -96,7 +107,7 @@ const prepareWorkFolders = async (workFolderPath: string): Promise<BellResult<Wo
   return created.success ? { success: true, value: folders } : created;
 };
 
-const copyProject = async (params: MutationParams): Promise<BellResult<CopiedProject>> =>
+const copyProject = async (params: SelectionParams): Promise<BellResult<CopiedProject>> =>
 {
   const folders = await prepareWorkFolders(params.workFolderPath);
 
@@ -133,8 +144,17 @@ const copyProject = async (params: MutationParams): Promise<BellResult<CopiedPro
   };
 };
 
-const buildLateProofError = (run: MutationRun, message: string): BellError =>
+const buildTimeLimitError = (run: SelectionRun, message: string): BellError =>
 {
+  if (run.commandText === LIST_MUTATIONS_COMMAND_TEXT)
+  {
+    return {
+      code: 'build-failed',
+      message: message,
+      fix: `Run \`${run.commandText}\` again with a \`--timeout\` above ${run.params.timeoutSeconds}.`,
+    };
+  }
+
   return {
     code: 'project-not-proved',
     message: message,
@@ -143,18 +163,19 @@ const buildLateProofError = (run: MutationRun, message: string): BellError =>
   };
 };
 
-// What every run of the proof system over the copy shares.
-const buildCopyRun = (run: MutationRun): Omit<ProofRun, 'workFolderPath' | 'timeoutSeconds'> =>
+// Each compiler call uses the toolchain of the command, but sees a copy of the project.
+const getCopyFields = (run: SelectionRun): Pick<ProofRun, 'project' | 'isInterrupted'> =>
 {
-  return { ...run.params.opened.run, project: run.copy.project, isInterrupted: run.isInterrupted };
+  return { project: run.copy.project, isInterrupted: run.isInterrupted };
 };
 
-const loadFunctions = async (run: MutationRun): Promise<BellResult<SourceFunction[]>> =>
+const loadFunctions = async (run: SelectionRun): Promise<BellResult<SourceFunction[]>> =>
 {
   run.params.context.report({ kind: 'activity', label: 'Reading the contracts of the project', progress: null });
 
   const outcome = await run.params.opened.proofSystem.loadFunctions({
-    ...buildCopyRun(run),
+    ...run.params.opened.run,
+    ...getCopyFields(run),
     workFolderPath: run.copy.buildFolderPath,
     timeoutSeconds: toWholeSeconds(run.getLeftSeconds()),
   });
@@ -172,7 +193,7 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<SourceFunctio
       return {
         success: false,
         error: buildRejectedSourcesError({
-          ...buildProjectSourcesTexts(MUTATE_COMMAND_TEXT),
+          ...buildProjectSourcesTexts(run.commandText),
           project: run.copy.project,
           errors: outcome.value.errors,
         }),
@@ -180,13 +201,13 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<SourceFunctio
     case 'timed-out':
       return {
         success: false,
-        error: buildLateProofError(run, 'The time of the run ended before the compiler had read the contracts.'),
+        error: buildTimeLimitError(run, 'The time of the run ended before the compiler had read the contracts.'),
       };
   }
 };
 
 // A person names a file from the folder they stand in, and the places of the contracts name it from that of the project.
-const parseSelection = (params: MutationParams): FunctionSelector[] =>
+const parseSelection = (params: SelectionParams): FunctionSelector[] =>
 {
   return params.selection.map(parseFunctionSelector).map((selector) =>
   {
@@ -203,10 +224,11 @@ const parseSelection = (params: MutationParams): FunctionSelector[] =>
   });
 };
 
-const buildFunctionNotFoundError = (params: MutationParams, unmatched: UnmatchedSelector): BellError =>
+const buildFunctionNotFoundError = (run: SelectionRun, unmatched: UnmatchedSelector): BellError =>
 {
+  const { params } = run;
   const { selector, closestName } = unmatched;
-  const everyText = `run \`${MUTATE_COMMAND_TEXT}\` without a name to take every function`;
+  const everyText = `run \`${run.commandText}\` without a name to take every function`;
 
   switch (selector.kind)
   {
@@ -246,7 +268,7 @@ const findUnprovedFault = (run: MutationRun, packages: CrateAnswer[]): BellError
   {
     const timeoutText = formatCount(run.params.timeoutSeconds, 'second', 'seconds');
 
-    return buildLateProofError(
+    return buildTimeLimitError(
       run,
       `The proof of the unchanged project did not end within the ${timeoutText} of the run.`,
     );
@@ -272,7 +294,8 @@ const proveCopy = (
 ): Promise<BellResult<ProofOutcome>> =>
 {
   return run.params.opened.proofSystem.proveProject({
-    ...buildCopyRun(run),
+    ...run.params.opened.run,
+    ...getCopyFields(run),
     workFolderPath: run.copy.proveFolderPath,
     timeoutSeconds: proof.timeoutSeconds,
     reportLine: proof.reportLine,
@@ -317,7 +340,8 @@ const ignoreLine = (): void =>
 const buildCopy = (run: MutationRun, bound: TryBound): Promise<BellResult<BuildOutcome>> =>
 {
   return run.params.opened.proofSystem.buildProject({
-    ...buildCopyRun(run),
+    ...run.params.opened.run,
+    ...getCopyFields(run),
     mode: 'development',
     workFolderPath: run.copy.buildFolderPath,
     timeoutSeconds: bound.timeoutSeconds,
@@ -552,7 +576,7 @@ const settleChosenMutants = async (run: MutationRun, mutants: Mutant[]): Promise
     : settleMutants({ run: run, mutants: mutants, baseProofSeconds: baseProofSeconds.value });
 };
 
-const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>> =>
+const selectMutations = async (run: SelectionRun): Promise<BellResult<MutationSelection>> =>
 {
   const { params, copy } = run;
   const rootCrate = getRootCrate(copy.project);
@@ -567,7 +591,7 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
 
   if (!selected.success)
   {
-    return { success: false, error: buildFunctionNotFoundError(params, selected.error) };
+    return { success: false, error: buildFunctionNotFoundError(run, selected.error) };
   }
 
   const { mutants, unmutatedFunctions } = listMutants({
@@ -576,31 +600,25 @@ const runMutations = async (run: MutationRun): Promise<BellResult<MutateResult>>
     sources: copy.sources,
   });
   const chosenMutants = orderMutants(mutants).slice(0, params.mutantMaxCount ?? mutants.length);
-  const settled = await settleChosenMutants(run, chosenMutants);
-
-  if (!settled.success)
-  {
-    return settled;
-  }
 
   return {
     success: true,
-    value: buildMutateResult({
+    value: {
       name: rootCrate.name,
       version: rootCrate.version,
       mutants: mutants,
       chosenMutants: chosenMutants,
-      settledMutants: settled.value,
       unmutatedFunctions: unmutatedFunctions,
-      isInterrupted: run.isInterrupted(),
-      failsOnSurvivors: params.failsOnSurvivors,
-    }),
+    },
   };
 };
 
-// Changes a copy of the project, batch after batch, and asks the compiler and the prover what they say of each. An
-// interrupt ends it with what was settled by then.
-export const mutateProject = async (params: MutationParams): Promise<BellResult<MutateResult>> =>
+// A list and a run must agree on every change up to the limit, including their order across functions.
+const withSelection = async <TParams extends SelectionParams, TResult>(
+  params: TParams,
+  commandText: MutationCommand,
+  use: (run: SelectionRun<TParams>, selection: MutationSelection) => Promise<BellResult<TResult>>,
+): Promise<BellResult<TResult>> =>
 {
   const getLeftSeconds = startTimeBound(params.context.now, params.timeoutSeconds);
 
@@ -608,13 +626,53 @@ export const mutateProject = async (params: MutationParams): Promise<BellResult<
   {
     const copy = await copyProject(params);
 
-    return copy.success
-      ? runMutations({
-        params: params,
-        copy: copy.value,
-        isInterrupted: isInterrupted,
-        getLeftSeconds: getLeftSeconds,
-      })
-      : copy;
+    if (!copy.success)
+    {
+      return copy;
+    }
+
+    const run = {
+      params: params,
+      commandText: commandText,
+      copy: copy.value,
+      isInterrupted: isInterrupted,
+      getLeftSeconds: getLeftSeconds,
+    };
+    const selection = await selectMutations(run);
+
+    return selection.success ? use(run, selection.value) : selection;
+  });
+};
+
+export const listProjectMutations = (params: SelectionParams): Promise<BellResult<MutationList>> =>
+{
+  return withSelection(params, LIST_MUTATIONS_COMMAND_TEXT, (_, selection) =>
+  {
+    return Promise.resolve({ success: true, value: buildMutationList(selection) });
+  });
+};
+
+// Changes a copy of the project, batch after batch, and asks the compiler and the prover what they say of each. An
+// interrupt ends it with what was settled by then.
+export const mutateProject = (params: MutationParams): Promise<BellResult<MutateResult>> =>
+{
+  return withSelection(params, MUTATE_COMMAND_TEXT, async (run, selection) =>
+  {
+    const settled = await settleChosenMutants(run, selection.chosenMutants);
+
+    if (!settled.success)
+    {
+      return settled;
+    }
+
+    return {
+      success: true,
+      value: buildMutateResult({
+        ...selection,
+        settledMutants: settled.value,
+        isInterrupted: run.isInterrupted(),
+        failsOnSurvivors: params.failsOnSurvivors,
+      }),
+    };
   });
 };
