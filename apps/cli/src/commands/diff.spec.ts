@@ -1,3 +1,5 @@
+import { join, relative } from 'node:path';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
@@ -348,6 +350,105 @@ describe('bell diff of a project', () =>
     expect(fakeRegistry.requests).toHaveLength(testCase.requestCount);
     expect(machine.proofSystem.starts).toEqual([]);
   });
+});
+
+describe('bell diff of two projects', () =>
+{
+  const setUpPair = async (contracts: SpecContracts) =>
+  {
+    const before = await createSpecProjectFolder({ ...buildSpecShapesManifest('1.1.0'), private: true });
+    const after = await createSpecProjectFolder({ ...buildSpecShapesManifest('1.0.0'), private: true });
+    const machine = await createSpecDiffMachine(contracts, join(after, 'src'));
+
+    for (const folder of [after, before])
+    {
+      getSpecValue(
+        await installCommand.run(
+          { options: { 'frozen-lockfile': null }, positionals: [] },
+          { ...machine.context, cwd: folder },
+        ),
+      );
+    }
+
+    return { before: before, after: after, machine: machine };
+  };
+
+  it.each([
+    { before: [scale], after: [], tiers: ['breaking'], status: 2 },
+    { before: [scale], after: [guardedScale], tiers: ['weaker'], status: 2 },
+    { before: [looseScale], after: [otherScale], tiers: ['unknown'], status: 3 },
+    { before: [scale], after: [scale], tiers: [], status: 0 },
+  ])('compares in the requested direction and exits with $status for $tiers', async (testCase) =>
+  {
+    const { before, after, machine } = await setUpPair({ '1.1.0': testCase.before, '1.0.0': testCase.after });
+    const args = ['--against', relative(machine.context.cwd, before), '--json'];
+    const normal = await machine.runDiff(args);
+    const strict = await machine.runDiff([...args, '--fail-on-weaker']);
+
+    expect(normal.exitStatus).toBe(0);
+    expect(strict.exitStatus).toBe(testCase.status);
+    expect(getSpecRunResult<DiffResult>(strict)).toMatchObject({
+      kind: 'compared',
+      name: 'acme__shapes',
+      projectFolders: { before: before, after: after },
+      before: { origin: 'project-build', version: '1.1.0' },
+      after: { origin: 'project-build', version: '1.0.0' },
+      changes: testCase.tiers.map((tier) => ({ tier: tier })),
+      versionRaise: null,
+      failsOnWeaker: true,
+    });
+    expect(fakeRegistry.requests.some((request) => request.path.includes('acme__shapes'))).toBe(false);
+  });
+
+  it('names the other folder and makes no release suggestion', async () =>
+  {
+    const { before, machine } = await setUpPair({ '1.1.0': [scale], '1.0.0': [guardedScale] });
+    const run = await machine.runDiff(['--against', before]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toContain('The project promises less');
+    expect(run.stdout).toContain(before);
+    expect(run.stdout).not.toContain('bell version');
+  });
+
+  it('identifies the other project when its sources do not compile', async () =>
+  {
+    const { before, machine } = await setUpPair({ '1.1.0': 'rejected', '1.0.0': [scale] });
+    const run = await machine.runDiff(['--against', before, '--json']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(getSpecRunError(run).message).toContain(before);
+    expect(getSpecRunError(run).message).toContain('expected');
+  });
+
+  it('requires the named folder itself to hold the manifest of the same package', async () =>
+  {
+    const after = await createSpecProjectFolder(buildSpecShapesManifest('1.0.0'));
+    const other = await createSpecProjectFolder(buildSpecCrateManifest({ name: 'geometry' }));
+    const machine = await createSpecDiffMachine({}, after);
+
+    expect(getSpecRunError(await machine.runDiff(['--json', '--against', 'src'])).code).toBe('manifest-not-found');
+    const wrong = getSpecRunError(await machine.runDiff(['--json', '--against', other]));
+
+    expect(wrong.code).toBe('invalid-request');
+    expect(wrong.message).toContain('geometry');
+    expect(wrong.message).toContain('@acme/shapes');
+    expect(machine.proofSystem.starts).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it.each([['--against', ''], ['--against', '.', '@acme/shapes@1.0.0']])(
+    'refuses a missing path or a published version with --against',
+    async (...args) =>
+    {
+      const machine = await createSpecDiffMachine({}, '/nowhere');
+      const run = await machine.runDiff(['--json', ...args]);
+
+      expect(getSpecRunError(run).code).toBe('invalid-request');
+      expect(machine.proofSystem.starts).toEqual([]);
+      expect(fakeRegistry.requests).toEqual([]);
+    },
+  );
 });
 
 describe('the output of diffCommand', () =>
