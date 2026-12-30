@@ -4,6 +4,8 @@ export const bellCommandKinds = ['install', 'add', 'outdated', 'tree', 'why'] as
 // Separate from the tasks the palette commands start in the folder of an open file.
 export const PROJECT_TASK_TYPE = 'rattlebell-project';
 
+export const LINT_PROJECTS_COMMAND = 'rattlebell.lintProjects';
+
 export const DISCOVER_TESTS_COMMAND = 'rattlebell.discoverTests';
 
 export type BellCommandKind = (typeof bellCommandKinds)[number];

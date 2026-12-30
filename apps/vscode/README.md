@@ -28,6 +28,10 @@ From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint o
 
 The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
+## Lints in Problems
+
+Save your files and choose **rattlebell: Show project lints in Problems (bell lint)**. The extension runs `bell lint` offline in each trusted local project. Choose a finding in **Problems** to jump to the source. Editing the file clears its findings. Run the command again after saving. See [Lints in Problems](https://rattlebell.com/docs/vscode#lints-in-problems).
+
 ## Test Explorer
 
 Save your changes, then choose **rattlebell: Discover tests in Test Explorer (bell test --list)** in a trusted workspace. This builds and lists the tests of each local project. Choose a test, a group or the whole project to run it. Use **Refresh Tests** after adding or renaming tests.
@@ -36,7 +40,7 @@ Discovery and test runs use the files on disk and run `bell` offline. Install th
 
 ## The language itself
 
-This extension knows the manifest, not the language. For Rattle sources it recommends the extension `RattleFoundation.rattle`. It works without it: where that extension is absent, a message offers once to show it, and nothing is installed by itself.
+For language features in Rattle sources, the extension recommends `RattleFoundation.rattle`. It works without it: where that extension is absent, a message offers once to show it, and nothing is installed by itself.
 
 ## What it sends
 

@@ -30,6 +30,24 @@ export const readExtensionSettings = (): ExtensionSettings =>
 export const REGISTRY_ADDRESS_TEXT =
   `The setting ${settingNames.registry} is no address of a registry. It takes an https address, and plain http only for this machine.`;
 
+// Both Test Explorer and the Problems view call bell directly with user settings.
+export const readProjectProgram = (): { bellPath: string; registryOrigin: string; } =>
+{
+  const { bellPath, registryOrigin } = readExtensionSettings();
+
+  if (bellPath === '')
+  {
+    throw new Error(`The setting ${settingNames.bellPath} names no program.`);
+  }
+
+  if (registryOrigin === null)
+  {
+    throw new Error(REGISTRY_ADDRESS_TEXT);
+  }
+
+  return { bellPath: bellPath, registryOrigin: registryOrigin };
+};
+
 export const warnAboutRegistryAddress = (settings: ExtensionSettings): void =>
 {
   if (settings.registryOrigin === null)

@@ -67,6 +67,12 @@
     ],
     "commands": [
       {
+        "command": "rattlebell.lintProjects",
+        "title": "Show project lints in Problems (bell lint)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.discoverTests",
         "title": "Discover tests in Test Explorer (bell test --list)",
         "category": "rattlebell",
