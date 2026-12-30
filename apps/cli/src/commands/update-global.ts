@@ -13,6 +13,7 @@ import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-u
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { buildAside, buildStatus, parseProse } from '../output/blocks.ts';
+import { formatPackageMove } from '../output/package-changes.ts';
 import { keepPackagePrograms } from './keep-programs.ts';
 import {
   buildCommandTable,
@@ -247,7 +248,7 @@ const buildUpdateBlock = (update: GlobalUpdate): Block =>
         state: 'done',
         title: update.previousVersion === update.version
           ? `Updated the commands of ${packageText}`
-          : `Updated ${formatPackageDisplayName(update.name)} ${update.previousVersion} → ${update.version}`,
+          : `Updated ${formatPackageMove(update.name, update.previousVersion, update.version)}`,
         lines: listRemovedLines(update.removedCommands),
         body: [buildCommandTable(update.commands)],
       });
@@ -287,9 +288,7 @@ const buildForeseenBlock = (update: ForeseenGlobalUpdate): Block =>
         state: 'done',
         title: update.previousVersion === update.version
           ? `An update would change the commands of ${packageText}`
-          : `An update would move ${
-            formatPackageDisplayName(update.name)
-          } ${update.previousVersion} → ${update.version}`,
+          : `An update would move ${formatPackageMove(update.name, update.previousVersion, update.version)}`,
         lines: [
           ...(update.removedCommands.length === 0 ? [] : [`It would remove ${update.removedCommands.join(', ')}`]),
           ...(update.needsConfirmation
