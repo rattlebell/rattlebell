@@ -6,7 +6,9 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import type { KeptCommand } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
-import { quotePosixShellText } from '../lib/shell-arguments.ts';
+import type { LocalBuild } from './keep-programs.ts';
+
+import { listOptionWords, quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNext, buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import { formatProofState } from './published-program.ts';
 
@@ -47,11 +49,19 @@ export const buildFailedPackageBlock = (title: string, error: BellError): Block 
 };
 
 // The update of the packages it would change, so one the call did not name is in no suggested call.
-export const listUpdateSteps = (names: PackageName[]): Block[] =>
+export const listUpdateSteps = (updates: (LocalBuild & { name: PackageName; })[]): Block[] =>
 {
-  return names.length === 0
-    ? []
-    : [buildNext({ command: `update -g ${names.map(formatPackageDisplayName).join(' ')}`, text: null })];
+  if (updates.length === 0)
+  {
+    return [];
+  }
+
+  // One folder applies to every build of the run. A package that only needs a link has none.
+  const compiler = updates.find((update) => update.compilerFolderPath !== undefined)?.compilerFolderPath ?? null;
+  const names = updates.map((update) => formatPackageDisplayName(update.name));
+  const command = ['update -g', ...listOptionWords({ compiler: compiler }), ...names].join(' ');
+
+  return [buildNext({ command: command, text: null })];
 };
 
 export const nothingKeptBlock: Block = buildNote(

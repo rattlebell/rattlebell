@@ -25,6 +25,7 @@ export const UPDATE_COMMAND_TEXT = 'bell update -g';
 
 export type UpdateRun = {
   context: CommandContext;
+  compilerFolderPath: string | null;
   loadDocument: LoadDocument;
   // --yes.
   isConfirmed: boolean;
@@ -32,7 +33,7 @@ export type UpdateRun = {
 
 export const buildUpdateRun = (
   context: CommandContext,
-  options: { isConfirmed: boolean; isDryRun: boolean; },
+  options: { compilerFolderPath: string | null; isConfirmed: boolean; isDryRun: boolean; },
 ): UpdateRun =>
 {
   // A preview reads the registry without replacing the answers a later offline run will use.
@@ -40,7 +41,12 @@ export const buildUpdateRun = (
     ? { ...context, registry: buildRegistryClient(context, context.token) }
     : context;
 
-  return { context: reader, loadDocument: buildRunDocumentLoader(reader), isConfirmed: options.isConfirmed };
+  return {
+    context: reader,
+    compilerFolderPath: options.compilerFolderPath,
+    loadDocument: buildRunDocumentLoader(reader),
+    isConfirmed: options.isConfirmed,
+  };
 };
 
 // Which kept packages a call names.
@@ -68,7 +74,7 @@ const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Pro
   const addCall = formatPackageCall({
     context: run.context,
     commandText: 'bell add -g',
-    options: {},
+    options: { compiler: run.compilerFolderPath },
     name: keptPackage.name,
     version: null,
   });
@@ -76,6 +82,7 @@ const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Pro
   {
     return loadPackageToKeep({
       context: run.context,
+      compilerFolderPath: run.compilerFolderPath,
       loadDocument: run.loadDocument,
       keptPackage: keptPackage,
       young: { kind: 'wait' },
@@ -118,6 +125,7 @@ export const loadPackageUpdate = async (
       success: true,
       value: {
         context: run.context,
+        compilerFolderPath: run.compilerFolderPath,
         records: params.records,
         vacatedLinkPaths: params.vacatedLinkPaths,
         keptPackage: params.keptPackage,

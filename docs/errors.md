@@ -136,6 +136,8 @@ This code comes from the [minimum release age](/docs/dependencies#minimum-releas
 
 - With `bell x --compiler`, `invalid-request` means the folder is missing a compiler for Apple silicon, the target is missing or different, or the registry already serves the file for this target. See [Build it for a Mac](/docs/published-programs#build-it-for-a-mac). On a machine that cannot run that compiler the error is `host-unsupported`.
 
+With `bell add -g`, `bell update -g` and `bell outdated -g`, [`--compiler`](/docs/published-programs#kept-commands-need-no-docker) takes no target. A machine other than a Mac with Apple silicon gives `host-unsupported`. A package that needs a build reports `invalid-request` if the folder holds no usable Mac compiler.
+
 These codes come from [bell x](/docs/published-programs), which runs a program of a published package, and from [bell add -g](/docs/published-programs#keep-a-program-as-a-command) and `bell update -g`, which keep such programs as commands:
 
 - `program-not-found`: the version has no program `bell` can take here. The registry lists no program of the version, none of the name `--bin` gave, or none for the target `--target` named or for this machine, and the message then lists the names that exist or the targets that have a program. Or it lists the program without a file, and the message gives the reason: a license that is not open, a license text that is missing, a file the registry took back, one it does not hold, or a reason this `bell` does not know. The fix shows how to name a program or a target that exists, or links the source; see [When there is no file](/docs/published-programs#when-there-is-no-file).

@@ -969,16 +969,17 @@ Options:
 
       expect(run.exitStatus).toBe(0);
       expect(run.stdout).toContain(
-        `Usage: bell add -g [--allow-young] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)
+        `Usage: bell add -g [--allow-young] [--compiler <folder>] [--yes] ([--bin <program>] <name>[@<version>] | --from <file>)
 Alias: bell install -g
 
 Keep the programs of a published package as commands of your user.
 
 Options:
-  -g, --global     Work on the commands of your user, not on the project. Default: false.
-  --allow-young    Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. Default: false.
-  --from <file>    Restore versions and program choices from a file of bell ls -g --export.
-  --bin <program>  `,
+  -g, --global         Work on the commands of your user, not on the project. Default: false.
+  --allow-young        Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. Default: false.
+  --compiler <folder>  On Apple silicon, use a trusted unpacked Rattle compiler for builds in this call. bell checks no registry digest for it.
+  --from <file>        Restore versions and program choices from a file of bell ls -g --export.
+  --bin <program>      `,
       );
     },
   );

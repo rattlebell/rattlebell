@@ -28,6 +28,7 @@ import type { FindOtherWay, ProgramSupply } from '../resolve/published-program.t
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadedPackage, PreparedPrograms } from './published-program.ts';
 
+import { refuseArguments } from '../command.ts';
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { findRegistryOption } from '../lib/registry.ts';
@@ -46,7 +47,7 @@ import {
 } from '../resolve/kept-programs.ts';
 import { formatResolvedPackage, isSameCombination } from '../resolve/published-package.ts';
 import { createOtherWaySearch, findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
-import { findNativeProgramMachine } from '../toolchain/host.ts';
+import { findNativeProgramMachine, isMacCompilerHost } from '../toolchain/host.ts';
 import { deleteCommandLinks, getCommandPlace } from './kept-command-links.ts';
 import {
   bringPreparedPrograms,
@@ -55,6 +56,34 @@ import {
   loadRunMachine,
   preparePublishedPrograms,
 } from './published-program.ts';
+
+// Global commands have no --target. They always bring a file for the machine that runs bell.
+export const parseKeptCompilerPath = (
+  command: 'add -g' | 'update -g' | 'outdated -g',
+  context: CommandContext,
+  option: string | null,
+): BellResult<string | null> =>
+{
+  if (option === '')
+  {
+    return refuseArguments(command, '--compiler needs the path of a compiler folder.');
+  }
+
+  if (option !== null && !isMacCompilerHost(context.host))
+  {
+    return {
+      success: false,
+      error: {
+        code: 'host-unsupported',
+        message:
+          `bell ${command} with --compiler needs a Mac with Apple silicon. This machine is ${context.host.platform}/${context.host.arch}.`,
+        fix: 'Run bell with a Node.js for arm64 on a Mac with Apple silicon, or leave out --compiler.',
+      },
+    };
+  }
+
+  return { success: true, value: option === null ? null : resolve(context.cwd, option) };
+};
 
 // The kept versions count as old enough, so no age moves a package back that a person took young, and no other young
 // version comes in with it.
@@ -77,6 +106,7 @@ export const buildKeptPackageContext = (params: {
 // The version of the package to keep. A package stays with the registry it is kept from.
 export const loadPackageToKeep = async (params: {
   context: CommandContext;
+  compilerFolderPath: string | null;
   loadDocument: LoadDocument;
   keptPackage: KeptPackage | null;
   young: YoungVersionRule;
@@ -101,7 +131,7 @@ export const loadPackageToKeep = async (params: {
         fix: `To take it from ${params.context.registryUrl}, run \`${
           formatRemoveCall(params.name)
         }\` first, then ${params.retryText}. To update it where it is, run \`${
-          formatKeptUpdateCall(params.keptPackage)
+          formatKeptUpdateCall(params.keptPackage, params.compilerFolderPath)
         }\`.`,
       },
     };
@@ -128,6 +158,7 @@ export type CommandOwnerRecord = {
 
 type PackageToPlan = {
   context: CommandContext;
+  compilerFolderPath: string | null;
   // Of every package, this one included.
   records: CommandOwnerRecord[];
   // The links an earlier package of the same run would have taken away by now, where the run only plans.
@@ -156,7 +187,11 @@ const buildProgramCalls = (params: PackageToPlan): ProgramCalls =>
       context: params.context,
       commandText: commandText,
       // A call of bell x knows nothing of what is kept, and one of bell add -g may stand behind a bell remove -g.
-      options: { 'allow-young': params.loaded.resolved.youngVersions.length > 0, 'bin': name },
+      options: {
+        'allow-young': params.loaded.resolved.youngVersions.length > 0,
+        'bin': name,
+        'compiler': commandText === 'bell add -g' ? params.compilerFolderPath : null,
+      },
       name: params.loaded.resolved.name,
       version: params.suggestedVersion,
     });
@@ -473,6 +508,7 @@ export const planPackagePrograms = async (params: PackageToPlan): Promise<BellRe
     names: namesToBring,
     findOtherWay: settled.value.findOtherWay,
     wantedTarget: null,
+    compilerFolderPath: params.compilerFolderPath,
     commandText: params.commandText,
   });
 
@@ -516,7 +552,18 @@ export type PlannedCommand = Omit<KeptCommand, 'integrity'> & {
   change: CommandChange;
 };
 
+// Part of the answer alone. Neither a record nor a portable export can choose a compiler for a later call.
+export type LocalBuild = { compilerFolderPath?: string; };
+
+const describeLocalBuild = (plan: PackagePlan): LocalBuild =>
+{
+  const toolchain = plan.prepared?.build?.toolchain;
+
+  return toolchain !== undefined && 'folderPath' in toolchain ? { compilerFolderPath: toolchain.folderPath } : {};
+};
+
 export type ForeseenPackage = {
+  localBuild: LocalBuild;
   // Every command the package would hold, sorted by name.
   commands: PlannedCommand[];
   removedCommands: ProgramName[];
@@ -628,6 +675,7 @@ export const foreseePackagePrograms = async (
     ? {
       success: true,
       value: {
+        localBuild: describeLocalBuild(plan),
         commands: commands.value.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
         removedCommands: places.value.filter(({ kind }) => kind !== 'taken').map(({ command }) => command.name),
         leftPaths: places.value.filter(({ kind }) => kind === 'taken').map(({ command }) => command.path),
@@ -749,6 +797,7 @@ const saveCommands = async (params: {
 };
 
 export type KeptPackageOutcome = {
+  localBuild: LocalBuild;
   keptPackage: KeptPackage;
   isChanged: boolean;
   removedCommands: ProgramName[];
@@ -780,7 +829,7 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
 
   if (!plan.isChanged)
   {
-    return { success: true, value: { keptPackage: newPackage, isChanged: false, removedCommands: [] } };
+    return { success: true, value: { keptPackage: newPackage, localBuild: {}, isChanged: false, removedCommands: [] } };
   }
 
   const removedCommands = await saveCommands({
@@ -798,7 +847,12 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
   return removedCommands.success
     ? {
       success: true,
-      value: { keptPackage: newPackage, isChanged: true, removedCommands: removedCommands.value },
+      value: {
+        keptPackage: newPackage,
+        localBuild: describeLocalBuild(plan),
+        isChanged: true,
+        removedCommands: removedCommands.value,
+      },
     }
     : removedCommands;
 };

@@ -10,9 +10,12 @@ import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/con
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
+import type { OutdatedGlobalResult } from './outdated-global.ts';
 import type { UpdateGlobalResult } from './update-global.ts';
 
+import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { getSpecRunResult } from '../testing/bell-run.ts';
 import { buildSpecPerson } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -26,6 +29,7 @@ import {
   stopAfterSpecRecord,
   updateSpecPrograms,
 } from '../testing/kept-programs.ts';
+import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import {
   answerSpecPackage,
@@ -35,6 +39,7 @@ import {
   SPEC_YANK,
   SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
+import { outdatedGlobalCommand } from './outdated-global.ts';
 import { updateGlobalCommand } from './update-global.ts';
 
 const httpFile = buildSpecVersionFile('http', '1.2.0');
@@ -480,7 +485,8 @@ describe('bell update -g', () =>
     expect(getSpecError(await updateSpecPrograms({ context: published.context, names: names }))).toEqual({
       code: 'not-found',
       message: 'No program of @acme/other is kept; the kept packages are: @acme/http.',
-      fix: 'Run `bell update -g [--dry-run] [--yes] [<name>...]` again with only names of kept packages: @acme/http.',
+      fix:
+        'Run `bell update -g [--compiler <folder>] [--dry-run] [--yes] [<name>...]` again with only names of kept packages: @acme/http.',
     });
     expect(published.registry.requests).toHaveLength(requestCount);
   });
@@ -746,6 +752,57 @@ describe('bell update -g --dry-run', () =>
       kind: 'notice',
       text: `bell would leave ${migratePath} as it is, since it is no link of bell any more`,
     });
+  });
+
+  it('uses a local Mac compiler for an update and checks it in both previews without building', async () =>
+  {
+    const { published, context, proofSystem } = await setUpSpecMacPackage({
+      file: httpFile,
+      builtText: '#!/bin/sh\necho local\n',
+    });
+    const compiler = await createSpecLocalCompiler();
+    const options = ['-g', '--compiler', compiler, '--json', '@acme/http'];
+
+    const first = await runSpecBellInContext(context, ['add', '--yes', ...options]);
+    expect(first.exitStatus, first.stdout).toBe(0);
+    await rm(published.programsFolderPath, { recursive: true });
+
+    const bad = await createSpecLocalCompiler({ VERSION: null });
+    const invalid = await runSpecBellInContext(context, ['update', '-g', '--dry-run', '--json', '--compiler', bad]);
+
+    expect(invalid.exitStatus).toBe(1);
+    expect(getSpecRunResult(invalid)).toMatchObject({
+      packages: [{ outcome: 'failed', error: { code: 'invalid-request' } }],
+    });
+
+    const preview = await runSpecBellInContext(context, ['update', '--dry-run', ...options]);
+    const outdated = await runSpecBellInContext(context, ['outdated', ...options]);
+    const commands = [{ name: 'http', origin: 'built', change: 'restored', integrity: null }];
+
+    const planned = getSpecRunResult<UpdateGlobalResult>(preview);
+    const listed = getSpecRunResult<OutdatedGlobalResult>(outdated);
+    const next = `update -g --compiler ${quoteShellArgument(compiler)} @acme/http`;
+
+    expect(planned).toMatchObject({
+      isDryRun: true,
+      packages: [{ outcome: 'updated', compilerFolderPath: compiler, commands: commands, needsConfirmation: false }],
+    });
+    expect(listed).toMatchObject({
+      packages: [{ kind: 'outdated', compilerFolderPath: compiler, hasUpdate: true, commands: commands }],
+    });
+    expect(drawSpecResult(updateGlobalCommand, planned).person).toContain(next);
+    expect(drawSpecResult(outdatedGlobalCommand, listed).person).toContain(next);
+    expect(proofSystem.buildRuns).toHaveLength(1);
+    const update = await runSpecBellInContext(context, ['update', ...options]);
+
+    expect(getSpecRunResult(update)).toMatchObject({
+      isDryRun: false,
+      packages: [{ outcome: 'updated', compilerFolderPath: compiler, commands: [{ origin: 'built' }] }],
+    });
+    expect(proofSystem.buildRuns).toHaveLength(2);
+    expect(proofSystem.buildRuns[1]?.toolchain.folderPath).toBe(compiler);
+    expect(await runSpecShell(context, 'http')).toBe('local');
+    expect(published.registry.requests.map((request) => request.path).join('\n')).not.toContain('toolchain');
   });
 
   it('builds nothing on a Mac, and says that what the update would build is tested, not proved', async () =>

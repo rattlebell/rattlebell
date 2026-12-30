@@ -49,6 +49,8 @@ export const runSpecBellProcess = async (params: {
 {
   const env = {
     ...buildChildProcessEnv(readProcessEnvironment()),
+    // Even commands kept with -g stay in the temporary home of the test.
+    ...(params.homeFolderPath === null ? {} : { RATTLEBELL_BIN_DIR: join(params.homeFolderPath, 'bin') }),
     RATTLEBELL_REGISTRY: params.registryUrl,
     RATTLEBELL_UPDATE_NOTICE: 'off',
     // In CI an install takes a frozen lockfile.

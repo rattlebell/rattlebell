@@ -567,7 +567,7 @@ type ProgramsToPrepare = {
   loaded: LoadedPackage;
   names: ProgramName[];
   wantedTarget: string | null;
-  // Only bell x can name a compiler folder for a single run.
+  // A compiler folder chosen for this call alone, for the programs built here.
   compilerFolderPath?: string | null;
   commandText: CompilerCommandText;
   findOtherWay: FindOtherWay;
@@ -618,7 +618,7 @@ export const preparePublishedPrograms = async (
 
   const compilerFolderPath = params.compilerFolderPath ?? null;
 
-  if (compilerFolderPath !== null && firstSupply.kind !== 'built')
+  if (params.commandText === 'bell x' && compilerFolderPath !== null && firstSupply.kind !== 'built')
   {
     return refuseArguments('x', 'Leave out --compiler to run the file the registry serves for this target.');
   }

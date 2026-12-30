@@ -89,10 +89,10 @@ ratwc notes.txt
 Five commands work on what is kept. They read and change no project:
 
 ```sh
-bell add -g [--allow-young] [--bin <program>] [--yes] <name>[@<version>]
-bell add -g [--allow-young] [--yes] --from <file>
-bell outdated -g [<name>...]
-bell update -g [--dry-run] [--yes] [<name>...]
+bell add -g [--allow-young] [--bin <program>] [--compiler <folder>] [--yes] <name>[@<version>]
+bell add -g [--allow-young] [--compiler <folder>] [--yes] --from <file>
+bell outdated -g [--compiler <folder>] [<name>...]
+bell update -g [--compiler <folder>] [--dry-run] [--yes] [<name>...]
 bell remove -g <name>...
 bell ls -g [--export]
 ```
@@ -140,7 +140,7 @@ bell add -g --from programs.json
 
 Bell checks the whole file first. It asks for permission on this machine as for a single package. `--yes` answers for **all** the packages in this run. The usual [release age](#a-version-younger-than-72-hours) applies. Bell only contacts the registry you selected. For a list from several registries, run the command again with `--registry <url>` for each one.
 
-Each package keeps its exact version and its selection of programs. The versions below it can change. Bell points out a different combination or a different proved file. A local build on a Mac still needs its toolchain and has no comparable proved file.
+Each package keeps its exact version and its selection of programs. The versions below it can change. Bell points out a different combination or a different proved file. For a local build on a Mac you can [choose a compiler on the new machine](#kept-commands-need-no-docker). The built program has no comparable proved file.
 
 A package already kept with a different version, registry or selection stays as it is. A failure leaves the other packages free to finish and sets the exit status to 1. Run the same command again after a fix. A complete matching package needs no download, and a missing link can be repaired.
 
@@ -279,6 +279,18 @@ A command `bell add -g` keeps is a link to the file of the program, which starts
 - **On x86-64 Linux with AVX2**, the proved file.
 - **On a Mac with Apple silicon**, a program they build from its source when they bring it, not when you start it. They, `bell outdated -g`, and `bell ls -g` name such a program "tested, not proved" each time.
 - **Everywhere else**, on Windows too, nothing: they end with `host-unsupported`.
+
+On Apple silicon, you can choose a [trusted compiler folder](#build-it-for-a-mac) for the programs the command needs to build.
+
+```sh
+bell add -g --compiler "$HOME/rattle-aarch64-macos" @acme/http
+bell update -g --dry-run --compiler "$HOME/rattle-aarch64-macos"
+bell update -g --compiler "$HOME/rattle-aarch64-macos"
+```
+
+The same option works with `bell add -g --from programs.json` and `bell outdated -g`. Both previews check the folder where a build would be needed. They run no compiler. A working command at the chosen version stays in place. Naming a compiler alone never forces a rebuild.
+
+The folder applies to this call alone. Neither the record nor the export holds the path. Pass `--compiler` again on a later update to use the same folder.
 
 Where they bring nothing on a machine that runs the proved file in Docker, the error names the call of `bell x` that does.
 

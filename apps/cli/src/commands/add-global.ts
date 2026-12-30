@@ -18,6 +18,7 @@ import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
+import type { LocalBuild } from './keep-programs.ts';
 import type { TakenYoungVersion } from './published-program.ts';
 import type { RestoreResult } from './restore-global.ts';
 
@@ -30,14 +31,19 @@ import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import { buildKeptPackageContext, keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
+import {
+  buildKeptPackageContext,
+  keepPackagePrograms,
+  loadPackageToKeep,
+  parseKeptCompilerPath,
+} from './keep-programs.ts';
 import { buildCommandTable, buildFolderNotOnPathBlock, listRemovedLines } from './kept-command-blocks.ts';
 import { listTakenYoungVersions } from './published-program.ts';
 import { buildRestoreBlocks, restorePrograms } from './restore-global.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
-export type AddGlobalResult = {
+export type AddGlobalResult = LocalBuild & {
   name: PackageName;
   version: Version;
   // By name, this one and those below it that are younger than 72 hours.
@@ -68,15 +74,16 @@ const parseAddArgument = (positionals: string[]): BellResult<PackageArgument> =>
 };
 
 // A call without a version takes the kept one, so that is no way to another version of a kept package.
-const formatKeptVersionFix = (keptPackage: KeptPackage): string =>
+const formatKeptVersionFix = (keptPackage: KeptPackage, compilerFolderPath: string | null): string =>
 {
   return `Run \`${
-    formatKeptUpdateCall(keptPackage)
+    formatKeptUpdateCall(keptPackage, compilerFolderPath)
   }\` to move the package to the newest version bell takes, or name another version behind an @. The commands stay as they are until then.`;
 };
 
 type NewerVersionLook = {
   context: CommandContext;
+  compilerFolderPath: string | null;
   loadDocument: LoadDocument;
   keptPackage: KeptPackage;
 };
@@ -117,7 +124,7 @@ const reportNewerVersion = async (
   }
 
   const callText = newestVersion === updateVersion
-    ? formatKeptUpdateCall(params.keptPackage)
+    ? formatKeptUpdateCall(params.keptPackage, params.compilerFolderPath)
     : params.formatYoungCall(newestVersion);
 
   params.context.report({
@@ -159,6 +166,7 @@ const settleRequestedPrograms = (params: {
 
 const addPackagePrograms = async (params: {
   context: CommandContext;
+  compilerFolderPath: string | null;
   changes: KeptPackageChanges;
   argument: PackageArgument;
   options: CommandOptionValues<CommandCatalogue['add -g']['options']>;
@@ -203,6 +211,7 @@ const addPackagePrograms = async (params: {
   };
   const loaded = await loadPackageToKeep({
     context: params.context,
+    compilerFolderPath: params.compilerFolderPath,
     loadDocument: loadDocument,
     keptPackage: keptPackage,
     young: buildYoungVersionRule({
@@ -211,7 +220,7 @@ const addPackagePrograms = async (params: {
     }),
     name: params.argument.name,
     version: wantedVersion,
-    otherVersionFix: keptPackage === null ? null : formatKeptVersionFix(keptPackage),
+    otherVersionFix: keptPackage === null ? null : formatKeptVersionFix(keptPackage, params.compilerFolderPath),
     retryText: 'the same command again',
   });
 
@@ -224,6 +233,7 @@ const addPackagePrograms = async (params: {
   {
     await reportNewerVersion({
       context: params.context,
+      compilerFolderPath: params.compilerFolderPath,
       loadDocument: loadDocument,
       keptPackage: keptPackage,
       isYoungTaken: params.options['allow-young'],
@@ -247,6 +257,7 @@ const addPackagePrograms = async (params: {
 
   const outcome = await keepPackagePrograms({
     context: params.context,
+    compilerFolderPath: params.compilerFolderPath,
     changes: params.changes,
     records: records.value,
     keptPackage: keptPackage,
@@ -272,6 +283,7 @@ const addPackagePrograms = async (params: {
       name: params.argument.name,
       version: outcome.value.keptPackage.version,
       youngVersions: listTakenYoungVersions(loaded.value.resolved),
+      ...outcome.value.localBuild,
       outcome: outcome.value.isChanged ? changedOutcome : 'unchanged',
       commands: outcome.value.keptPackage.commands,
       removedCommands: outcome.value.removedCommands,
@@ -293,6 +305,13 @@ const outcomeTitles: Record<AddGlobalResult['outcome'], (packageText: string) =>
 export const addGlobalCommand: Command<'add -g', AddGlobalResult | RestoreResult> = {
   run: async (input, context) =>
   {
+    const compiler = parseKeptCompilerPath('add -g', context, input.options.compiler);
+
+    if (!compiler.success)
+    {
+      return compiler;
+    }
+
     if (input.options.from !== null)
     {
       if (input.positionals.length > 0 || input.options.bin !== null || input.options.from === '')
@@ -302,6 +321,7 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult | RestoreResult
 
       return restorePrograms({
         context: context,
+        compilerFolderPath: compiler.value,
         from: input.options.from,
         isConfirmed: input.options.yes,
         isYoungTaken: input.options['allow-young'],
@@ -320,6 +340,7 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult | RestoreResult
       return addPackagePrograms({
         context: context,
         changes: changes,
+        compilerFolderPath: compiler.value,
         argument: argument.value,
         options: input.options,
       });

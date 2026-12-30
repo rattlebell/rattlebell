@@ -281,7 +281,7 @@ describe('parseCommandArguments', () =>
   ])('gives add -g for $argv the options of its entry, the flag among them, and $positionals', (testCase) =>
   {
     expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input).toEqual({
-      options: { 'global': true, 'allow-young': false, 'from': null, 'bin': null, 'yes': false },
+      options: { 'global': true, 'allow-young': false, 'compiler': null, 'from': null, 'bin': null, 'yes': false },
       positionals: testCase.positionals,
       programArguments: [],
     });

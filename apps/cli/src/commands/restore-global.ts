@@ -14,6 +14,7 @@ import type { KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/
 import type { ExportedPackage } from '../lib/program-transfer.ts';
 import type { Block } from '../output/blocks.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
+import type { LocalBuild } from './keep-programs.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { loadProgramExport } from '../lib/program-transfer.ts';
@@ -27,7 +28,7 @@ import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, buildFailedPackageBlock, buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
 import { isKeptPackageWhole, listKeptPackages } from './ls-global.ts';
 
-type RestoredPackage = Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
+type RestoredPackage = LocalBuild & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
   outcome: 'added' | 'unchanged' | 'repaired';
   dependenciesChanged: boolean;
   // Only a proved file can be compared on the two machines.
@@ -44,6 +45,7 @@ export type RestoreResult = {
 
 type RestoreRun = {
   context: CommandContext;
+  compilerFolderPath: string | null;
   changes: KeptPackageChanges;
   loadDocument: LoadDocument;
   young: YoungVersionRule;
@@ -67,6 +69,7 @@ const restored = (
   wanted: ExportedPackage,
   kept: KeptPackage,
   outcome: RestoredPackage['outcome'],
+  localBuild: LocalBuild = {},
 ): BellResult<RestoredPackage> =>
 {
   const changedProvedFiles = kept.commands.filter((command) =>
@@ -82,6 +85,7 @@ const restored = (
       name: kept.name,
       version: kept.version,
       commands: kept.commands,
+      ...localBuild,
       outcome: outcome,
       dependenciesChanged: !isDeepStrictEqual(kept.dependencies, wanted.dependencies),
       changedProvedFiles: changedProvedFiles.map((command) => command.name),
@@ -161,6 +165,7 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
 
   const loaded = await loadPackageToKeep({
     context: context,
+    compilerFolderPath: run.compilerFolderPath,
     loadDocument: run.loadDocument,
     keptPackage: current,
     young: run.young,
@@ -196,6 +201,7 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
 
   const outcome = await keepPackagePrograms({
     context: context,
+    compilerFolderPath: run.compilerFolderPath,
     changes: run.changes,
     records: records.value,
     keptPackage: current,
@@ -208,12 +214,13 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
   });
 
   return outcome.success
-    ? restored(wanted, outcome.value.keptPackage, current === null ? 'added' : 'repaired')
+    ? restored(wanted, outcome.value.keptPackage, current === null ? 'added' : 'repaired', outcome.value.localBuild)
     : outcome;
 };
 
 export const restorePrograms = async (params: {
   context: CommandContext;
+  compilerFolderPath: string | null;
   from: string;
   isConfirmed: boolean;
   isYoungTaken: boolean;
@@ -239,7 +246,7 @@ export const restorePrograms = async (params: {
     return { success: true, value: result };
   }
 
-  const options = { from: params.from, registry: findRegistryOption(context) };
+  const options = { from: params.from, compiler: params.compilerFolderPath, registry: findRegistryOption(context) };
   const youngCall = listOptionWords({ ...options, 'allow-young': true });
   const confirmedCall = listOptionWords({ ...options, 'allow-young': params.isYoungTaken, 'yes': true });
 
@@ -247,6 +254,7 @@ export const restorePrograms = async (params: {
   {
     const run: RestoreRun = {
       context: context,
+      compilerFolderPath: params.compilerFolderPath,
       changes: changes,
       loadDocument: buildRunDocumentLoader(context),
       young: buildYoungVersionRule({
