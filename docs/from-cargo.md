@@ -25,6 +25,7 @@ bell check
 | Get a verdict on the project and its dependencies | [bell check](/docs/checking)                                                   |
 | See which dependency brought in a package         | `bell why <name>` or `bell tree`                                               |
 | Install a published command for your user         | [`bell add -g <name>`](/docs/published-programs)                               |
+| Split a library into crates nobody else can use   | a folder for each below [crates/](/docs/manifest#internal-crates)              |
 
 [Cargo check](https://doc.rust-lang.org/cargo/commands/cargo-check.html) checks compilation without the final code generation step. A test in `bell test` tries specific inputs. A proof in `bell check` has to cover every input the contract allows. Read the contract alongside the verdict to see what the proof establishes.
 

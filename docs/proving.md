@@ -60,7 +60,7 @@ Since the project has no `proofs/Lib.antt`, a line on stderr names `--default-ta
 
 The bar counts packages by their answer, and each package without a proof stands below it with its cause. An accepted one is named only with `--verbose`, or where its proof takes something on trust.
 
-- **An open goal** is something the contract, a loop, or an operation of a function needs and nothing proves yet. It stands with its place, its function, its name, and, after a colon, what it says. An answer in `proofs/` bears the name of the function and that of the goal, so `returns` of `answer` is `answer-returns`. Where the goal is false, fix the code, its contract, or an invariant; otherwise answer it in `proofs/`.
+- **An open goal** is something the contract, a loop, or an operation of a function needs and nothing proves yet. It stands with its place, its function, its name, and, after a colon, what it says. An answer in `proofs/` bears the name of the function and that of the goal, so `returns` of `answer` is `answer-returns`. Where the goal is false, fix the code, its contract, or an invariant; otherwise answer it in `proofs/`. A goal of an [internal crate](/docs/manifest#internal-crates) stands at a place such as `crates/codec/src/lib.rt:4:5`, and its answer goes into the `proofs/` of that crate, `crates/codec/proofs/`.
 - **A rejected source** is a mistake: a misspelled name, a syntax error, or a type error, in `src/`, `specs/`, or `proofs/`. It stands with its place. Mend it first, since it may keep the proof from reaching the goals behind it.
 - **A package above** one with an open goal or a mistake has no proof either, and names the package it waits for.
 
@@ -97,11 +97,14 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 A `proofs/Lib.antt` that exists stays as it is, and a line on stderr says so; add the last line to it yourself. The file is part of your sources, so commit it.
 
-The default tactic holds for the crate of the root alone. A [program below `bins/`](/docs/manifest#programs) takes one of its own: copy the file to `bins/<program>/proofs/Lib.antt`.
+A default tactic holds for one crate alone, so each crate has a file of its own:
 
-In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A file or folder whose name starts with a dot stays out of the proof. `bell prove` and `bell check` name files such as `More.ANTT` and `Answers.antt.txt` that look like proofs but are skipped. This includes the files of each program below `bins/`.
+- `--default-tactic` also writes `crates/<name>/proofs/Lib.antt` for each [internal crate](/docs/manifest#internal-crates) that lacks one.
+- It writes none for a [program below `bins/`](/docs/manifest#programs): copy the file to `bins/<program>/proofs/Lib.antt`.
 
-`bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing. Put the files themselves in its place.
+In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A file or folder whose name starts with a dot stays out of the proof. `bell prove` and `bell check` name files such as `More.ANTT` and `Answers.antt.txt` that look like proofs but are skipped. This includes the files of each program below `bins/` and of each internal crate below `crates/`.
+
+`bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing there. Put the files themselves in its place.
 
 ## Exit status
 

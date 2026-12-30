@@ -394,8 +394,8 @@ type DocTestBlock = {
   lines: string[];
 };
 
-// The blocks of the output, one per library with examples, in the order of their names; null where one names no library
-// of the root or stands out of order.
+// The blocks of the output, one per library with examples, in the order of their names; null where a count stands above
+// every one of them, or where one stands out of order. Any other line below the first is text of the block it stands in.
 const splitDocTestBlocks = (outputLines: string[], libraryNames: CrateName[]): DocTestBlock[] | null =>
 {
   const crateNamesByLine = new Map(libraryNames.map((name) => [`   Doc-tests ${name}`, name]));
@@ -736,7 +736,8 @@ export const readDocTestReport = (params: {
       return buildUnreadable('it does not say why each failed doc test failed');
     }
 
-    // An example that printed the line of a library without a block of its own cut this one, whose list then ends the other.
+    // An example can print the line of a library without examples, which cuts its own block in two. The list of the
+    // failed names then ends the second part, so this one lacks it.
     if (!hasFailedNamesAtEnd(block.failedNames, failureLines))
     {
       return buildUnreadable(`it does not end the doc tests of ${block.crateName} with those that failed`);

@@ -6,7 +6,7 @@ This page explains how `bell capabilities` lists what each package of a project 
 
 The Rattle compiler knows of each function whether it is marked for input and output, called IO here, and whether its body is Rattle at all. `bell` makes three capabilities of that:
 
-- **Any IO**: a function of the package may read and write files, use the network, start other programs, and everything else a program can do. The source marks such a function, or the whole package, as `unconfined`. The compiler does not say which kind of IO it is, so `bell` cannot tell a package that reads a file from one that opens a connection.
+- **Any IO**: a function of the package may read and write files, use the network, start other programs, and everything else a program can do. The source marks such a function, or a whole crate, as `unconfined`. The compiler does not say which kind of IO it is, so `bell` cannot tell a package that reads a file from one that opens a connection.
 - **IO under a contract**: a function may do IO, and its contract has a clause named `io` that says which. Read the clause to learn what it allows: it can allow little, or everything.
 - **Foreign code**: a function whose body does not stand in the Rattle sources of the package, such as one of a C library. The compiler sees its name and not what it does.
 
@@ -47,6 +47,8 @@ Each capability names the first function it comes from, private ones included, a
 It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker. The compiler reads the sources and runs no code of a package; see [Security](/docs/security#building-and-proving-a-package) for what that means for a package you do not trust.
 
 The command changes no file of the project. It exits with 0 whatever a package may do. With `--json`, the result holds every function; see [JSON output](/docs/json-output#what-a-package-may-do).
+
+What an [internal crate](/docs/manifest#internal-crates) may do counts for its package. Of the project, that is every internal crate, and of any other package only those its main crate uses, since no other one becomes part of your project.
 
 ### Present, none, or unknown
 

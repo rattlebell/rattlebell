@@ -52,8 +52,8 @@ bell bisect --good HEAD~1
       Unchanged: 0 functions, 0 types
 
     This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-    Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
-    names
+    Not compared: constants, statics, type aliases, traits, macros, what another crate declares,
+    and the definitions a clause names
 
   The search stopped here and did not judge every other update: if bell check still refuses the
   project after the way back, one more bell bisect finds the next
