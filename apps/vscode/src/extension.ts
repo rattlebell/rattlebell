@@ -7,7 +7,13 @@ import type { ManifestFeatures } from './editor/manifest-features.ts';
 import type { ProjectProblems } from './editor/project-problems.ts';
 import type { TestExplorer } from './editor/test-explorer.ts';
 
-import { bellCommandKinds, DISCOVER_TESTS_COMMAND, problemCommands, PROJECT_TASK_TYPE } from './core/bell-command.ts';
+import {
+  bellCommandKinds,
+  DISCOVER_TESTS_COMMAND,
+  FORMAT_DOCUMENT_COMMAND,
+  problemCommands,
+  PROJECT_TASK_TYPE,
+} from './core/bell-command.ts';
 import { isManifestDocument } from './editor/manifest-document.ts';
 
 export const activate = (context: ExtensionContext): void =>
@@ -75,6 +81,26 @@ export const activate = (context: ExtensionContext): void =>
       await features.runCommand(kind);
     }));
   }
+
+  context.subscriptions.push(commands.registerCommand(FORMAT_DOCUMENT_COMMAND, async () =>
+  {
+    if (!workspace.isTrusted)
+    {
+      void window.showErrorMessage('rattlebell runs bell fmt only in a trusted workspace.');
+
+      return;
+    }
+
+    // Keep the command on the file the user chose, even on the first load.
+    const editor = window.activeTextEditor;
+    const version = editor?.document.version;
+    const { formatDocument } = await import('./editor/format-document.ts');
+
+    if (editor === window.activeTextEditor && version === editor?.document.version)
+    {
+      await formatDocument();
+    }
+  }));
 
   for (const { id, collection, command } of problemCommands)
   {

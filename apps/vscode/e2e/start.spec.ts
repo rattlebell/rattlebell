@@ -184,6 +184,8 @@ type EditorRun = {
   testRecord: string | null;
   explorerRecord: string | null;
   lintRecord: string | null;
+  formatRecord: string | null;
+  savedSource: string | null;
   proofRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
@@ -351,6 +353,11 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
     `${buildTestAnswers(recordFolder, workspacePath)}
 ${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildProofAnswers(recordFolder, workspacePath)}
+if [ "$1" = fmt ]; then
+  { pwd;printf '%s\\n' "$@"; cat; } > '${recordFolder}/format.txt'
+  printf '%s\\n' '{"ok":true,"result":{"source":"stdin","isCheck":false,"isChanged":true,"text":"fn draft() {}\\n"}}'
+  exit 0
+fi
 case "$PWD" in
 */paired/*)
   touch started
@@ -394,6 +401,8 @@ esac
   await writeFile(join(workspacePath, 'crates/codec/src/lib.rt'), 'pub fn one() -> u8\n    ensures {\n    ⊤ } { 1 }\n');
   await mkdir(join(secondProjectPath, '.vscode'), { recursive: true });
   await writeFile(join(secondProjectPath, 'rattlebell.json'), '{}');
+  const formatPath = join(isTrusted ? secondProjectPath : workspacePath, 'format me.rt');
+  await writeFile(formatPath, 'fn saved() {}\n');
   await writeFile(
     join(secondProjectPath, '.vscode/tasks.json'),
     JSON.stringify({
@@ -464,6 +473,8 @@ ${outputChunks.join('')}`);
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
     explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
     lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
+    formatRecord: await readFileText(join(recordFolder, 'format.txt')),
+    savedSource: await readFileText(formatPath),
     proofRecord: await readFileText(join(recordFolder, 'proofs.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
@@ -569,6 +580,20 @@ ${run.workspacePath}|${call} --lib --exact -- tests::rounds
   expect(run.report.afterLintEdit).toEqual([warning]);
   expect(run.report.afterLintError).toEqual([warning]);
   expect(run.report.afterLintRefresh).toEqual([]);
+  expect(run.formatRecord).toBe(`${run.secondProjectPath}
+fmt
+--json
+--offline
+--registry
+${run.registry.url}
+--stdin
+--
+format me.rt
+fn draft( ){}
+`);
+  expect(run.report.formattedText).toBe('fn draft() {}\n');
+  expect(run.report.afterUndo).toBe('fn draft( ){}\n');
+  expect(run.savedSource).toBe('fn saved() {}\n');
   const proofArgs = `--json --offline --registry ${run.registry.url}`;
   expect(run.proofRecord).toBe(`${run.workspacePath}|check ${proofArgs}
 ${run.secondProjectPath}|check ${proofArgs}
@@ -634,6 +659,9 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.explorerRecord).toBeNull();
   expect(run.lintRecord).toBeNull();
   expect(run.proofRecord).toBeNull();
+  expect(run.formatRecord).toBeNull();
+  expect(run.report.formattedText).toBe('fn draft( ){}\n');
+  expect(run.savedSource).toBe('fn saved() {}\n');
   expect(run.report.checkProblems).toEqual([]);
   expect(run.report.proveProblems).toEqual([]);
   expect(run.report.lintProblems).toEqual([]);

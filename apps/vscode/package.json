@@ -67,6 +67,12 @@
     ],
     "commands": [
       {
+        "command": "rattlebell.formatDocument",
+        "title": "Format the open file (bell fmt)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.checkProjects",
         "title": "Check contracts and show results in Problems (bell check)",
         "category": "rattlebell",
