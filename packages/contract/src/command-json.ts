@@ -50,7 +50,7 @@ export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is
 
 // The cause of an undecided package and the fault of the machine are for the reader of the output; a program reads only
 // the state.
-/** @deprecated It has no successor yet: bell adds one over checkAnswerSchema with its new check command. */
+/** @deprecated Use checkCommandResultSchema from proof-command.ts for the current format. */
 export const checkCommandResultSchema = z.object({
   packages: z.array(z.discriminatedUnion('state', [
     versionIdentitySchema.extend({ state: z.literal('accepted') }),
@@ -70,10 +70,10 @@ export const checkCommandResultSchema = z.object({
   hostFault: z.unknown().optional(),
 });
 
-/** @deprecated It has no successor yet, as checkCommandResultSchema. */
+/** @deprecated Use CheckCommandResult from proof-command.ts for the current format. */
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
 
-/** @deprecated It has no successor yet, as checkCommandResultSchema. */
+/** @deprecated Use CheckCommandResult['packages'][number] from proof-command.ts for the current format. */
 export type CheckCommandPackage = CheckCommandResult['packages'][number];
 
 // The refusal at the end of the chain of refused dependencies, the given one where it names no dependency. Null where
@@ -102,8 +102,8 @@ export const findRootRefusal = (
   return findRootRefusal(dependency.refusal, packages.filter((candidate) => candidate !== dependency));
 };
 
-/** @deprecated It has no successor yet, as checkCommandResultSchema. */
+/** @deprecated Use checkCommandJsonDocumentSchema from proof-command.ts for the current format. */
 export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
 
-/** @deprecated It has no successor yet, as checkCommandResultSchema. */
+/** @deprecated Use CheckCommandJsonDocument from proof-command.ts for the current format. */
 export type CheckCommandJsonDocument = z.infer<typeof checkCommandJsonDocumentSchema>;
