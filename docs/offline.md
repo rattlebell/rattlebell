@@ -29,6 +29,20 @@ When fetching the Linux toolchain on a machine that cannot run the compiler, suc
 
 On Apple silicon, `bell fetch` brings the native Mac toolchain first if the lockfile names one. It [checks x86-64 emulation](/docs/building#faults-of-the-emulation) in the Docker image before downloading a missing Linux toolchain or proof kit. If that check fails, you can still use the native Mac toolchain.
 
+## Prepare an offline install
+
+Use `--packages-only` if you just need the dependencies, for example on a machine that has no compiler or when you bring your own [Mac compiler](/docs/building#build-natively-on-a-mac).
+
+```sh
+bell fetch --packages-only
+bell doctor --project --packages-only
+bell install --offline --frozen-lockfile
+```
+
+The fetch reads each package document and downloads missing tarballs. The same lockfile, version and integrity checks apply. It skips the toolchain list, both compilers, the proof kit and Docker. It needs no compiler pin. Leave out `--target` and `--build-only`.
+
+The doctor checks only the package files. It can report them ready on a machine that cannot build the project. If files are missing, the suggested fetch keeps `--packages-only` and the registry.
+
 ## Prepare a native Mac build
 
 If the project already [locks a Mac toolchain](/docs/lockfile#mactoolchain), fetch just that build and the project's packages while online. This skips Docker, the Linux compiler and the proof kit.

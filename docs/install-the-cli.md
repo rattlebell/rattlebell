@@ -247,6 +247,8 @@ A problem gives exit status 1. Warnings alone give 0. For example, an Intel Mac 
 
 To check the nearest project too, run [`bell doctor --project`](/docs/offline#check-what-is-missing). It reads the manifest and lockfile, checks the store and lists the files missing for offline work. On a machine that uses Docker for the pinned compiler, it runs `docker image inspect` to check for the image. It never pulls the image or starts a container.
 
+For an [offline install](/docs/offline#prepare-an-offline-install), run `bell doctor --project --packages-only`. It checks package documents and tarballs without checking the compiler, Docker or your installed programs.
+
 If you only need to build and test, `bell doctor --project --build-only` checks the same files as [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests).
 
 To check the requirements for one compiler, give its target. This leaves out the checks of published programs and global commands. You can run it outside a project.

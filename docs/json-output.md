@@ -680,6 +680,8 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 - `macToolchain` describes the build [for a Mac](/docs/lockfile#mactoolchain) in the same form. It is present for `--target aarch64-darwin` on any machine and by default on Apple silicon with a Mac lock. Otherwise it is `null`.
 - `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` when the fetch skips Linux or needs no image.
 
+With [`--packages-only`](/docs/offline#prepare-an-offline-install), `isPackagesOnly` is `true`. The fields `toolchain`, `macToolchain` and `image` are `null`. The result omits `target` and `isBuildOnly`.
+
 With [`--build-only`](/docs/offline#prepare-for-offline-builds-and-tests), `isBuildOnly` is `true`. The nested `toolchain` still describes the full lock, including the integrity of any locked proof kit. The `proofKit` field reports only what the command asked for.
 
 ## What a build leaves
@@ -902,6 +904,8 @@ The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-do
   - `unrecordedLinks`: the paths of the links `bell` made in the command folder that no readable record names.
 
 With `--target`, the result names the `target` and checks the `compiler` for it. It omits `nativePrograms` and `keptPrograms`. A successful Mac check has the route `native`. The compiler check can fail even when the requested files are present.
+
+With [`--project --packages-only`](/docs/offline#prepare-an-offline-install), `isHealthy` depends on the project alone. The result omits `compiler`, `nativePrograms` and `keptPrograms`. When the project can be read, `project.isPackagesOnly` is `true`, `lockedToolchain` describes the lockfile, and only package documents and tarballs can appear in `missing`.
 
 With [`--project`](/docs/offline#check-what-is-missing), a separate part, `project`, checks for the files that `bell fetch` brings. If the check fails, the part holds `state` set to `problem` and an `error`. Otherwise it holds the following fields.
 

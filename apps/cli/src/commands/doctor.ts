@@ -11,6 +11,7 @@ import { programNameSchema } from '@rattlebell/contract/names';
 import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
+import type { FetchSelection } from '../resolve/build-target.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
 import type { ProjectStorage } from './doctor-project.ts';
 import type { ListedKeptPackage } from './ls-global.ts';
@@ -21,7 +22,7 @@ import { listFolderEntries, loadRealPath } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
-import { parseFetchTarget } from '../resolve/build-target.ts';
+import { parseFetchSelection } from '../resolve/build-target.ts';
 import { findMacHostFault, findNativeProgramMachine, formatPythonNotice, pythonToMacRoute } from '../toolchain/host.ts';
 import { loadCompilerRoute } from '../toolchain/project-run.ts';
 import { buildStorageBlocks, loadProjectStorage } from './doctor-project.ts';
@@ -92,12 +93,20 @@ type DoctorScope =
   | { target: CompilerTarget; nativePrograms?: never; keptPrograms?: never; }
   | { target?: never; nativePrograms: NativeProgramsReport; keptPrograms: KeptProgramsReport; };
 
-export type DoctorResult = DoctorScope & {
+type DoctorChecks =
+  | (DoctorScope & { compiler: CompilerReport; project?: ProjectStorage | DoctorProblem; })
+  | {
+    target?: never;
+    compiler?: never;
+    nativePrograms?: never;
+    keptPrograms?: never;
+    project: ProjectStorage | DoctorProblem;
+  };
+
+export type DoctorResult = DoctorChecks & {
   isHealthy: boolean;
   bellVersion: Version;
   machine: { platform: string; arch: string; };
-  compiler: CompilerReport;
-  project?: ProjectStorage | DoctorProblem;
 };
 
 // The major version of the kernel of macOS 15.
@@ -505,16 +514,14 @@ const buildKeptProgramsBlocks = (keptPrograms: KeptProgramsReport): Block[] =>
 
 const loadProjectReport = async (
   context: CommandContext,
-  compiler: CompilerReport,
-  target: CompilerTarget | null,
-  isBuildOnly: boolean,
+  compiler: CompilerReport | null,
+  selection: FetchSelection,
 ): Promise<ProjectStorage | DoctorProblem> =>
 {
   const storage = await loadProjectStorage({
     context: context,
-    target: target,
-    usesDocker: compiler.state === 'ok' && compiler.route === 'container',
-    isBuildOnly: isBuildOnly,
+    selection: selection,
+    usesDocker: compiler?.state === 'ok' && compiler.route === 'container',
   });
 
   return storage.success ? storage.value : { state: 'problem', error: storage.error };
@@ -538,14 +545,35 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
   return {
     run: async (input, context) =>
     {
-      const target = parseFetchTarget(input.options.target);
+      const selection = parseFetchSelection('doctor', input.options);
 
-      if (!target.success)
+      if (!selection.success)
       {
-        return target;
+        return selection;
       }
 
-      const isBuildOnly = input.options['build-only'];
+      const identity = {
+        bellVersion: context.bellVersion,
+        machine: { platform: context.host.platform, arch: context.host.arch },
+      };
+
+      if (selection.value.kind === 'packages')
+      {
+        if (!input.options.project)
+        {
+          return refuseArguments(
+            'doctor',
+            'Use --packages-only with --project to check the files for an offline install.',
+          );
+        }
+
+        context.report({ kind: 'activity', label: 'Checking the packages of the project', progress: null });
+        const project = await loadProjectReport(context, null, selection.value);
+
+        return { success: true, value: { ...identity, project: project, isHealthy: project.state === 'ok' } };
+      }
+
+      const { target, isBuildOnly } = selection.value;
 
       if (isBuildOnly && !input.options.project)
       {
@@ -558,11 +586,11 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
       context.report({ kind: 'activity', label: 'Checking this machine', progress: null });
 
       const [compiler, scope] = await Promise.all([
-        loadCompilerReport(context, systemRelease, target.value),
-        loadDoctorScope(context, systemRelease, target.value),
+        loadCompilerReport(context, systemRelease, target),
+        loadDoctorScope(context, systemRelease, target),
       ]);
       const project = input.options.project
-        ? await loadProjectReport(context, compiler, target.value, isBuildOnly)
+        ? await loadProjectReport(context, compiler, selection.value)
         : null;
 
       return {
@@ -571,8 +599,7 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
           isHealthy: [compiler, scope.nativePrograms, scope.keptPrograms, project].every((report) =>
             report?.state !== 'problem'
           ),
-          bellVersion: context.bellVersion,
-          machine: { platform: context.host.platform, arch: context.host.arch },
+          ...identity,
           compiler: compiler,
           ...scope,
           ...(project === null ? {} : { project: project }),
@@ -581,6 +608,11 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
     },
     blocks: (result) =>
     {
+      if (result.compiler === undefined)
+      {
+        return buildProjectBlocks(result.project, undefined);
+      }
+
       const target = result.target === undefined ? '' : ` for ${result.target}`;
 
       return [
