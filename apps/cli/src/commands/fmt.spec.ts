@@ -16,6 +16,7 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
@@ -24,6 +25,7 @@ import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { specAppLockfile, specAppManifest, specPulledAppLockfile } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { fmtCommand } from './fmt.ts';
+import { commands } from './index.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -137,6 +139,7 @@ describe('fmtCommand on a project', () =>
 
     expect(result).toEqual({
       source: 'project',
+      projectFolder: project.projectFolderPath,
       isCheck: false,
       fileCount: 5,
       changed: ['bins/serve/src/main.rt', 'src/lib.rt'],
@@ -208,6 +211,66 @@ describe('fmtCommand on a project', () =>
       changed: ['bins/serve/src/main.rt', 'src/lib.rt'],
     });
     expect(await project.loadText('src/lib.rt')).toBe('  loose');
+  });
+
+  it('annotates rejected files and the first difference in each source, leaving the skipped files as warnings', async () =>
+  {
+    const project = await setUp({ files: { ...mixedFiles, 'src/binary.rt': 'undecodable' } });
+    const result = getSpecValue(await fmtCommand.run(checkInput, project.context));
+    const folder = project.projectFolderPath;
+
+    expect(fmtCommand.annotations?.(result)).toEqual([
+      { level: 'error', title: 'Formatter refused src/binary.rt', message: 'the text is not UTF-8' },
+      {
+        level: 'error',
+        title: 'Formatter refused src/wrong.rt',
+        message: REJECTED_MESSAGE,
+        place: { filePath: join(folder, 'src/wrong.rt'), line: 3, column: 1 },
+      },
+      ...['bins/serve/src/main.rt', 'src/lib.rt'].map((path) => ({
+        level: 'error',
+        title: 'File needs formatting',
+        message: 'Run `bell fmt` to format the project.',
+        place: { filePath: join(folder, path), line: 1, column: 1 },
+      })),
+      { level: 'warning', title: 'Formatter skipped specs/Lib.antt', message: UNSUPPORTED_MESSAGE },
+    ]);
+
+    expect(fmtCommand.annotations?.(getSpecValue(await fmtCommand.run(formatInput, project.context)))).toEqual([]);
+    expect(fmtCommand.annotations?.({ source: 'stdin', isCheck: true, isChanged: true, text: 'a' })).toEqual([]);
+  });
+
+  it.each(['--check', '--diff'])('keeps the stdout of %s intact when a job reads annotations', async (mode) =>
+  {
+    const path = 'src/a,b.rt';
+    const project = await setUp({ files: { [path]: '  loose\n' } });
+    const run = (format: string) =>
+      runSpecBell({
+        argv: ['fmt', mode, format],
+        env: { GITHUB_ACTIONS: 'true' },
+        commandEntries: commands,
+        buildContext: ({ report }) => Promise.resolve({ success: true, value: { ...project.context, report: report } }),
+      });
+    const text = await run('--plain');
+
+    expect(text.exitStatus).toBe(2);
+    expect(text.stdout).toBe((await runFmt(project, mode, '--plain')).stdout);
+    expect(text.stderr).toContain(
+      `::error file=${join(project.projectFolderPath, 'src/a%2Cb.rt')},line=1,col=1,title=File needs formatting::`,
+    );
+
+    const json = await run('--json');
+    expect(json.exitStatus).toBe(2);
+    expect(json.stderr).not.toContain('::error');
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      result: {
+        projectFolder: project.projectFolderPath,
+        changed: [path],
+        firstDifferences: [{ path: path, line: 1 }],
+      },
+    });
+    expect(await project.loadText(path)).toBe('  loose\n');
   });
 
   it('prints the changes of each file as a diff and leaves the sources alone', async () =>
@@ -586,6 +649,7 @@ describe('the output of fmtCommand', () =>
 {
   const formatted: FormatResultProject = {
     source: 'project',
+    projectFolder: '/project',
     isCheck: false,
     fileCount: 5,
     changed: [],
@@ -730,7 +794,14 @@ warning  The formatter skips 1 file
     expect(run.exitStatus).toBe(2);
     expect(JSON.parse(run.stdout)).toEqual({
       ok: true,
-      result: { ...formatted, isCheck: true, fileCount: 1, changed: ['src/lib.rt'] },
+      result: {
+        ...formatted,
+        projectFolder: project.projectFolderPath,
+        isCheck: true,
+        fileCount: 1,
+        changed: ['src/lib.rt'],
+        firstDifferences: [{ path: 'src/lib.rt', line: 1 }],
+      },
     });
     expect((await runFmt(project)).exitStatus).toBe(0);
     expect((await runFmt(project, '--check')).exitStatus).toBe(0);
