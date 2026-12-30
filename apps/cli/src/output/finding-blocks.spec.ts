@@ -10,6 +10,7 @@ import {
   groupFindings,
   listFindingBlocks,
   listGroupedFindingBlocks,
+  listUnreadBlocks,
 } from './finding-blocks.ts';
 
 type SpecFinding = {
@@ -115,6 +116,37 @@ describe('listFindingBlocks', () =>
   it('answers no block without a finding, whatever the note', () =>
   {
     expect(listFindingBlocks({ ...params, items: [], note: 'A note' })).toEqual([]);
+  });
+});
+
+describe('listUnreadBlocks', () =>
+{
+  it('answers one line for each reason with the same fix, and the fix below it', () =>
+  {
+    expect(listUnreadBlocks('Could not read 4 packages', [
+      { nameText: 'first', reason: 'It broke.', fix: 'Run `bell check`.' },
+      { nameText: 'second', reason: 'It is gone.', fix: 'Run `bell check`.' },
+      { nameText: 'third', reason: 'It broke.', fix: 'Run `bell check`.' },
+      { nameText: 'fourth', reason: 'It broke.', fix: 'Wait.' },
+    ])).toEqual([
+      buildStatus({
+        state: 'attention',
+        title: 'Could not read 4 packages',
+        lines: [
+          'first, third: It broke.',
+          parseAsideProse('Fix: Run `bell check`.'),
+          'second: It is gone.',
+          parseAsideProse('Fix: Run `bell check`.'),
+          'fourth: It broke.',
+          parseAsideProse('Fix: Wait.'),
+        ],
+      }),
+    ]);
+  });
+
+  it('answers no block without an entry', () =>
+  {
+    expect(listUnreadBlocks('Could not read 0 packages', [])).toEqual([]);
   });
 });
 

@@ -13,6 +13,7 @@ import type { CapabilitiesResult, ListedPackage } from '../resolve/capabilities/
 import type { CapabilityReview, GainedPackage } from '../resolve/capabilities/capability-review.ts';
 import type { UnansweredPackage } from '../resolve/locked-versions.ts';
 import type { Block, OutputReader, RichText, TreeNode } from './blocks.ts';
+import type { UnreadEntry } from './finding-blocks.ts';
 
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
@@ -20,8 +21,9 @@ import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
 import { formatSourcePlace } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, parseAsideProse, shouldShowDetail } from './blocks.ts';
-import { listFindingBlocks } from './finding-blocks.ts';
+import { listFindingBlocks, listUnreadBlocks } from './finding-blocks.ts';
 import { formatPackageCount, listUncheckedBlocks } from './install-report.ts';
+import { formatPackageMove } from './package-changes.ts';
 
 const capabilityTexts: Record<Capability, string> = {
   'any-io': 'any IO',
@@ -159,26 +161,14 @@ const buildListedPackageText = (listed: ListedPackage): RichText =>
     : versionText;
 };
 
-// One line for each reason, with every package it holds for and its fix.
-const listUnreadBlocks = (unread: UnansweredPackage[]): Block[] =>
+const listUnreadPackageBlocks = (unread: UnansweredPackage[]): Block[] =>
 {
-  const groups = Map.groupBy(unread, (entry) => `${entry.error.message}\n${entry.error.fix}`);
-
-  return listFindingBlocks({
-    state: 'attention',
-    items: [...groups.values()],
-    formatTitle: () => `Could not read what ${formatPackageCount(unread.length)} may do`,
-    buildLines: (group) =>
-    {
-      const namesText = group.map((entry) => formatPackageDisplayName(entry.name)).join(', ');
-
-      return group.slice(0, 1).flatMap((entry): RichText[] =>
-      {
-        return [`${namesText}: ${entry.error.message}`, parseAsideProse(`Fix: ${entry.error.fix}`)];
-      });
-    },
-    note: null,
+  const entries = unread.map(({ name, error }): UnreadEntry =>
+  {
+    return { nameText: formatPackageDisplayName(name), reason: error.message, fix: error.fix };
   });
+
+  return listUnreadBlocks(`Could not read what ${formatPackageCount(unread.length)} may do`, entries);
 };
 
 export const listCapabilitiesBlocks = (result: CapabilitiesResult, reader: OutputReader): Block[] =>
@@ -193,7 +183,7 @@ export const listCapabilitiesBlocks = (result: CapabilitiesResult, reader: Outpu
 
   return [
     { kind: 'tree', roots: roots },
-    ...listUnreadBlocks(result.unread),
+    ...listUnreadPackageBlocks(result.unread),
     ...listUncheckedBlocks(result.unchecked),
     buildNote(buildAside('The compiler never says whether a package reads the environment or starts threads')),
   ];
@@ -215,7 +205,7 @@ const formatGainedPackage = (gained: GainedPackage): string =>
 
   return gained.previousVersion === gained.version
     ? `${versionText}, with other sources in or below it`
-    : `${formatPackageVersionDisplayName(gained.name, gained.previousVersion)} → ${gained.version}`;
+    : formatPackageMove(gained.name, gained.previousVersion, gained.version);
 };
 
 // null for a gain another one of the package speaks for.
@@ -266,7 +256,7 @@ export const listCapabilityReviewBlocks = (review: CapabilityReview): Block[] =>
         'A capability is no fault. Look at the function before you trust the version; `bell capabilities --verbose` names each one',
       ),
     }),
-    ...listUnreadBlocks(review.unread),
+    ...listUnreadPackageBlocks(review.unread),
   ];
 };
 

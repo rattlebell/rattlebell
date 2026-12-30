@@ -73,6 +73,37 @@ export const listGroupedFindingBlocks = <TItem>(params: {
   });
 };
 
+// A package a review could not judge.
+export type UnreadEntry = {
+  // How the review names the package.
+  nameText: string;
+  reason: string;
+  // A sentence, which can hold a command in backticks.
+  fix: string;
+};
+
+// One line for each reason, with every package it holds for and its fix.
+export const listUnreadBlocks = (title: string, entries: UnreadEntry[]): Block[] =>
+{
+  const groups = Map.groupBy(entries, (entry) => `${entry.reason}\n${entry.fix}`);
+
+  return listFindingBlocks({
+    state: 'attention',
+    items: [...groups.values()],
+    formatTitle: () => title,
+    buildLines: (group) =>
+    {
+      const namesText = group.map((entry) => entry.nameText).join(', ');
+
+      return group.slice(0, 1).flatMap((entry): RichText[] =>
+      {
+        return [`${namesText}: ${entry.reason}`, parseAsideProse(`Fix: ${entry.fix}`)];
+      });
+    },
+    note: null,
+  });
+};
+
 // The status bell exits with for what a command found: 2 for something broken, 3 where all of it only needs attention.
 // A script lets the second pass and stops at the first.
 export const getFindingsExitStatus = (states: StatusState[]): 0 | 2 | 3 =>
