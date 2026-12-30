@@ -4,6 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
 import type { ProgramMachine } from '../resolve/published-program.ts';
+import type { TestCommandText } from '../resolve/test-choice.ts';
 
 import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
@@ -74,11 +75,11 @@ export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
 export type ProgramRouteKind = ProgramRoute['kind'];
 
-// How an error names the command that runs the Rattle compiler on this machine. Keep build options and --list on a
-// mutation preview so that a suggested retry does not start proving changes.
+// How an error names the command that runs the Rattle compiler on this machine. A retry of a
+// listing must keep --list so it cannot start running tests or proving changes.
 export type CompilerCommandText =
   | BuildCommand['text']
-  | `bell test${'' | ' --release'}${'' | ` --jobs ${number}`}`
+  | TestCommandText
   | 'bell mutate --list'
   | `bell ${CommandName}`;
 

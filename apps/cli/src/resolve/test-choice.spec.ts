@@ -217,6 +217,7 @@ describe('chooseTestTarget', () =>
     };
 
     return chooseTestTarget({
+      input: buildInput({}),
       targetOption: params.targetOption,
       project: buildProject({
         rootFilePath: params.rootFilePath ?? 'src/lib.rt',

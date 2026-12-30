@@ -13,7 +13,7 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { TestCommandText } from '../resolve/test-choice.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -28,7 +28,7 @@ import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { formatTestJUnit } from '../output/test-junit.ts';
 import { formatFailureOrigin, formatFailureTitle, listTestBlocks } from '../output/test-report.ts';
 import { splitForeignLines } from '../resolve/answer-text.ts';
-import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
+import { chooseTestTarget, formatTestCommand, parseTestCall } from '../resolve/test-choice.ts';
 import {
   buildProjectSourcesTexts,
   buildRejectedSourcesError,
@@ -40,13 +40,6 @@ const COMMAND_TEXT = 'bell test';
 
 // Keep a misplaced count from asking for thousands of workers.
 const TEST_JOBS_MAX = 256;
-
-const getTestCommandText = (release: boolean, jobs: number | null): CompilerCommandText =>
-{
-  const command = release ? 'bell test --release' : COMMAND_TEXT;
-
-  return jobs === null ? command : `${command} --jobs ${jobs}`;
-};
 
 const loadProjectTestFiles = (projectFolderPath: string): Promise<BellResult<PackageTestFiles>> =>
 {
@@ -60,6 +53,7 @@ const loadProjectTestFiles = (projectFolderPath: string): Promise<BellResult<Pac
 const runTests = async (params: {
   context: CommandContext;
   opened: OpenedBuildRun;
+  commandText: TestCommandText;
   release: boolean;
   jobs: number | null;
   testFiles: PackageTestFiles;
@@ -69,11 +63,11 @@ const runTests = async (params: {
 }): Promise<BellResult<TestOutcomeTested | TestOutcomeListed>> =>
 {
   const { project, proofSystem, run } = params.opened;
-  const commandText = getTestCommandText(params.release, params.jobs);
+  const { commandText } = params;
 
   const outcome = await params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
-    workFolder: { name: 'test', holderText: commandText },
+    workFolder: { name: 'test', holderText: COMMAND_TEXT },
     commandText: commandText,
     run: (workFolderPath) =>
     {
@@ -188,7 +182,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       return jobs;
     }
 
-    const commandText = getTestCommandText(input.options.release, jobs.value);
+    const commandText = formatTestCommand(input, call.value.targetOption);
     const opened = await openTestRun({ context: context, commandText: commandText });
 
     if (!opened.success)
@@ -205,6 +199,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     }
 
     const target = chooseTestTarget({
+      input: input,
       targetOption: call.value.targetOption,
       project: run.project,
       testFiles: testFiles.value,
@@ -226,6 +221,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     const tested = await runTests({
       context: context,
       opened: opened.value,
+      commandText: commandText,
       release: input.options.release,
       jobs: jobs.value,
       testFiles: testFiles.value,

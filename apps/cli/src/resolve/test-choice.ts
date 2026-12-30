@@ -8,6 +8,7 @@ import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contra
 import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { refuseArguments } from '../command.ts';
+import { listOptionWords, quoteShellArgument } from '../lib/shell-arguments.ts';
 import { chooseNamed } from './name-choice.ts';
 
 type TargetOptionLibrary = {
@@ -29,6 +30,44 @@ type TestCall = {
 };
 
 type TestCallInput = Parameters<Command<'test', unknown>['run']>[0];
+
+export type TestCommandText = 'bell test' | `bell test ${string}`;
+
+// Keep the selection and exit policy in a retry, even when correcting a target. Leave out the
+// report path and --overwrite so the suggested command cannot replace a file.
+export const formatTestCommand = (input: TestCallInput, target: TargetOption | null): TestCommandText =>
+{
+  const { options } = input;
+  const words = listOptionWords({ release: options.release, jobs: options.jobs });
+
+  if (target !== null)
+  {
+    words.push(target.name);
+
+    if ('text' in target)
+    {
+      words.push(quoteShellArgument(target.text));
+    }
+  }
+
+  if (options.doc === false)
+  {
+    words.push('--no-doc');
+  }
+
+  words.push(
+    ...listOptionWords({
+      'include-ignored': options['include-ignored'],
+      'ignored': options.ignored,
+      'list': options.list,
+      'fail-on-empty': options['fail-on-empty'],
+      'exact': options.exact,
+    }),
+    ...input.positionals.map(quoteShellArgument),
+  );
+
+  return words.length === 0 ? 'bell test' : `bell test ${words.join(' ')}`;
+};
 
 const listTargetOptions = (options: TestCallInput['options']): TargetOption[] =>
 {
@@ -152,7 +191,19 @@ const buildUnknownTargetError = (message: string, fix: string): BellResult<never
   return { success: false, error: { code: 'invalid-request', message: message, fix: fix } };
 };
 
-const chooseLibrary = (project: ProofProject, option: TargetOptionLibrary['name']): BellResult<TestTarget> =>
+const describeAllTests = (input: TestCallInput): string =>
+{
+  const action = input.options.list ? 'list' : 'run';
+  const filtered = input.positionals.length > 0 || input.options.ignored || input.options.doc === false;
+
+  return filtered ? `${action} matching tests across all targets` : `${action} every test`;
+};
+
+const chooseLibrary = (
+  project: ProofProject,
+  option: TargetOptionLibrary['name'],
+  input: TestCallInput,
+): BellResult<TestTarget> =>
 {
   const rootCrate = getRootCrate(project);
 
@@ -161,13 +212,17 @@ const chooseLibrary = (project: ProofProject, option: TargetOptionLibrary['name'
     ? { success: true, value: { kind: option === '--lib' ? 'library' : 'documentation' } }
     : buildUnknownTargetError(
       `${formatPackageDisplayName(rootCrate.name)} is a program, so it has no library to test.`,
-      `Run \`bell test --bin ${
-        getRootProgramName(rootCrate.name)
-      }\` for the tests of the program, or leave out \`${option}\` to run every test.`,
+      `Run \`${
+        formatTestCommand(input, { name: '--bin', text: getRootProgramName(rootCrate.name) })
+      }\` for the tests of the program, or leave out \`${option}\` to ${describeAllTests(input)}.`,
     );
 };
 
-const chooseTestedProgram = (project: ProofProject, wantedName: string): BellResult<TestTarget> =>
+const chooseTestedProgram = (
+  project: ProofProject,
+  wantedName: string,
+  input: TestCallInput,
+): BellResult<TestTarget> =>
 {
   const packageText = formatPackageDisplayName(getRootCrate(project).name);
   const [firstName, ...otherNames] = listProgramNames(project);
@@ -176,7 +231,9 @@ const chooseTestedProgram = (project: ProofProject, wantedName: string): BellRes
   {
     return buildUnknownTargetError(
       `${packageText} is a library without a program, so there is no program "${wantedName}" to test.`,
-      'Run `bell test --lib` for the tests of the library, or leave out `--bin` to run every test.',
+      `Run \`${formatTestCommand(input, { name: '--lib' })}\` for the tests of the library, or leave out \`--bin\` to ${
+        describeAllTests(input)
+      }.`,
     );
   }
 
@@ -184,7 +241,7 @@ const chooseTestedProgram = (project: ProofProject, wantedName: string): BellRes
     wantedName: wantedName,
     names: [firstName, ...otherNames],
     messageStart: `${packageText} has no program`,
-    formatCall: (name) => `bell test --bin ${name}`,
+    formatCall: (name) => formatTestCommand(input, { name: '--bin', text: name }),
     closestCallClause: '',
     unknownNameCode: 'invalid-request',
   });
@@ -194,7 +251,11 @@ const chooseTestedProgram = (project: ProofProject, wantedName: string): BellRes
     : programName;
 };
 
-const chooseTestFile = (testFileNames: TestFileName[], wantedName: string): BellResult<TestTarget> =>
+const chooseTestFile = (
+  testFileNames: TestFileName[],
+  wantedName: string,
+  input: TestCallInput,
+): BellResult<TestTarget> =>
 {
   const [firstName, ...otherNames] = testFileNames;
 
@@ -202,7 +263,9 @@ const chooseTestFile = (testFileNames: TestFileName[], wantedName: string): Bell
   {
     return buildUnknownTargetError(
       `The project has no test file "${wantedName}". It has no file of tests in tests/.`,
-      'Write one, such as tests/volume.rt for `bell test --test volume`, or leave out `--test` to run every test.',
+      `Write one, such as tests/volume.rt for \`${
+        formatTestCommand(input, { name: '--test', text: 'volume' })
+      }\`, or leave out \`--test\` to ${describeAllTests(input)}.`,
     );
   }
 
@@ -210,7 +273,7 @@ const chooseTestFile = (testFileNames: TestFileName[], wantedName: string): Bell
     wantedName: wantedName,
     names: [firstName, ...otherNames],
     messageStart: 'The project has no test file',
-    formatCall: (name) => `bell test --test ${name}`,
+    formatCall: (name) => formatTestCommand(input, { name: '--test', text: name }),
     closestCallClause: '',
     unknownNameCode: 'invalid-request',
   });
@@ -222,6 +285,7 @@ const chooseTestFile = (testFileNames: TestFileName[], wantedName: string): Bell
 
 // Where the call wants tests to run, as the project has it; null for every target.
 export const chooseTestTarget = (params: {
+  input: TestCallInput;
   targetOption: TargetOption | null;
   project: ProofProject;
   testFiles: PackageTestFiles;
@@ -236,10 +300,10 @@ export const chooseTestTarget = (params: {
   {
     case '--lib':
     case '--doc':
-      return chooseLibrary(params.project, params.targetOption.name);
+      return chooseLibrary(params.project, params.targetOption.name, params.input);
     case '--bin':
-      return chooseTestedProgram(params.project, params.targetOption.text);
+      return chooseTestedProgram(params.project, params.targetOption.text, params.input);
     case '--test':
-      return chooseTestFile(params.testFiles.found, params.targetOption.text);
+      return chooseTestFile(params.testFiles.found, params.targetOption.text, params.input);
   }
 };
