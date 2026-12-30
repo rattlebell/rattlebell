@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageTestFiles, ProofProject, TestTarget } from '@rattlebell/proof-system/proof-system';
 
-import { packageNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { testFileNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, buildSpecManifestCrate } from '../testing/project-crates.ts';
 import { chooseTestTarget, parseTestCall } from './test-choice.ts';
 
 type TestCallInput = Parameters<typeof parseTestCall>[0];
@@ -149,15 +150,9 @@ describe('parseTestCall', () =>
 const buildProject = (rootFilePath: string, programNames: string[]): ProofProject =>
 {
   const built = buildProofProject({
-    rootName: packageNameSchema.parse('acme__app'),
-    packages: [{ manifest: buildSpecCrateManifest({ name: 'acme__app', root: rootFilePath }), folderPath: '/app' }],
-    programs: {
-      found: programNames.map((name) =>
-      {
-        return { name: programNameSchema.parse(name), folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
-      }),
-      faults: [],
-    },
+    root: buildSpecManifestCrate(buildSpecCrateManifest({ name: 'acme__app', root: rootFilePath }), '/app'),
+    programs: { found: programNames.map((name) => buildSpecProgram(name)), faults: [] },
+    dependencies: [],
   });
 
   if (built.kind !== 'built')

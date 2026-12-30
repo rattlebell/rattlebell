@@ -3,14 +3,14 @@ import { join } from 'node:path';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { MANIFEST_FILE_NAME, MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof-project';
-import { CODE_FOLDER_NAME } from '@rattlebell/proof-system/source-folders';
+import { getCrateKind } from '@rattlebell/proof-system/proof-project';
+import { CODE_FOLDER_NAME, crateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { Project } from './project.ts';
 
-import { loadFolderPrograms } from './crate-manifests.ts';
 import { listFolderEntries, loadEntryStats } from './file-system.ts';
+import { loadFolderPrograms } from './installed-crates.ts';
 
 // The archive can carry all four files, but the tools of Rattle take only the one named by the manifest.
 export const reportOtherRoots = (root: string, paths: string[], report: ReportCommandEvent): void =>

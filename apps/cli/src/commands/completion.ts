@@ -56,7 +56,7 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
     }
     case 'programs':
     {
-      const { loadFolderPrograms } = await import('../lib/crate-manifests.ts');
+      const { loadFolderPrograms } = await import('../lib/installed-crates.ts');
       const { namePackagePrograms } = await import('@rattlebell/proof-system/proof-project');
       const programs = await loadFolderPrograms(folderPath);
 
@@ -65,13 +65,17 @@ const listProjectNames = async (project: Project, list: CompletionList): Promise
         return [];
       }
 
-      const { programNames } = namePackagePrograms({ manifest: manifest, programs: programs.value });
+      const { programNames } = namePackagePrograms({
+        packageName: manifest.name,
+        rootFilePath: manifest.root,
+        programs: programs.value,
+      });
 
       return [...new Set(programNames)];
     }
     case 'tests':
     {
-      const { loadPackageTestNames } = await import('@rattlebell/proof-system/package-tests');
+      const { loadPackageTestNames } = await import('@rattlebell/proof-system/package/tests');
       const { attemptFileSystemCall } = await import('../lib/file-system.ts');
       const names = await attemptFileSystemCall({
         action: 'read the test files of',

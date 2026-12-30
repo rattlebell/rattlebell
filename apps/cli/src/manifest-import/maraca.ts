@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { isLibraryCrateName } from '@rattlebell/contract/names';
-import { crateRootFileNames, listCrateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { crateRootFileNames, listCrateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 import { z } from 'zod';
 
 import type { NearKeys } from './foreign/keys.ts';

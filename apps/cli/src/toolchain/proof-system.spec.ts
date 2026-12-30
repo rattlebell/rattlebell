@@ -8,7 +8,7 @@ import type { BuildRun, ProjectRun, ProofRun, ProofSystem } from '@rattlebell/pr
 import type { CompilerCommandText, CompilerRouteContainer } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
 import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';

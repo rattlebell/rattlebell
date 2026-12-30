@@ -7,13 +7,17 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { projectRules } from '@rattlebell/proof-system/package/rules';
 import { describe, expect, it } from 'vitest';
+
+import type { LockedPackageSource } from './installed-crates.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { linkSpecPackages } from '../testing/linked-packages.ts';
 import {
   buildSpecCrateManifest,
+  buildSpecLockedPackage,
   buildSpecRegistryEntry,
   specAppLockfile as lockfile,
   specAppManifest as manifest,
@@ -21,7 +25,7 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadInstalledCrates } from './crate-manifests.ts';
+import { loadInstalledPackages } from './installed-crates.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './store.ts';
 
 const pathLockfile = lockfileFormat2Schema.parse({
@@ -97,46 +101,57 @@ const installSpecProjectBehindFile = async (projectLockfile: LockfileFormat2): P
   return projectFolderPath;
 };
 
-describe('loadInstalledCrates', () =>
+const buildLockedGeometry = (projectFolderPath: string, packageManifest: ProjectManifest): LockedPackageSource[] =>
 {
-  it('loads the project files and the manifest of each locked crate through its link', async () =>
+  return [
+    buildSpecLockedPackage({
+      projectFolderPath: projectFolderPath,
+      lockedName: 'geometry',
+      manifest: packageManifest,
+    }),
+  ];
+};
+
+describe('loadInstalledPackages', () =>
+{
+  it('loads the project files, and the manifest and the folder of the project and of each locked package', async () =>
   {
     const { projectFolderPath } = await installSpecProject({ manifestTexts: geometryTexts });
 
-    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toEqual({
+    expect(await loadInstalledPackages(projectFolderPath, 'bell check')).toEqual({
       success: true,
       value: {
         project: { folderPath: projectFolderPath, manifest: manifest },
         lockfile: lockfile,
-        crateManifests: { geometry: geometryManifest },
-        programs: { found: [], faults: [] },
+        rootSource: { manifest: manifest, folderPath: projectFolderPath, rules: projectRules },
+        lockedPackages: buildLockedGeometry(projectFolderPath, geometryManifest),
       },
     });
   });
 
-  it('loads the programs of the project, and none of a crate it depends on', async () =>
+  it('lists the locked packages in the order of the names the lockfile gives them', async () =>
   {
-    const { projectFolderPath, linkPath } = await installSpecProject({ manifestTexts: geometryTexts });
-
-    for (const programFolderPath of [join(projectFolderPath, 'bins/serve'), join(linkPath, 'bins/draw')])
-    {
-      await mkdir(join(programFolderPath, 'src'), { recursive: true });
-      await writeFile(join(programFolderPath, 'src/main.rt'), 'fn main() {}\n');
-    }
-
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
-
-    expect(installed.programs).toEqual({
-      found: [{ name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-      faults: [],
+    const { projectFolderPath } = await installSpecProject({
+      projectLockfile: lockfileFormat2Schema.parse({
+        ...lockfile,
+        packages: { units: buildSpecRegistryEntry([]), geometry: buildSpecRegistryEntry([]) },
+      }),
+      manifestTexts: { ...geometryTexts, units: JSON.stringify(buildSpecCrateManifest({ name: 'algebra' })) },
     });
+
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
+
+    expect(installed.lockedPackages.map(({ lockedName, source }) => [lockedName, source.manifest.name])).toEqual([
+      ['geometry', 'geometry'],
+      ['units', 'algebra'],
+    ]);
   });
 
   it('answers not-installed with the command to run again when a link holds no manifest', async () =>
   {
     const { projectFolderPath, linkPath } = await installSpecProject({ manifestTexts: {} });
 
-    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toEqual({
+    expect(await loadInstalledPackages(projectFolderPath, 'bell check')).toEqual({
       success: false,
       error: {
         code: 'not-installed',
@@ -165,7 +180,7 @@ describe('loadInstalledCrates', () =>
       },
     });
 
-    expect(getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'))).toEqual({
+    expect(getSpecError(await loadInstalledPackages(projectFolderPath, 'bell build'))).toEqual({
       code: 'not-installed',
       message: 'rattlebell.lock locks packages the project does not hold: units 1.1.0 (installed: 1.0.0).',
       fix: `Run \`bell install\` in ${projectFolderPath}, then run \`bell build\` again.`,
@@ -181,9 +196,9 @@ describe('loadInstalledCrates', () =>
     const changedManifest: ProjectManifest = buildSpecCrateManifest({ name: 'geometry', version: '1.7.0' });
     await writeFile(join(linkPath, 'rattlebell.json'), JSON.stringify(changedManifest));
 
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
-    expect(installed.crateManifests).toEqual({ geometry: changedManifest });
+    expect(installed.lockedPackages).toEqual(buildLockedGeometry(projectFolderPath, changedManifest));
   });
 
   it('takes the locked package from the store of another home', async () =>
@@ -201,9 +216,9 @@ describe('loadInstalledCrates', () =>
       await writeFile(join(folderPath, 'rattlebell.json'), JSON.stringify(geometryManifest));
     }
 
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
-    expect(installed.crateManifests).toEqual({ geometry: geometryManifest });
+    expect(installed.lockedPackages).toEqual(buildLockedGeometry(projectFolderPath, geometryManifest));
   });
 
   it('names a stale package before it reads its manifest', async () =>
@@ -214,7 +229,7 @@ describe('loadInstalledCrates', () =>
       manifestTexts: { geometry: '{ not json' },
     });
 
-    const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const error = getSpecError(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
     expect(error.code).toBe('not-installed');
     expect(error.message).toContain('geometry 1.2.0 (installed: 1.0.0)');
@@ -227,7 +242,7 @@ describe('loadInstalledCrates', () =>
     await mkdir(linkPath);
     await writeFile(join(linkPath, 'rattlebell.json'), geometryTexts.geometry);
 
-    const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const error = getSpecError(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
     expect(error.code).toBe('not-installed');
     expect(error.message).toContain('geometry 1.0.0 (not installed)');
@@ -237,7 +252,7 @@ describe('loadInstalledCrates', () =>
   {
     const projectFolderPath = await installSpecProjectBehindFile(lockfile);
 
-    const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const error = getSpecError(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
     expect(error.code).toBe('not-installed');
     expect(error.message).toContain('geometry 1.0.0 (not installed)');
@@ -249,9 +264,9 @@ describe('loadInstalledCrates', () =>
     const independentManifest = buildSpecCrateManifest({ name: 'app' });
     await writeFile(join(projectFolderPath, 'rattlebell.json'), JSON.stringify(independentManifest));
 
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
-    expect(installed.crateManifests).toEqual({});
+    expect(installed.lockedPackages).toEqual([]);
   });
 
   it('reads past a key of a registry crate that this release does not know', async () =>
@@ -260,9 +275,9 @@ describe('loadInstalledCrates', () =>
       manifestTexts: { geometry: JSON.stringify({ ...geometryManifest, later_key: true }) },
     });
 
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
-    expect(installed.crateManifests).toEqual({ geometry: geometryManifest });
+    expect(installed.lockedPackages).toEqual(buildLockedGeometry(projectFolderPath, geometryManifest));
   });
 
   it('refuses a key of a path crate that this release does not know', async () =>
@@ -272,7 +287,7 @@ describe('loadInstalledCrates', () =>
       manifestTexts: { geometry: JSON.stringify({ ...geometryManifest, later_key: true }) },
     });
 
-    const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const error = getSpecError(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
     expect(error.code).toBe('invalid-manifest');
     expect(error.message).toContain('later_key: unknown key');
@@ -288,16 +303,16 @@ describe('loadInstalledCrates', () =>
       manifestTexts: { geometry: JSON.stringify({ ...geometryManifest, rattle: SPEC_ANTHROPIC_COMMIT }) },
     });
 
-    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+    const installed = getSpecValue(await loadInstalledPackages(projectFolderPath, 'bell build'));
 
-    expect(installed.crateManifests).toEqual({ geometry: geometryManifest });
+    expect(installed.lockedPackages).toEqual(buildLockedGeometry(projectFolderPath, geometryManifest));
   });
 
   it('passes on any other failure of a manifest', async () =>
   {
     const { projectFolderPath } = await installSpecProject({ manifestTexts: { geometry: '{ not json' } });
 
-    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toMatchObject({
+    expect(await loadInstalledPackages(projectFolderPath, 'bell check')).toMatchObject({
       success: false,
       error: { code: 'invalid-manifest' },
     });

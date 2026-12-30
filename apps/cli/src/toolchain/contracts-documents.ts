@@ -10,8 +10,8 @@ import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits'
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareContracts } from '@rattlebell/contracts-comparison/compare-contracts';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
-import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
+import { getRootCrate, toDependencyCrate } from '@rattlebell/proof-system/proof-project';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
@@ -89,8 +89,9 @@ const buildDocument = async (
 
   const outcome = await params.proofSystem.loadContracts({
     ...params.run,
-    // Without programs, since they offer nothing and a fault of one would end the run.
-    project: { ...params.run.project, programs: noPackagePrograms },
+    // Without programs and without the internal crates no main crate uses, since they offer nothing and a fault of one
+    // would end the run.
+    project: { crates: params.run.project.crates.map(toDependencyCrate), programs: noPackagePrograms },
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,
   });

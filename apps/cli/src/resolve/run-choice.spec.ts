@@ -4,6 +4,7 @@ import type { RunCallRest } from './run-choice.ts';
 
 import { packageNameSchema, programNameSchema, scriptNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import {
   buildNameBesideProgramError,
@@ -145,13 +146,7 @@ describe('buildUnknownNameError', () =>
         {
           name: packageNameSchema.parse('acme__files'),
           version: versionSchema.parse('2.0.0'),
-          programs: {
-            found: [serve, programNameSchema.parse('migrate')].map((name) =>
-            {
-              return { name: name, folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
-            }),
-            faults: [],
-          },
+          programs: { found: [buildSpecProgram('serve'), buildSpecProgram('migrate')], faults: [] },
         },
         {
           name: packageNameSchema.parse('acme__http'),

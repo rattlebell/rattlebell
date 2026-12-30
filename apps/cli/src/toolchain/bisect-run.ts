@@ -1,11 +1,11 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageAtVersion } from '@rattlebell/contract/names';
-import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
 import type {
   CrateAnswer,
   InstalledProofToolchain,
   PackagePrograms,
+  ProofCrate,
   ProofProject,
 } from '@rattlebell/proof-system/proof-system';
 
@@ -40,12 +40,13 @@ import { join, resolve } from 'node:path';
 import { runAbortingOnInterrupt } from '@rattlebell/child-process/interrupt';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { dependencyRules, projectRules } from '@rattlebell/proof-system/package/rules';
 import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { OTHER_EARLIER_LOCKFILE_FIX } from '../lib/earlier-lockfile.ts';
 import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
+import { loadCratePrograms, loadSourceCrate } from '../lib/installed-crates.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { nameEachMissingDocument } from '../lib/offline.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
@@ -102,10 +103,12 @@ type PlannedBisect = {
   endVersions: LockedRegistryVersion[];
 };
 
+// Read from the folder of each package itself, since a copy holds nothing of an entry of crates/ or bins/ that is no
+// crate, such as one a fault names.
 type CopiedSources = {
-  // The copies of the project and of each path dependency.
-  ownPackages: ProofPackage[];
-  // Of the folder of the project itself, since the copy holds nothing of an entry of bins/ that is no program.
+  // The project and each path dependency, each in the folder of its copy.
+  ownCrates: ProofCrate[];
+  // Of the project.
   programs: PackagePrograms;
 };
 
@@ -170,7 +173,7 @@ const formatProofBound = (plan: BisectPlan, proofMaxCount: number): string =>
     } proofs where one package is at fault; packages that fail only together, and proofs without an answer, add more.`;
 };
 
-const copyOwnPackage = async (ownPackage: ProofPackage, toFolderPath: string): Promise<BellResult<ProofPackage>> =>
+const copyOwnCrate = async (ownCrate: ProofCrate, toFolderPath: string): Promise<BellResult<ProofCrate>> =>
 {
   // A package without a source gets its folder too, which its crate names.
   const created = await createFolder({ folderPath: toFolderPath });
@@ -180,39 +183,57 @@ const copyOwnPackage = async (ownPackage: ProofPackage, toFolderPath: string): P
     return created;
   }
 
-  const copied = await copySourceFiles({ fromFolderPath: ownPackage.folderPath, toFolderPath: toFolderPath });
+  const copied = await copySourceFiles({ fromFolderPath: ownCrate.folderPath, toFolderPath: toFolderPath });
 
-  return copied.success
-    ? { success: true, value: { manifest: ownPackage.manifest, folderPath: toFolderPath } }
-    : copied;
+  return copied.success ? { success: true, value: { ...ownCrate, folderPath: toFolderPath } } : copied;
 };
 
-const copyOwnPackages = async (
+const copyOwnCrates = async (
   params: BisectParams,
   workFolderPath: string,
 ): Promise<BellResult<CopiedSources>> =>
 {
-  const root: ProofPackage = { manifest: params.inputs.root, folderPath: params.projectFolderPath };
-  const locals = Object.values(params.inputs.locals).map((local): ProofPackage =>
+  const locals = await collectEachResult(Object.values(params.inputs.locals), (local) =>
   {
-    return { manifest: local.manifest, folderPath: resolve(params.projectFolderPath, local.path) };
+    return loadSourceCrate({
+      manifest: local.manifest,
+      folderPath: resolve(params.projectFolderPath, local.path),
+      rules: dependencyRules,
+    });
   });
-  const programs = await loadFolderPrograms(params.projectFolderPath);
+
+  if (!locals.success)
+  {
+    return locals;
+  }
+
+  const root = await loadSourceCrate({
+    manifest: params.inputs.root,
+    folderPath: params.projectFolderPath,
+    rules: projectRules,
+  });
+
+  if (!root.success)
+  {
+    return root;
+  }
+
+  const programs = await loadCratePrograms(root.value, projectRules);
 
   if (!programs.success)
   {
     return programs;
   }
 
-  const ownPackages = await collectEachResult([root, ...locals], (ownPackage) =>
+  const ownCrates = await collectEachResult([root.value, ...locals.value], (ownCrate) =>
   {
     // The name of a package is a folder name, and a project holds each name once.
-    return copyOwnPackage(ownPackage, join(workFolderPath, 'sources', ownPackage.manifest.name));
+    return copyOwnCrate(ownCrate, join(workFolderPath, 'sources', ownCrate.name));
   });
 
-  return ownPackages.success
-    ? { success: true, value: { ownPackages: ownPackages.value, programs: programs.value } }
-    : ownPackages;
+  return ownCrates.success
+    ? { success: true, value: { ownCrates: ownCrates.value, programs: programs.value } }
+    : ownCrates;
 };
 
 // The packages that stand past their start, in the order of the plan.
@@ -287,7 +308,7 @@ const loadStateProject = async (params: {
   return loadStoredProject({
     context: params.run.params.context,
     versions: listLockedRegistryVersions(params.lockfile),
-    ownPackages: params.run.ownPackages,
+    ownCrates: params.run.ownCrates,
     rootName: params.run.params.inputs.root.name,
     loadPrograms: () => Promise.resolve({ success: true, value: params.run.programs }),
     commandText: BISECT_COMMAND_TEXT,
@@ -680,7 +701,7 @@ export const bisectProject = async (params: BisectParams): Promise<BellResult<Bi
       jobName: 'bisect',
       run: async (workFolderPath) =>
       {
-        const copied = await copyOwnPackages(params, workFolderPath);
+        const copied = await copyOwnCrates(params, workFolderPath);
 
         if (!copied.success)
         {

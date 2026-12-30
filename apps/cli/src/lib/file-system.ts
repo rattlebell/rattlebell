@@ -26,6 +26,7 @@ import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:pat
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
+import { buildFileSystemError } from './file-system-error.ts';
 import { formatByteSize } from './format-byte-size.ts';
 
 // Every failure of node:fs carries the code of the system; an error without one is a bug and stays thrown.
@@ -52,17 +53,13 @@ export const attemptFileSystemCall = async <T>(params: {
     return outcome;
   }
 
-  const systemCode = outcome.error.code;
-
   return {
     success: false,
-    error: {
-      code: 'file-system-failed',
-      message: `rattlebell could not ${params.action} ${params.path}: the file system answered ${systemCode}.`,
-      // Without the action and the path, which can name a file of a package.
-      fix:
-        `Find why the file system answered ${systemCode} for the path the message names, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
-    },
+    error: buildFileSystemError({
+      action: params.action,
+      path: params.path,
+      systemCode: outcome.error.code,
+    }),
   };
 };
 

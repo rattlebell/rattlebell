@@ -9,6 +9,7 @@ import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { LintResult } from './lint.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -109,16 +110,12 @@ describe('lintCommand', () =>
 
   it('ends with the errors of the compiler where it rejects the sources, since it lints none of them then', async () =>
   {
-    const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem({
-        kind: 'sources-rejected',
-        errors: [{
-          crateName: packageNameSchema.parse('geometry'),
-          message: 'expected `;`',
-          place: { path: 'src/lib.rt', line: 3, column: 7 },
-        }],
-      }),
+    const rejected = buildSpecSourcesRejected({
+      crateName: 'geometry',
+      message: 'expected `;`',
+      place: { path: 'src/lib.rt', line: 3, column: 7 },
     });
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(rejected.value) });
 
     expect(getSpecError(await lintCommand.run(INPUT, project.context))).toEqual({
       code: 'build-failed',

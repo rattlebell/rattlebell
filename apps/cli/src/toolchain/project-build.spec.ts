@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { BuildOutcome, BuildRun } from '@rattlebell/proof-system/proof-system';
 
-import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
@@ -66,13 +67,9 @@ describe('buildPrograms', () =>
 {
   it('words rejected sources as its caller says', async () =>
   {
-    const error = await loadSpecBuildError({
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [{ crateName: packageNameSchema.parse('serve'), message: 'expected `;`', place: null }],
-      },
-    });
+    const error = await loadSpecBuildError(
+      buildSpecSourcesRejected({ crateName: 'serve', message: 'expected `;`' }),
+    );
 
     expect(error).toEqual({
       code: 'build-failed',
@@ -146,10 +143,7 @@ describe('buildOpenedProject', () =>
         dependency: {
           name: httpManifest.name,
           version: httpManifest.version,
-          programs: {
-            found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-            faults: [],
-          },
+          programs: { found: [buildSpecProgram('serve')], faults: [] },
         },
       }),
     );
@@ -321,13 +315,9 @@ describe('buildOpenedProject', () =>
       proofSystem: createSpecProofSystem({
         buildProject: () =>
         {
-          return Promise.resolve({
-            success: true,
-            value: {
-              kind: 'sources-rejected',
-              errors: [{ crateName: testCase.crateName, message: 'expected `;`', place: null }],
-            },
-          });
+          return Promise.resolve(
+            buildSpecSourcesRejected({ crateName: testCase.crateName, message: 'expected `;`' }),
+          );
         },
       }),
     });

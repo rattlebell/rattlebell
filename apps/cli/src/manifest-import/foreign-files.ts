@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
-import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { crateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 
 import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage, ForeignRoot } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';

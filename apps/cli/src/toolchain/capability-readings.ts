@@ -3,7 +3,7 @@ import type { BellError, BellResult, Result } from '@rattlebell/contract/errors'
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
-import type { ProofPackage } from '@rattlebell/proof-system/proof-project';
+import type { ProofCrateSource } from '@rattlebell/proof-system/proof-crate';
 import type {
   CrateFunction,
   InstalledToolchain,
@@ -16,8 +16,9 @@ import { resolve } from 'node:path';
 import { runNotingInterrupt } from '@rattlebell/child-process/interrupt';
 import { buildCapabilityReading } from '@rattlebell/contract/capabilities';
 import { findOwnEntry, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
-import { buildProofProject, getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
+import { dependencyRules } from '@rattlebell/proof-system/package/rules';
+import { buildProofProject, getRootCrate, toDependencyCrate } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
@@ -30,6 +31,7 @@ import type { SourcesTexts } from './project-build.ts';
 import type { OpenedBuildRun, ToolchainRun } from './project-run.ts';
 
 import { formatCount } from '../lib/format-count.ts';
+import { loadSourceCrate } from '../lib/installed-crates.ts';
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadStoredPackage } from '../lib/stored-package.ts';
 import { startTimeBound, toWholeSeconds } from '../lib/time-bound.ts';
@@ -87,6 +89,8 @@ type ReadingRuns = {
 type ReadingGraph = {
   reads: PackageReads;
   sources: Map<PackageName, LockedSources>;
+  // The project itself, where it is one of the packages; null for a graph of locked packages alone.
+  projectName: PackageName | null;
   getProject: (rootName: PackageName) => ProofProject;
   // Where the compiler rejects the project of this root.
   getSourcesTexts: (rootCrate: ProofCrate) => SourcesTexts;
@@ -158,7 +162,11 @@ const readOpenPackages = async (runs: ReadingRuns, graph: ReadingGraph): Promise
     const project = graph.getProject(rootName);
     const outcome = await runs.toolchainRun.proofSystem.loadCrateFunctions({
       ...runs.toolchainRun.run,
-      project: project,
+      // The project itself as it is, so the digest of its sources is the one of a proof. Any other root as the packages
+      // above it get it, so its reading is the same whichever package a run starts from.
+      project: rootName === graph.projectName
+        ? project
+        : { ...project, crates: project.crates.map(toDependencyCrate) },
       workFolderPath: runs.workFolderPath,
       timeoutSeconds: leftSeconds === null ? null : toWholeSeconds(leftSeconds),
       isInterrupted: runs.isInterrupted,
@@ -238,9 +246,9 @@ const buildProjectGraph = (project: ProofProject, sources: ReadingGraph['sources
       dependencyNames: new Map(project.crates.map((crate) => [crate.name, crate.dependencyNames])),
     }),
     sources: sources,
+    projectName: projectName,
     getProject: (rootName) =>
     {
-      // The project as it is, so the digest of its sources is the one of a proof.
       return rootName === projectName
         ? project
         : buildDependencyProofProject(project, { name: rootName, programs: noPackagePrograms });
@@ -343,11 +351,16 @@ const buildReadAgainFix = (params: LockedReadingParams): string =>
 // Why a package cannot be read, whose fix is the one of buildReadAgainFix.
 type LockedFault = Pick<BellError, 'code' | 'message'>;
 
-const loadLockedPackage = async (params: LockedReadingParams, locked: {
+type LockedGraphEntry = {
   name: PackageName;
   entry: LockedPackage;
   locals: LockedGraph['locals'];
-}): Promise<Result<ProofPackage, LockedFault>> =>
+};
+
+const loadLockedSource = async (
+  params: LockedReadingParams,
+  locked: LockedGraphEntry,
+): Promise<Result<ProofCrateSource, LockedFault>> =>
 {
   if (locked.entry.source === 'path')
   {
@@ -363,7 +376,11 @@ const loadLockedPackage = async (params: LockedReadingParams, locked: {
       }
       : {
         success: true,
-        value: { manifest: local.manifest, folderPath: resolve(params.files.project.folderPath, local.path) },
+        value: {
+          manifest: local.manifest,
+          folderPath: resolve(params.files.project.folderPath, local.path),
+          rules: dependencyRules,
+        },
       };
   }
 
@@ -376,7 +393,7 @@ const loadLockedPackage = async (params: LockedReadingParams, locked: {
   switch (stored.kind)
   {
     case 'loaded':
-      return { success: true, value: stored.proofPackage };
+      return { success: true, value: stored.source };
     case 'unreadable':
       return { success: false, error: stored.error };
     case 'mismatched':
@@ -384,11 +401,19 @@ const loadLockedPackage = async (params: LockedReadingParams, locked: {
   }
 };
 
-const buildLockedProject = (
-  root: { name: PackageName; packages: ProofPackage[]; },
-): Result<ProofProject, LockedFault> =>
+const loadLockedCrate = async (
+  params: LockedReadingParams,
+  locked: LockedGraphEntry,
+): Promise<Result<ProofCrate, LockedFault>> =>
 {
-  const result = buildProofProject({ rootName: root.name, packages: root.packages, programs: noPackagePrograms });
+  const source = await loadLockedSource(params, locked);
+
+  return source.success ? loadSourceCrate(source.value) : source;
+};
+
+const buildLockedProject = (root: ProofCrate, dependencies: ProofCrate[]): Result<ProofProject, LockedFault> =>
+{
+  const result = buildProofProject({ root: root, programs: noPackagePrograms, dependencies: dependencies });
 
   switch (result.kind)
   {
@@ -447,14 +472,14 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
   const keptReadings = await loadKeptReadings({ store: params.context.store, names: names, sources: graph.sources });
   let reads = settleRead(started, keptReadings);
 
-  const listNamesOfRun = (rootName: PackageName): PackageName[] =>
+  const listNamesBelow = (rootName: PackageName): PackageName[] =>
   {
-    return [rootName, ...reads.namesBelow.get(rootName) ?? []];
+    return [...reads.namesBelow.get(rootName) ?? []];
   };
 
-  const proofPackages = new Map<PackageName, ProofPackage>();
+  const crates = new Map<PackageName, ProofCrate>();
 
-  for (const name of new Set(listOpenNames(reads).flatMap(listNamesOfRun)))
+  for (const name of new Set(listOpenNames(reads).flatMap((rootName) => [rootName, ...listNamesBelow(rootName)])))
   {
     const entry = findOwnEntry(graph.packages, name);
 
@@ -464,11 +489,11 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
       continue;
     }
 
-    const loaded = await loadLockedPackage(params, { name: name, entry: entry, locals: graph.locals });
+    const loaded = await loadLockedCrate(params, { name: name, entry: entry, locals: graph.locals });
 
     if (loaded.success)
     {
-      proofPackages.set(name, loaded.value);
+      crates.set(name, loaded.value);
     }
     else
     {
@@ -480,10 +505,14 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
 
   for (const rootName of listOpenNames(reads))
   {
-    const project = buildLockedProject({
-      name: rootName,
-      packages: listNamesOfRun(rootName).flatMap((name) => proofPackages.get(name) ?? []),
-    });
+    const root = crates.get(rootName);
+
+    if (root === undefined)
+    {
+      throw new Error(`The open package ${rootName} was not loaded.`);
+    }
+
+    const project = buildLockedProject(root, listNamesBelow(rootName).flatMap((name) => crates.get(name) ?? []));
 
     if (project.success)
     {
@@ -498,6 +527,7 @@ const prepareLockedGraph = async (params: LockedReadingParams, graph: LockedGrap
   return {
     reads: reads,
     sources: graph.sources,
+    projectName: null,
     getProject: (rootName) =>
     {
       const project = projects.get(rootName);
