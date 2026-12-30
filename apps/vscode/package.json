@@ -146,6 +146,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.dependents",
+        "title": "Show dependents of a package (bell tree --invert)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.why",
         "title": "Explain a dependency (bell why)",
         "category": "rattlebell",

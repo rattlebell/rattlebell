@@ -43,6 +43,22 @@ describe('buildBellArguments', () =>
     ]);
   });
 
+  it('shows the dependents of a package offline and passes the name as a positional argument', () =>
+  {
+    for (const name of ['@acme/http', 'indirect', '--help'])
+    {
+      expect(buildBellArguments({ kind: 'dependents', packageText: name }, 'https://registry.example')).toEqual([
+        'tree',
+        '--invert',
+        '--registry',
+        'https://registry.example',
+        '--offline',
+        '--',
+        name,
+      ]);
+    }
+  });
+
   it('keeps a typed name that looks like an option behind the separator for why', () =>
   {
     expect(buildBellArguments({ kind: 'why', packageText: '--help' }, DEFAULT_REGISTRY_URL).slice(-2))

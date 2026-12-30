@@ -87,10 +87,11 @@ const askBellCommand = async (kind: BellCommandKind): Promise<BellCommand | null
     case 'outdated':
     case 'tree':
       return { kind: kind };
+    case 'dependents':
     case 'why':
     {
       const text = findActiveDependency() ?? await window.showInputBox({
-        title: 'Explain a dependency (bell why)',
+        title: kind === 'why' ? 'Explain a dependency (bell why)' : 'Show dependents of a package (bell tree --invert)',
         prompt: 'The name of a direct or indirect dependency, such as @acme/http',
         validateInput: (value) => value.trim() === '' ? 'Name a package.' : null,
       });
@@ -190,7 +191,7 @@ export const runBellCommand = async (kind: BellCommandKind): Promise<void> =>
     // contributes.taskDefinitions declares no such type: it would offer one in tasks.json that nothing answers for.
     start.definition,
     workspace.getWorkspaceFolder(Uri.file(folderPath)) ?? TaskScope.Workspace,
-    `bell ${kind}`,
+    kind === 'dependents' ? 'bell tree --invert' : `bell ${kind}`,
     'rattlebell',
     new ProcessExecution(settings.bellPath, start.definition.arguments, { cwd: start.definition.folderPath }),
   );

@@ -190,6 +190,7 @@ type EditorRun = {
   proofRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
+  dependentsRecord: string | null;
   // Of the program the workspace names.
   workspaceBellRecord: string | null;
   registry: SpecRegistry;
@@ -409,6 +410,10 @@ case "$PWD" in
   done
   exit 1;;
 esac
+if [ "$1" = tree ] && [ "$2" = --invert ]; then
+  { pwd;printf '%s\\n' "$@"; } > '${recordFolder}/dependents.txt'
+  exit 0
+fi
 case "$1" in
 tree|why|test)
   { pwd;printf '%s\\n' "$@"; } > '${recordFolder}'/"$1".txt
@@ -558,6 +563,7 @@ ${outputChunks.join('')}`);
     proofRecord: await readFileText(join(recordFolder, 'proofs.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
+    dependentsRecord: await readFileText(join(recordFolder, 'dependents.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
     registry: registry,
     workspaceRegistry: workspaceRegistry,
@@ -766,7 +772,7 @@ serve
 ${run.registry.url}
 `);
   expect(run.report.installExitCodes).toEqual([0]);
-  expect(run.report.graphExitCodes).toEqual([0, 0]);
+  expect(run.report.graphExitCodes).toEqual([0, 0, 0]);
   expect(run.report.pairedExitCodes).toEqual([0, 0]);
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);
@@ -780,6 +786,15 @@ tree
 --registry
 ${run.registry.url}
 --offline
+`);
+  expect(run.dependentsRecord).toBe(`${run.workspacePath}
+tree
+--invert
+--registry
+${run.registry.url}
+--offline
+--
+@acme/local
 `);
   expect(run.whyRecord).toBe(`${run.workspacePath}
 why
@@ -815,6 +830,7 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.bellRecord).toBeNull();
   expect(run.treeRecord).toBeNull();
   expect(run.whyRecord).toBeNull();
+  expect(run.dependentsRecord).toBeNull();
   expect(run.workspaceBellRecord).toBeNull();
   expectEditorHelp(run);
   expectNamesAlone(run);

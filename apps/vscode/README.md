@@ -20,9 +20,10 @@ From the Command Palette, choose a command to run in a visible terminal.
 - `rattlebell: Add a dependency (bell add)`
 - `rattlebell: List the outdated dependencies (bell outdated)`
 - `rattlebell: Show the dependency tree (bell tree)`
+- `rattlebell: Show dependents of a package (bell tree --invert)`
 - `rattlebell: Explain a dependency (bell why)`
 
-To see why a package is in the tree, put the cursor on its name or value in `rattlebell.json` and choose **Explain a dependency**. With no single entry selected, the command asks for a package name. You can also name an indirect dependency there.
+Put the cursor on a package name or its value in `rattlebell.json`. Choose **Show dependents of a package** to see which packages use it, or **Explain a dependency** to see every chain that leads to it. With no single entry selected, either command asks for a package name. You can also name an indirect dependency there.
 
 From **Tasks: Run Task**, choose rattlebell to build, test, check, prove, lint or check the formatting of a project. The extension offers tasks for each trusted local workspace folder with a `rattlebell.json` at its root. **Tasks: Run Build Task** and **Tasks: Run Test Task** also offer `bell build` and `bell test` for the whole project and for each program. See [Project tasks](https://rattlebell.com/docs/vscode#project-tasks) to set a default or choose one program with `"bin": "serve"`.
 

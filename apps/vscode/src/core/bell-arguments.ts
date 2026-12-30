@@ -16,6 +16,8 @@ export const buildBellArguments = (command: BellCommand, registryOrigin: string)
       return [command.kind, ...registryArguments, '--', command.packageText];
     case 'tree':
       return [command.kind, ...registryArguments, '--offline'];
+    case 'dependents':
+      return ['tree', '--invert', ...registryArguments, '--offline', '--', command.packageText];
     case 'why':
       return [command.kind, ...registryArguments, '--offline', '--', command.packageText];
   }
