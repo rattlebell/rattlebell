@@ -99,7 +99,7 @@ What changed from geometry 2.0.0 to 2.1.0:
   geometry 2.1.0 promises less than 2.0.0, or asks for more
     Unchanged: 12 functions, 1 type
   This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-  Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause names
+  Not compared: constants, statics, type aliases, traits, macros, what another crate declares, and the definitions a clause names
 
 Versions tried:
   geometry 2.1.0, yaml 1.4.0: refused
@@ -125,8 +125,8 @@ ${GEOMETRY_GOAL_PERSON}
       Unchanged: 12 functions, 1 type
 
     This compares texts and proves nothing: whether a new clause implies the old one stays unknown
-    Not compared: constants, statics, type aliases, traits, macros, and the definitions a clause
-    names
+    Not compared: constants, statics, type aliases, traits, macros, what another crate declares,
+    and the definitions a clause names
 
 ${REST_PERSON}
 

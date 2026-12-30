@@ -8,6 +8,7 @@ import { noPackagePrograms } from './package/programs.ts';
 import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from './proof-crate.fixtures.ts';
 import {
   buildProofProject,
+  findInternalCrateOfPath,
   getCrateKind,
   listDependencyNamesAboveMain,
   listEntryErrors,
@@ -150,59 +151,29 @@ describe('buildProofProject', () =>
   });
 
   it.each([
-    { kind: 'library' as const, rootFilePath: 'src/lib.rt', mostBeside: 32 },
-    { kind: 'program' as const, rootFilePath: 'src/main.rt', mostBeside: 31 },
-  ])('takes $mostBeside programs beside $rootFilePath, and none of more', ({ mostBeside, ...rootFields }) =>
-  {
-    const programs = Array.from({ length: mostBeside + 1 }, (_, index) => buildSpecProgram(`tool_${index}`));
-    const buildPrograms = (found: typeof programs): unknown =>
     {
-      const result = buildProofProject({
-        root: buildSpecCrate('acme__app', rootFields),
-        programs: { found: found, faults: ['a fault of the folder'] },
-        dependencies: [],
-      });
-
-      return result.kind === 'built' ? result.project.programs : result;
-    };
-
-    expect(buildPrograms(programs.slice(1))).toEqual({ found: programs.slice(1), faults: ['a fault of the folder'] });
-    expect(buildPrograms(programs)).toEqual({
-      found: [],
-      faults: ['a fault of the folder', 'the package has 33 programs, and at most 32 are allowed'],
-    });
-  });
-
-  it.each([
-    {
-      title: 'a program beside a root program of its name is a fault',
+      title: 'a program, the one of its root file first',
       root: buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt' }),
-      faults: ['src/main.rt and bins/app are both the program app, and each needs a name of its own'],
-      programNames: ['app', 'serve', 'app'],
+      programNames: ['app', 'serve'],
     },
-    {
-      title: 'a program beside a library of its name is none',
-      root: buildSpecCrate('acme__app'),
-      faults: [],
-      programNames: ['serve', 'app'],
-    },
-  ])('says that $title, before the build as well as for it', (testCase) =>
+    { title: 'a library', root: buildSpecCrate('acme__app'), programNames: ['serve'] },
+  ])('takes the programs of the root as they are, and names those of $title', ({ root, programNames }) =>
   {
-    const programs = { found: [buildSpecProgram('serve'), buildSpecProgram('app')], faults: [] };
-    const result = buildProofProject({ root: testCase.root, programs: programs, dependencies: [] });
+    const programs = { found: [buildSpecProgram('serve')], faults: ['a fault of the folder'] };
+    const result = buildProofProject({ root: root, programs: programs, dependencies: [] });
 
     if (result.kind !== 'built')
     {
       throw new Error(`The project ends in the fault ${result.kind}.`);
     }
 
-    expect(result.project.programs).toEqual({ found: programs.found, faults: testCase.faults });
-    expect(listProgramNames(result.project)).toEqual(testCase.programNames);
+    expect(result.project.programs).toEqual(programs);
+    expect(listProgramNames(result.project)).toEqual(programNames);
     expect(namePackagePrograms({
-      packageName: testCase.root.name,
-      rootFilePath: testCase.root.rootFilePath,
+      packageName: root.name,
+      rootFilePath: root.rootFilePath,
       programs: programs,
-    })).toEqual({ programNames: testCase.programNames, programs: result.project.programs });
+    })).toEqual({ programNames: programNames, programs: programs });
   });
 });
 
@@ -245,6 +216,23 @@ describe('toDependencyCrate', () =>
         faults: ['a fault of the folder'],
       },
     });
+  });
+});
+
+describe('findInternalCrateOfPath', () =>
+{
+  const code = buildSpecInternalCrate('acme__http___code');
+  const codec = buildSpecInternalCrate('acme__http___codec');
+  const crate = buildSpecCrate('acme__http', { internalCrates: { found: [code, codec], faults: [] } });
+
+  it.each([
+    { path: 'crates/code/src/lib.rt', internalCrate: code },
+    { path: 'crates/codec/src/lib.rt', internalCrate: codec },
+    { path: 'src/lib.rt', internalCrate: null },
+    { path: 'bins/serve/src/main.rt', internalCrate: null },
+  ])('says which internal crate holds $path, if any', ({ path, internalCrate }) =>
+  {
+    expect(findInternalCrateOfPath(crate, path)).toBe(internalCrate);
   });
 });
 

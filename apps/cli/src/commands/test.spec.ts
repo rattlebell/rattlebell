@@ -25,6 +25,7 @@ import { buildErrorBlocks } from '../output/error-view.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecPerson, drawSpecPlain, drawSpecResult } from '../testing/drawn-output.ts';
+import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/internal-crates.ts';
 import { buildSpecCrateManifest, specTestingAppLockfile, specTestingPin } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
@@ -306,6 +307,19 @@ describe('testCommand', () =>
     });
   });
 
+  it('runs the tests of the internal crates of a program with --lib', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]), { projectManifest: programManifest });
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    const result = getSpecValue(await testCommand.run(buildInput({ lib: true }), project.context));
+
+    expect(project.proofSystem.testRuns).toMatchObject([
+      { target: { kind: 'library' }, project: specInternalCratesProject },
+    ]);
+    expect(result.target).toEqual({ kind: 'library' });
+  });
+
   it('answers a failed test with the exit status 2, and all it printed under --json', async () =>
   {
     const longFailedTest: TestAnswer = {
@@ -496,6 +510,31 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
     expect(project.proofSystem.testRuns).toEqual([]);
   });
 
+  it('names the fault of crates/ where it can be why a program has no library', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([]), { projectManifest: programManifest });
+    await writeProjectFile(project, 'crates/codec/lib.rt');
+
+    const error = getSpecError(await testCommand.run(buildInput({ lib: true }), project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('the folder "crates/codec" holds no regular file at src/lib.rt');
+    expect(project.proofSystem.testRuns).toEqual([]);
+  });
+
+  it('names the folder of an internal crate the sources miss', async () =>
+  {
+    const project = await setUp(buildSpecSourcesRejected({
+      crateName: 'app',
+      message: 'nothing named `app___wire` is in scope',
+      unknownInternalCrateName: 'app___wire',
+    }));
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    expect(getSpecError(await testCommand.run(buildInput(), project.context)).fix)
+      .toMatch(/^app has no internal crate app___wire: .* the folder crates\/wire .* run `bell test` again\.$/u);
+  });
+
   it('leaves the faults of tests/ to the proof system in a run of everything', async () =>
   {
     const project = await setUp(buildTestedOutcome([]));
@@ -679,7 +718,7 @@ Nothing here is proved, as far as bell knows: \`bell prove\` tries it
 
   it.each<{ target: TestResult['target']; nameFilter: string | null; line: string; }>([
     { target: { kind: 'library' }, nameFilter: null, line: 'The library has no test yet' },
-    { target: { kind: 'documentation' }, nameFilter: null, line: 'The library has no example in its docs yet' },
+    { target: { kind: 'documentation' }, nameFilter: null, line: 'The docs have no example yet' },
     {
       target: { kind: 'program', name: programNameSchema.parse('serve') },
       nameFilter: null,

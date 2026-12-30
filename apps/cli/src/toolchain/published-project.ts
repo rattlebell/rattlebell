@@ -11,7 +11,7 @@ import type { PublishedPackageRequest, ResolvedPackage } from '../resolve/publis
 import type { StoredProjectParams } from './stored-project.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadCratePrograms } from '../lib/installed-crates.ts';
+import { loadCratePrograms } from '../lib/installed-packages.ts';
 import { nameEachMissingDocument, TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
 import { findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';

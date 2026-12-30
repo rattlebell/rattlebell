@@ -15,13 +15,16 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specInternalCratesProject, writeSpecInternalCrates } from '../testing/internal-crates.ts';
 import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
+  buildSpecGoalsAnswer,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specAcceptedAnswer,
   specDependencyRefusedAnswer,
+  specOpenGoal,
   specProofSystemIdentity,
   specRefusedAnswer,
   specTrustingAnswer,
@@ -145,6 +148,27 @@ describe('checkCommand', () =>
       provedBy: 'bell check',
       packages: crates,
     });
+  });
+
+  it('proves the internal crates of each package, and answers and counts per package', async () =>
+  {
+    const goal = { ...specOpenGoal, place: { path: 'crates/codec/src/lib.rt', line: 4, column: 5 } };
+    const crates = [
+      buildSpecCrateAnswer('geometry', specAcceptedAnswer),
+      buildSpecCrateAnswer('app', buildSpecGoalsAnswer([goal])),
+    ];
+    const proofSystem = createSpecProofSystem({
+      proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    await writeSpecInternalCrates(project.projectFolderPath);
+
+    const result = getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(proofSystem.proofRuns).toMatchObject([{ project: specInternalCratesProject }]);
+    expect(result.packages).toEqual(crates);
+    expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Proving 2 packages', progress: null });
+    expect(drawSpecResult(checkCommand, result).plain).toContain('  crates/codec/src/lib.rt:4:5 in scale: ');
   });
 
   it('removes its folder and passes on the error when the proof system fails', async () =>

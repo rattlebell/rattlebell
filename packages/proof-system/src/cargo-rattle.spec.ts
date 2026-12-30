@@ -627,7 +627,7 @@ describe('buildProject with a toolchain for a Mac', () =>
     expect(lines).toEqual(['warning: unused variable: `volume`']);
   });
 
-  it('checks the project after its programs where none of them reaches an internal crate', async () =>
+  it('checks the project after its programs where an internal crate is reached by none of them', async () =>
   {
     const run = await createMacRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
     const watched = watchCommands(succeed);

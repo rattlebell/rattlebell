@@ -10,7 +10,7 @@ import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { CompilerCommandText } from './host.ts';
 
-import { loadSourceCrate } from '../lib/installed-crates.ts';
+import { loadSourceCrate } from '../lib/installed-packages.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadStoredPackage } from '../lib/stored-package.ts';
 import { formatProjectFault } from '../resolve/proof-project.ts';

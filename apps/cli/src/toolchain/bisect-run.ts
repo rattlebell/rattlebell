@@ -46,7 +46,7 @@ import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
 import { OTHER_EARLIER_LOCKFILE_FIX } from '../lib/earlier-lockfile.ts';
 import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { loadCratePrograms, loadSourceCrate } from '../lib/installed-crates.ts';
+import { loadCratePrograms, loadSourceCrate } from '../lib/installed-packages.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { nameEachMissingDocument } from '../lib/offline.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';

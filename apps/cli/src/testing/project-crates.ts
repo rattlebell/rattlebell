@@ -3,7 +3,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageManifest } from '@rattlebell/proof-system/proof-project';
 import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { LockedPackageSource } from '../lib/installed-crates.ts';
+import type { LockedPackageSource } from '../lib/installed-packages.ts';
 import type { Project } from '../lib/project.ts';
 
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
@@ -105,7 +105,7 @@ export const buildSpecManifestCrate = (manifest: PackageManifest, folderPath: st
 
 const SPEC_INSTALLED_FOLDER_PATH = '/work/app';
 
-// As lib/installed-crates.ts lists a package behind its link in the project.
+// As lib/installed-packages.ts lists a package behind its link in the project.
 export const buildSpecLockedPackage = (params: {
   projectFolderPath: string;
   lockedName: string;

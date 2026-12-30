@@ -136,7 +136,8 @@ const chooseLibrary = (project: ProofProject, option: TargetOptionLibrary['name'
 {
   const rootCrate = getRootCrate(project);
 
-  return rootCrate.kind === 'library'
+  // Both targets mean the internal crates of the package too, which a program can have.
+  return rootCrate.kind === 'library' || rootCrate.internalCrates.found.length > 0
     ? { success: true, value: { kind: option === '--lib' ? 'library' : 'documentation' } }
     : buildUnknownTargetError(
       `${formatPackageDisplayName(rootCrate.name)} is a program, so it has no library to test.`,
