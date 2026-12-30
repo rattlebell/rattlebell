@@ -872,12 +872,19 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Change the code in small ways, prove each change again, and list those the contracts still accept.',
     usage:
-      'bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
+      'bell mutate [<function or file>...] [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
     options: {
       'list': {
         type: 'boolean',
         default: false,
         description: 'List the changes bell would select, without a proof or a proof kit.',
+      },
+      'shard': {
+        type: 'string',
+        default: null,
+        valueName: 'index/count',
+        description:
+          'Take one share of the changes, such as 1/3 for the first of three. Each share has its own limits.',
       },
       'max-mutants': {
         type: 'string',

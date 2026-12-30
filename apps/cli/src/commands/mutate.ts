@@ -1,12 +1,15 @@
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
 import type { Command } from '../command.ts';
-import type { BarPart, Block, OutputReader, StatusState } from '../output/blocks.ts';
+import type { BarPart, Block, OutputReader, RichText, StatusState } from '../output/blocks.ts';
 import type {
   ListedMutant,
   MutantOutcome,
   MutateResult,
   MutationList,
+  MutationReport,
+  MutationShard,
   ReportedMutant,
   UnmutatedFunction,
 } from '../resolve/mutation/mutant.ts';
@@ -17,6 +20,7 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS } from '@rattlebell/contract/commands';
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
+import { buildPositiveIntegerTextSchema } from '@rattlebell/contract/integer-text';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { refuseArguments } from '../command.ts';
@@ -37,6 +41,30 @@ import { openBuildRun, openProofRun, runProjectCommand } from '../toolchain/proj
 const MUTANT_COUNT_MAX = 1_000_000;
 
 const SOURCE_TEXT_MAX_LENGTH = 60;
+
+const shardNumber = buildPositiveIntegerTextSchema(MUTANT_COUNT_MAX);
+
+const parseShard = (text: string | null): BellResult<MutationShard | null> =>
+{
+  if (text === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const [indexText, countText, extra] = text.split('/');
+  const index = shardNumber.safeParse(indexText);
+  const count = shardNumber.safeParse(countText);
+
+  if (extra !== undefined || !index.success || !count.success || index.data > count.data)
+  {
+    return refuseArguments(
+      'mutate',
+      `--shard takes an index and a count, such as 1/3, with 1 <= index <= count <= ${MUTANT_COUNT_MAX}. Got: ${text}.`,
+    );
+  }
+
+  return { success: true, value: { index: index.data, count: count.data } };
+};
 
 type MutantState = MutantOutcome['state'] | 'untried';
 
@@ -138,14 +166,29 @@ const getSummaryState = (result: MutateResult, survivorCount: number): StatusSta
   return isEachSettled ? 'done' : 'attention';
 };
 
+const listShardLines = ({ shard }: MutationReport): RichText[] =>
+{
+  return shard === undefined ? [] : [buildAside(`Shard ${shard.index} of ${shard.count}`)];
+};
+
+const hasChangesElsewhere = ({ shard }: MutationReport): boolean => shard !== undefined && shard.totalCount > 0;
+
+const formatEmptySelection = (report: MutationReport): string =>
+{
+  return hasChangesElsewhere(report) ? 'No changes in this shard' : 'Nothing to change';
+};
+
 const buildSummaryBlock = (result: MutateResult): Block =>
 {
   if (result.mutants.length === 0)
   {
     return buildStatus({
       state: 'attention',
-      title: 'Nothing to change',
-      lines: [buildAside('No function of the selection has both a contract and a body that bell can change')],
+      title: formatEmptySelection(result),
+      lines: hasChangesElsewhere(result) ? listShardLines(result) : [
+        ...listShardLines(result),
+        buildAside('No function of the selection has both a contract and a body that bell can change'),
+      ],
     });
   }
 
@@ -155,6 +198,7 @@ const buildSummaryBlock = (result: MutateResult): Block =>
   return buildStatus({
     state: getSummaryState(result, survivorCount),
     title: formatHeadline(result, survivorCount),
+    lines: listShardLines(result),
     body: [{ kind: 'bar', parts: parts, caption: null }],
   });
 };
@@ -302,8 +346,8 @@ const listProposalBlocks = (list: MutationList): Block[] =>
   return [
     buildStatus({
       state: count === 0 ? 'attention' : 'done',
-      title: count === 0 ? 'Nothing to change' : `${chosen} to try`,
-      lines: [buildAside('No proof ran')],
+      title: count === 0 ? formatEmptySelection(list) : `${chosen} to try`,
+      lines: [...listShardLines(list), buildAside('No proof ran')],
     }),
     ...list.mutants.map((mutant) => buildNote(formatProposal(mutant))),
     ...listUnmutatedBlocks(list),
@@ -316,6 +360,13 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
     if (input.options.list && input.options['fail-on-survivors'])
     {
       return refuseArguments('mutate', 'bell mutate --list takes no --fail-on-survivors. Listing runs no proof.');
+    }
+
+    const shard = parseShard(input.options.shard);
+
+    if (!shard.success)
+    {
+      return shard;
     }
 
     const mutantMaxCount = parsePositiveIntegerOption({
@@ -345,6 +396,7 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
     const selection = {
       context: context,
       selection: input.positionals,
+      shard: shard.value,
       mutantMaxCount: mutantMaxCount.value,
       timeoutSeconds: timeoutSeconds.value ?? DEFAULT_MUTATE_TIMEOUT_SECONDS,
     };

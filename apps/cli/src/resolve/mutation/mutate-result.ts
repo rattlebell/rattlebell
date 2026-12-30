@@ -1,14 +1,11 @@
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
-
 import type {
   ListedMutant,
   Mutant,
   MutantOutcome,
   MutateResult,
   MutationList,
+  MutationReport,
   SettledMutant,
-  UnmutatedFunction,
 } from './mutant.ts';
 
 import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
@@ -30,14 +27,11 @@ const findStopCause = (params: {
 };
 
 export type MutationSelection = {
-  projectFolder: string;
-  name: PackageName;
-  version: Version;
-  // Of the selected functions, in the order of the source.
+  report: MutationReport;
+  // Of this shard, in the order of the source.
   mutants: Mutant[];
   // Those among them that --max-mutants let in.
   chosenMutants: Mutant[];
-  unmutatedFunctions: UnmutatedFunction[];
 };
 
 const describeMutant = (mutant: Mutant): ListedMutant =>
@@ -55,12 +49,9 @@ export const buildMutationList = (selection: MutationSelection): MutationList =>
 {
   return {
     listed: true,
-    projectFolder: selection.projectFolder,
-    name: selection.name,
-    version: selection.version,
+    ...selection.report,
     availableCount: selection.mutants.length,
     mutants: selection.chosenMutants.map(describeMutant),
-    unmutatedFunctions: selection.unmutatedFunctions,
   };
 };
 
@@ -75,14 +66,11 @@ export const buildMutateResult = (
   const outcomes = new Map(params.settledMutants.map((settled) => [settled.mutant, settled.outcome]));
 
   return {
-    projectFolder: params.projectFolder,
-    name: params.name,
-    version: params.version,
+    ...params.report,
     mutants: params.mutants.map((mutant) =>
     {
       return { ...describeMutant(mutant), outcome: outcomes.get(mutant) ?? null };
     }),
-    unmutatedFunctions: params.unmutatedFunctions,
     stoppedBy: findStopCause({
       mutants: params.mutants,
       chosenMutants: params.chosenMutants,

@@ -958,6 +958,8 @@ The result of `bell lint` holds the `projectName`, the `projectFolder`, and the 
 
 With [`bell mutate --list`](/docs/mutating#preview-the-changes) the result has `listed` set to `true`, the project `name`, `version`, `projectFolder`, `unmutatedFunctions` and an `availableCount` of all changes before `--max-mutants`. Its `mutants` are just the chosen changes, in the order the command selects them. Each has the fields below except `outcome`. The list omits `stoppedBy` and `failsOnSurvivors`.
 
+With [`--shard`](/docs/mutating#split-a-run-across-jobs), the list and the run both add a `shard` with its `index` starting at 1, the `count` of shards and the `totalCount` of changes across all shards before any limit. Only changes assigned to this shard enter `mutants` and the list's `availableCount`. The same `unmutatedFunctions` appear in each shard.
+
 The result of [bell mutate](/docs/mutating) without `--list` holds:
 
 - `name` and `version`: those of the project.
