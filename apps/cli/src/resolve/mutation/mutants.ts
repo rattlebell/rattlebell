@@ -206,7 +206,10 @@ export const listMutants = (params: {
     }
     else
     {
-      listed.mutants.push(...found);
+      for (const mutant of found)
+      {
+        listed.mutants.push(mutant);
+      }
     }
   }
 
