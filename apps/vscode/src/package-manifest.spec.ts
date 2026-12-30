@@ -82,6 +82,7 @@ it('contributes each setting the extension reads', () =>
   });
 });
 
+// VS Code derives the activation event onTaskType from this definition, so activationEvents does not list it.
 it('declares each option of a project task the extension reads', () =>
 {
   expect(manifest.contributes.taskDefinitions).toMatchObject([{
