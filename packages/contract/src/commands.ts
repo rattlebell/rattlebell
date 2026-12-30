@@ -534,7 +534,7 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show the dependencies of the project or of one package with their locked versions.',
-    usage: 'bell tree [<name>] [--depth <levels>]',
+    usage: 'bell tree [<name>] [--depth <levels>] [--dot]',
     options: {
       depth: {
         type: 'string',
@@ -542,6 +542,11 @@ export const commandCatalogue = {
         valueName: 'levels',
         description:
           'Draw this many levels below the project or the selected package, starting at 1 for its direct dependencies. Without it, every level is drawn.',
+      },
+      dot: {
+        type: 'boolean',
+        default: false,
+        description: 'Write the graph in Graphviz DOT, with one node per package and a line for each dependency.',
       },
     },
     allowPositionals: true,
