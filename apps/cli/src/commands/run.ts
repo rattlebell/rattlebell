@@ -11,32 +11,23 @@ import type { DependencyProgram } from '../resolve/dependency-programs.ts';
 import type { DependencyPrograms, RunCallRest } from '../resolve/run-choice.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 import type { OpenedProgramRun } from '../toolchain/project-run.ts';
+import type { RunListing } from './run-list.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
-import {
-  getRootCrate,
-  listEntryErrors,
-  listProgramNames,
-  namePackagePrograms,
-} from '@rattlebell/proof-system/proof-project';
+import { findOwnEntry, formatPackageDisplayName, scriptNameSchema } from '@rattlebell/contract/names';
+import { getRootCrate, listEntryErrors, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { resolveBuildOptions } from '../lib/build-options.ts';
-import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import {
   chooseDependencyProgram,
-  findCrateNameError,
   findDependencyProgram,
   formatDependencyProgramNotice,
-  listDirectDependencyCrates,
-  nameDependencyPrograms,
 } from '../resolve/dependency-programs.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
 import {
@@ -55,13 +46,15 @@ import {
   buildProjectSourcesTexts,
   buildRejectedSourcesError,
 } from '../toolchain/project-build.ts';
-import {
-  loadInstalledRunProject,
-  openProgramBuild,
-  openStoredDependencyRun,
-  openStoredProgramBuild,
-} from '../toolchain/project-run.ts';
+import { openProgramBuild, openStoredDependencyRun, openStoredProgramBuild } from '../toolchain/project-run.ts';
 import { runScript } from '../toolchain/script-run.ts';
+import {
+  listRunBlocks,
+  listRunCommands,
+  loadDependencyPrograms,
+  loadProjectPrograms,
+  loadRunCrates,
+} from './run-list.ts';
 
 type RunResultScript = {
   kind: 'script';
@@ -91,7 +84,7 @@ type RunResultDependencyProgram = BuiltProgramRun & {
   version: Version;
 };
 
-export type RunResult = RunResultScript | RunResultProgram | RunResultDependencyProgram;
+export type RunResult = RunResultScript | RunResultProgram | RunResultDependencyProgram | RunListing;
 
 const buildNoProgramError = (packageText: string, variant: BuildVariant): BellError =>
 {
@@ -375,40 +368,9 @@ const runStoredProgram = async (
 // refused before any dependency is searched, also where the lockfile lacks one.
 const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult<DependencyPrograms[]>> =>
 {
-  if (listPackageNames(getDirectDependencies(namedRun.project.manifest)).length === 0)
-  {
-    return { success: true, value: [] };
-  }
+  const crates = await loadRunCrates(namedRun.project, namedRun.command.text);
 
-  const runProject = await loadInstalledRunProject(namedRun.context.cwd, namedRun.command.text);
-
-  if (!runProject.success)
-  {
-    return runProject;
-  }
-
-  // Only here a person picks a package by its name and is told which one runs, so it has to be the one the lockfile holds.
-  const nameError = findCrateNameError({
-    installed: runProject.value.installed,
-    rerunCommandLine: namedRun.command.text,
-  });
-
-  if (nameError !== null)
-  {
-    return { success: false, error: nameError };
-  }
-
-  return collectEachResult(
-    listDirectDependencyCrates(runProject.value.proofProject),
-    async (crate): Promise<BellResult<DependencyPrograms>> =>
-    {
-      const programs = await loadFolderPrograms(crate.folderPath);
-
-      return programs.success
-        ? { success: true, value: nameDependencyPrograms(crate, programs.value) }
-        : programs;
-    },
-  );
+  return crates.success ? collectEachResult(crates.value, loadDependencyPrograms) : crates;
 };
 
 // Builds it from the installed source, since only the registry knows the proved file, and a run by name never asks it.
@@ -547,7 +509,7 @@ const runByName = async (params: {
     return namedRun;
   }
 
-  const { folderPath, manifest } = namedRun.value.project;
+  const { manifest } = namedRun.value.project;
   const scriptName = scriptNameSchema.safeParse(params.name);
   const scriptCommand = scriptName.success ? findOwnEntry(manifest.scripts, scriptName.data) : null;
 
@@ -560,14 +522,14 @@ const runByName = async (params: {
     });
   }
 
-  const folderPrograms = await loadFolderPrograms(folderPath);
+  const folderPrograms = await loadProjectPrograms(namedRun.value.project);
 
   if (!folderPrograms.success)
   {
     return folderPrograms;
   }
 
-  const { programNames, programs } = namePackagePrograms({ manifest: manifest, programs: folderPrograms.value });
+  const { programNames, programs } = folderPrograms.value;
   const programName = programNames.find((candidate) => candidate === params.name);
 
   if (programName !== undefined)
@@ -625,6 +587,11 @@ const runByName = async (params: {
 export const runCommand: Command<'run', RunResult> = {
   run: async (input, context) =>
   {
+    if (input.options.list)
+    {
+      return listRunCommands(input, context);
+    }
+
     const command = parseBuildCommand('run', resolveBuildOptions(input.options, context.cwd));
 
     if (!command.success)
@@ -694,7 +661,7 @@ export const runCommand: Command<'run', RunResult> = {
       programArguments: input.programArguments,
     });
   },
-  // Stdout is the one of the script or the program.
-  blocks: () => [],
+  // Only a list has stdout of its own.
+  blocks: (result) => result.kind === 'list' ? listRunBlocks(result) : [],
   exitStatus: (result) => result.exitStatus,
 };

@@ -6,6 +6,7 @@ This page explains how `bell run` starts a script of `rattlebell.json` or builds
 
 ```sh
 bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [--compiler <folder>] [<name> [<argument>...] | -- <argument>...]
+bell run --list [--package <package>]
 ```
 
 With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name), or else the [program of a dependency](#a-program-of-a-dependency). Without one, it starts [a program of the project](#several-programs).
@@ -19,6 +20,19 @@ With `--release` it builds and starts the optimized program, as [bell build --re
 Like `bell build`, it proves nothing; [bell check](/docs/checking) gives the verdict.
 
 To run a program of a published package without a project and without a compiler, take [bell x](/docs/published-programs).
+
+## Listing scripts and programs
+
+```sh
+bell run --list
+bell run --list --package @acme/http
+```
+
+`bell run --list` shows how to start each script and program of the project. It reads the manifest and the folders below `bins/`, so you can use it before `bell install`. It shows script names and leaves out their shell commands. Where both a script and a program are called `serve`, you get both calls, `bell run serve` for the script and `bell run --bin serve` for the program.
+
+The list also shows how to ask for the programs of each direct dependency. With `--package @acme/http` you need a [current install](/docs/building#a-current-install). Each program of that dependency gets a call of its own, such as `bell run --package @acme/http serve`. A dependency brings no scripts.
+
+Neither list downloads a toolchain, builds a program or starts anything. Leave out build options, `--bin`, names and program arguments. In `bell run serve --list`, the name comes first, so `serve` starts and gets the argument `--list`.
 
 ## Scripts
 

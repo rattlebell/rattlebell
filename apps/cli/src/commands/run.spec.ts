@@ -59,7 +59,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = {
-  options: { release: false, bin: null, package: null, target: null, compiler: null },
+  options: { list: false, release: false, bin: null, package: null, target: null, compiler: null },
   positionals: [],
   programArguments: [],
 };
@@ -603,6 +603,145 @@ const buildNamedInput = (
 {
   return { options: { ...INPUT.options, ...options }, positionals: [name], programArguments: [] };
 };
+
+describe('bell run --list', () =>
+{
+  const listInput = { ...INPUT, options: { ...INPUT.options, list: true } };
+  const httpInput = { ...listInput, options: { ...listInput.options, ...SPEC_HTTP_OPTION } };
+
+  it('lists project calls even without an install and keeps both sides of a name collision', async () =>
+  {
+    const project = await setUpNamedProject({
+      scripts: { serve: 'echo private-body', 'build:docs': 'exit 44' },
+      dependencies: [specHttpDependency],
+      host: SPEC_UNSUPPORTED_HOST,
+    });
+
+    vi.mocked(loadInstalledProjectFiles).mockRejectedValue(new Error('The project list needs no install.'));
+
+    const result = getSpecValue(await runCommand.run(listInput, project.context));
+
+    expect(result).toEqual({
+      kind: 'list',
+      source: 'project',
+      package: 'app',
+      version: specAppManifest.version,
+      scripts: ['build:docs', 'serve'],
+      programs: ['app', 'serve'],
+      dependencies: ['acme__http'],
+      exitStatus: 0,
+    });
+    expect(runCommand.exitStatus?.(result)).toBe(0);
+    expect(project.reportedEvents).toEqual([]);
+
+    const { person, plain } = drawSpecResult(runCommand, result);
+
+    for (const [command, text] of [['b', person], ['bell', plain]] as const)
+    {
+      expect(text).toContain(`${command} run build:docs`);
+      expect(text).toContain(`${command} run serve`);
+      expect(text).toContain(`${command} run --bin serve`);
+      expect(text).toContain(`${command} run --list --package @acme/http`);
+      expect(text).not.toContain('private-body');
+    }
+  });
+
+  it('lists only the installed programs of --package and names it in every call', async () =>
+  {
+    const project = await setUpNamedProject({
+      scripts: { serve: 'exit 44' },
+      dependencies: [specHttpDependency, buildSpecDependency('web', ['bins/send/src/main.rt'])],
+      host: SPEC_UNSUPPORTED_HOST,
+    });
+    const result = getSpecValue(await runCommand.run(httpInput, project.context));
+
+    expect(result).toEqual({
+      kind: 'list',
+      source: 'dependency',
+      package: 'acme__http',
+      version: '1.2.0',
+      scripts: [],
+      programs: ['serve', 'sync'],
+      dependencies: [],
+      exitStatus: 0,
+    });
+    expect(project.reportedEvents).toEqual([]);
+    expect(drawSpecResult(runCommand, result).plain).toContain('bell run --package @acme/http serve');
+  });
+
+  it('distinguishes an empty list from an unknown dependency', async () =>
+  {
+    const project = await setUpNamedProject({ dependencies: [buildSpecDependency('acme__http', [])] });
+    const result = getSpecValue(await runCommand.run(httpInput, project.context));
+
+    expect(result).toMatchObject({ kind: 'list', programs: [] });
+    expect(drawSpecResult(runCommand, result).plain).toContain('No programs');
+    expect(
+      getSpecError(
+        await runCommand.run({
+          ...listInput,
+          options: { ...listInput.options, package: 'missing' },
+        }, project.context),
+      ).code,
+    ).toBe('program-not-found');
+  });
+
+  it('keeps --list in the fix for a stale install', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      projectManifest: buildSpecScriptsManifest({}, { acme__http: '^1.0.0' }),
+      proofSystem: createSpecProofSystem({}),
+    });
+    const error = getSpecError(await runCommand.run(httpInput, project.context));
+
+    expect(error.code).toBe('not-installed');
+    expect(error.fix).toContain('bell run --list --package @acme/http');
+  });
+
+  it.each([
+    { title: 'project', input: listInput, folder: null, call: 'bell run --list' },
+    {
+      title: 'dependency',
+      input: httpInput,
+      folder: specHttpDependency.lockedName,
+      call: 'bell run --list --package @acme/http',
+    },
+  ])('reports a faulty $title program instead of giving a partial list', async ({ input, folder, call }) =>
+  {
+    const project = await setUpNamedProject({ dependencies: [specHttpDependency] });
+    const path = folder === null
+      ? project.projectFolderPath
+      : buildCrateLinkFolderPath(project.projectFolderPath, folder);
+
+    await writeEmptyFolderFiles(path, ['bins/broken/main.rt']);
+
+    const error = getSpecError(await runCommand.run(input, project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('bins/broken');
+    expect(error.fix).toContain(call);
+  });
+
+  it.each([
+    { ...listInput, positionals: ['serve'] },
+    { ...listInput, programArguments: ['private-word'] },
+    { ...listInput, options: { ...listInput.options, bin: 'serve' } },
+    { ...listInput, options: { ...listInput.options, release: true } },
+    { ...listInput, options: { ...listInput.options, target: 'x86_64-linux' } },
+    { ...listInput, options: { ...listInput.options, compiler: 'somewhere' } },
+  ])('refuses other arguments before reading the project %#', async (input) =>
+  {
+    const project = await setUpNamedProject();
+
+    vi.mocked(loadProject).mockRejectedValue(new Error('The call alone is refused.'));
+
+    const error = getSpecError(await runCommand.run(input, project.context));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('--list');
+    expect(error.message).not.toContain('private-word');
+  });
+});
 
 describe('runCommand with a name', () =>
 {

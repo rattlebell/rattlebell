@@ -684,7 +684,22 @@ The result of `bell build` holds:
 
 ## What a run leaves
 
-The result of `bell run` holds:
+With [`bell run --list`](/docs/running#listing-scripts-and-programs), `kind` is `list` and `exitStatus` is 0. The `source` is `project`, or `dependency` with `--package`. The result names the `package` by its crate name and gives its `version`. It lists the names of `scripts`, `programs` and direct `dependencies` in order by name. For a dependency, only `programs` can have entries.
+
+```json
+{
+  "kind": "list",
+  "source": "project",
+  "package": "app",
+  "version": "1.0.0",
+  "scripts": ["dev", "serve"],
+  "programs": ["app", "serve"],
+  "dependencies": ["acme__http"],
+  "exitStatus": 0
+}
+```
+
+When `bell run` starts a script or program, its result holds:
 
 - `kind`: `script` for a [script](/docs/running#scripts) of `rattlebell.json`, `program` for a program of the project, also where the call held no name, or `dependency-program` for a [program of a dependency](/docs/running#a-program-of-a-dependency).
 - `name`: the name of the script or of the program.

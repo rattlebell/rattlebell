@@ -636,8 +636,14 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run a script of rattlebell.json, or build and run a program of the project or of a direct dependency.',
     usage:
-      'bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [--compiler <folder>] [<name> [<argument>...] | -- <argument>...]',
+      'bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [--compiler <folder>] [<name> [<argument>...] | -- <argument>...] | bell run --list [--package <package>]',
     options: {
+      list: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Show how to call each script and program of the project, or with --package each program of that installed dependency. Build and start nothing.',
+      },
       release: {
         type: 'boolean',
         default: false,

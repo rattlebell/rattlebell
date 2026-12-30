@@ -134,11 +134,11 @@ export const findDependencyProgram = (
     : { success: true, value: found[0] ?? null };
 };
 
-const buildNoDependencyError = (params: {
+export const buildNoDependencyError = (params: {
   packageName: PackageName;
-  call: RunCallRest;
+  call: Pick<RunCallRest, 'registry'>;
   // Every direct one.
-  dependencies: DependencyPrograms[];
+  dependencies: Pick<DependencyPrograms, 'name'>[];
 }): BellError =>
 {
   const wantedText = formatPackageDisplayName(params.packageName);
