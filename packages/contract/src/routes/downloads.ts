@@ -25,7 +25,8 @@ const packageDownloadsSchema = z.object({
 export type PackageDownloads = z.infer<typeof packageDownloadsSchema>;
 
 export const downloadsRoutes = {
-  // A download is one GET of the path of a tarball that the edge answered with status 200.
+  // docs/downloads.md says what a download is. Every count is without the downloads of CI, as far as the registry can
+  // tell them apart.
   getPackageDownloads: {
     kind: 'json',
     method: 'GET',

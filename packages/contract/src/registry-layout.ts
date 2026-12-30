@@ -18,6 +18,10 @@ import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from '
 
 export const REGISTRY_BASE_PATH = '/registry';
 
+// The logs of the CDN keep of a request only its path, so a download in CI is told apart by a path of its own. The edge
+// serves the same file at it.
+export const REGISTRY_CI_BASE_PATH = `${REGISTRY_BASE_PATH}/ci`;
+
 // The segments of the path of an archive below its folder, the extension cut from the last. A string is the SHA-256 of
 // the file, as integrityToHexDigest gives it. A program and its license texts are no archives, but files of the same
 // form.
@@ -52,7 +56,24 @@ const archivePathForms: Record<ArchiveKind, ArchivePathForm> = {
   programLicenses: { folder: 'program-licenses', extension: '.txt' },
 };
 
-const tarballSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
+type VersionArchivePath = {
+  kind: 'tarball' | 'cargoArchive';
+  name: PackageName;
+  version: Version;
+  isCi: boolean;
+};
+
+type VersionArchivePathForm = Pick<VersionArchivePath, 'kind' | 'isCi'> & { basePath: string; };
+
+// Every path at which a client reads an archive of a version. cargo-rattle takes the path the package index names, so
+// no download of its ZIP is known to be one of CI.
+const versionArchivePathForms: VersionArchivePathForm[] = [
+  { kind: 'tarball', basePath: REGISTRY_BASE_PATH, isCi: false },
+  { kind: 'cargoArchive', basePath: REGISTRY_BASE_PATH, isCi: false },
+  { kind: 'tarball', basePath: REGISTRY_CI_BASE_PATH, isCi: true },
+];
+
+const versionArchiveSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
 
 const archiveDigestSchema = z.string().regex(sha256HexDigestExpression);
 
@@ -80,29 +101,44 @@ export const buildTarballPath = (name: PackageName, version: Version): string =>
   return buildArchivePath('tarball', [name, version]);
 };
 
-// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
+export const buildCiTarballPath = (name: PackageName, version: Version): string =>
+{
+  return `${REGISTRY_CI_BASE_PATH}/${buildTarballKey(name, version)}`;
+};
+
+// The inverse of buildTarballPath, of buildCiTarballPath, and of buildArchivePath for a cargoArchive, on a decoded path;
+// null for every path none of them builds.
+export const parseVersionArchivePath = (path: string): VersionArchivePath | null =>
+{
+  for (const { kind, basePath, isCi } of versionArchivePathForms)
+  {
+    const { folder, extension } = archivePathForms[kind];
+    const folderPath = `${basePath}/${folder}/`;
+
+    if (path.startsWith(folderPath) && path.endsWith(extension))
+    {
+      const segments = versionArchiveSegmentsSchema.safeParse(
+        path.slice(folderPath.length, path.length - extension.length).split('/'),
+      );
+
+      return segments.success
+        ? { kind: kind, name: segments.data[0], version: segments.data[1], isCi: isCi }
+        : null;
+    }
+  }
+
+  return null;
+};
+
+// The inverse of buildTarballPath alone, so null for a path of CI too.
+/** @deprecated Replaced by parseVersionArchivePath. */
 export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
 {
-  const { folder, extension } = archivePathForms.tarball;
-  const folderPath = `${REGISTRY_BASE_PATH}/${folder}/`;
+  const archive = parseVersionArchivePath(path);
 
-  if (!path.startsWith(folderPath) || !path.endsWith(extension))
-  {
-    return null;
-  }
-
-  const segments = tarballSegmentsSchema.safeParse(
-    path.slice(folderPath.length, path.length - extension.length).split('/'),
-  );
-
-  if (!segments.success)
-  {
-    return null;
-  }
-
-  const [name, version] = segments.data;
-
-  return { name: name, version: version };
+  return archive !== null && archive.kind === 'tarball' && !archive.isCi
+    ? { name: archive.name, version: archive.version }
+    : null;
 };
 
 // One proved program of a version. Its SHA-256 stands in the key, so the bytes behind a key never change.

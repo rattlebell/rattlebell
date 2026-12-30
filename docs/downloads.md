@@ -1,12 +1,41 @@
 # Downloads
 
-This page explains how the registry counts the downloads of a package and what the numbers on the website mean.
+This page explains how the registry counts the downloads of a package, how it tells the downloads of CI apart, and what the numbers on the website mean.
 
 ## What counts
 
-A download is one GET of the path of a tarball, `/registry/tarballs/<name>/<version>.tgz`, that the CDN answered with status 200. A partial answer (206), a not-modified answer (304), and a HEAD request do not count. Bots are not filtered out: the number counts downloads, not users.
+A download is one GET of one of these paths that the CDN answered with status 200:
 
-An install that `bell` serves from its [store](/docs/installing#the-store) downloads nothing, so it does not count. A CI run without a cache downloads every time, and counts every time.
+| Path                                            | Content                                                        |
+| ----------------------------------------------- | -------------------------------------------------------------- |
+| `/registry/tarballs/<name>/<version>.tgz`       | The tarball of a version                                       |
+| `/registry/ci/tarballs/<name>/<version>.tgz`    | The same tarball, for a [download of CI](#downloads-of-ci)     |
+| `/registry/cargo-archives/<name>/<version>.zip` | The archive of a version for [cargo-rattle](/docs/cargo-index) |
+
+A partial answer (206), a not-modified answer (304), and a HEAD request do not count. Bots are not filtered out: the number counts downloads, not users.
+
+An install that `bell` serves from its [store](/docs/installing#the-store) downloads nothing, so it does not count.
+
+## Downloads of CI
+
+A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart: every number of a package, the rankings, and the [badge](#badge) are without them, and only the total on the home page holds them.
+
+A download of CI is one from the path below `/registry/ci`. The path is the mark because the logs of the CDN keep the path of a request, but no query, no user agent, and no IP address. A version of `bell` that marks its downloads takes this path when the environment sets [CI](/docs/environment-variables#variables-of-the-environment).
+
+The registry knows a download of CI by this path alone. These still count as downloads without CI:
+
+- the downloads of a CI system that does not set the variable `CI`;
+- the downloads of a version of `bell` that does not mark them yet;
+- every download by `cargo-rattle`, which has no such path.
+
+### The days before the mark
+
+The downloads of a day before `bell` marked them do not show which were of CI. What such a day adds to the numbers without CI depends on how many downloads the package had on it:
+
+- **At most 3:** all of them count, in every number.
+- **More than 3:** 3 of them count toward the number without CI on the home page. None counts toward the weekly number, the rankings, and the line of the last 52 weeks, because an estimate can add to a sum, but cannot carry a comparison.
+
+3 is both the mean and the median of the downloads on such a day, over the packages that no CI of rattlebell itself installs.
 
 ## The numbers
 
@@ -15,7 +44,7 @@ Days are UTC days. The weekly number counts the current UTC day and the six days
 - The page of a package shows the weekly number with a line of the last 52 weeks. Each point is a week of 7 days, the last ending today.
 - The version list on the page of a package shows the downloads of each version over the same 7 days.
 - The package list shows the weekly number of each package.
-- The home page shows the total over all packages since the count began. The downloads of a version that was unpublished later stay in it.
+- The home page shows the downloads of all packages without CI since the count began, and below them the total with CI. The downloads of a version that was unpublished later stay in both.
 
 ## How fresh they are
 
