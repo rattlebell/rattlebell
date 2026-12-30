@@ -18,6 +18,7 @@ const buildSpecResult = (
 ): MutateResult =>
 {
   return buildMutateResult({
+    projectFolder: '/work/geometry',
     name: specRootName,
     version: versionSchema.parse('1.0.0'),
     mutants: mutants,

@@ -1,4 +1,5 @@
 import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,10 +10,12 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createSpecMutationProver, setUpSpecMutatedProject, SPEC_MUTATED_PATH } from '../testing/mutated-project.ts';
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
+import { commands } from './index.ts';
 import { mutateCommand } from './mutate.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -57,6 +60,38 @@ describe('mutateCommand', () =>
     expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
   });
 
+  it.each([
+    { argv: [], status: 0, level: 'warning' },
+    { argv: ['--fail-on-survivors'], status: 2, level: 'error' },
+  ])('links a survivor to the original project at level $level and keeps the JSON clean', async (testCase) =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+    const run = (format: string, actions: string) =>
+      runSpecBell({
+        argv: ['mutate', ...testCase.argv, format],
+        env: { GITHUB_ACTIONS: actions },
+        commandEntries: commands,
+        buildContext: ({ report }) => Promise.resolve({ success: true, value: { ...project.context, report: report } }),
+      });
+    const text = await run('--plain', 'true');
+    const local = await run('--plain', 'false');
+    const file = join(project.projectFolderPath, SPEC_MUTATED_PATH);
+
+    expect(text.exitStatus).toBe(testCase.status);
+    expect(text.stdout).toBe(local.stdout);
+    expect(text.stderr).toContain(
+      `::${testCase.level} file=${file},line=2,col=37,title=Change survived in app%3A%3Ascale::`,
+    );
+    expect(text.stderr).not.toContain('app%3A%3Aadd');
+    expect(local.stderr).not.toContain(`::${testCase.level}`);
+
+    const json = await run('--json', 'true');
+
+    expect(json.exitStatus).toBe(testCase.status);
+    expect(json.stderr).not.toContain(`::${testCase.level}`);
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: true, result: { projectFolder: project.projectFolderPath } });
+  });
+
   it('lists the chosen changes without building a mutant, proving the project or fetching a proof kit', async () =>
   {
     const prover = createSpecMutationProver();
@@ -69,6 +104,7 @@ describe('mutateCommand', () =>
       ok: true,
       result: {
         listed: true,
+        projectFolder: project.projectFolderPath,
         name: 'app',
         version: '1.0.0',
         availableCount: 2,
@@ -254,6 +290,7 @@ const caught: MutantOutcome = {
 const buildResult = (changes: Partial<MutateResult>): MutateResult =>
 {
   return {
+    projectFolder: '/work/codec',
     name: packageNameSchema.parse('codec'),
     version: versionSchema.parse('1.0.0'),
     mutants: [],
@@ -280,6 +317,70 @@ describe('the output of mutateCommand', () =>
       { path: 'codec::third', place: { path: 'src/codec.rt', line: 9, column: 1 }, reason: 'unreadable-body' },
     ],
     stoppedBy: 'timeout',
+  });
+
+  it('marks each survivor and undecided change, and the time limit only once for the step', () =>
+  {
+    const file = join(mixed.projectFolder, 'src/codec.rt');
+
+    expect(mutateCommand.annotations?.(mixed)).toEqual([
+      {
+        level: 'warning',
+        title: 'Change survived in codec::encode',
+        message: '`*` became `/`.\nThe proof accepted this change. Check whether it alters the behavior you want.',
+        place: { filePath: file, line: 1, column: 4 },
+      },
+      {
+        level: 'warning',
+        title: 'Undecided change in codec::encode',
+        message: '`*` became `/`.\nthe prover ran out of time',
+        place: { filePath: file, line: 3, column: 4 },
+      },
+      {
+        level: 'warning',
+        title: 'Mutation run timed out',
+        message: 'Time ran out before all chosen changes were tried. Increase --timeout or select fewer functions.',
+      },
+    ]);
+  });
+
+  it('reports why a run failed with 3 even when no change survived', () =>
+  {
+    const message = 'out of time\n' + 'x'.repeat(5000) + 'beyond the limit';
+    const result = buildResult({
+      mutants: [buildMutant(1, { state: 'undecided', message: message }), buildMutant(2, null)],
+      stoppedBy: 'timeout',
+      failsOnSurvivors: true,
+    });
+
+    expect(mutateCommand.exitStatus?.(result)).toBe(3);
+    const annotations = mutateCommand.annotations?.(result);
+
+    expect(annotations).toMatchObject([
+      { level: 'error', title: 'Undecided change in codec::encode' },
+      { level: 'error', title: 'Mutation run timed out' },
+    ]);
+    expect(annotations?.[0]?.message).toContain('out of time');
+    expect(annotations?.[0]?.message).not.toContain('beyond the limit');
+  });
+
+  it('leaves a list, a deliberate limit and an interrupt without a finding alone', () =>
+  {
+    const result = buildResult({ mutants: [buildMutant(1, caught), buildMutant(2, null)], stoppedBy: 'max-mutants' });
+
+    expect(mutateCommand.annotations?.(result)).toEqual([]);
+    expect(mutateCommand.annotations?.({ ...result, stoppedBy: 'interrupt' })).toEqual([]);
+    expect(
+      mutateCommand.annotations?.({
+        listed: true,
+        name: result.name,
+        version: result.version,
+        projectFolder: result.projectFolder,
+        availableCount: 0,
+        mutants: [],
+        unmutatedFunctions: [],
+      }),
+    ).toEqual([]);
   });
 
   it('shows the survivors with what they mean, the undecided changes, and what was left out', () =>

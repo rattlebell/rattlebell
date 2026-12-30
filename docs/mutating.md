@@ -156,7 +156,9 @@ Ctrl-C while the compiler still reads the contracts, before there is any change 
 
 The job fails when a change survives. An equivalent change survives on every run, and no option leaves out a single change. So name the functions or files whose changes are all caught today, and the job says when a contract there grows weaker. Without `--fail-on-survivors`, the step reports and never fails for what it finds.
 
-`bell mutate` gives no verdict on the project; [bell check](/docs/checking) does. Keep that step beside it.
+On GitHub Actions, each surviving or undecided change gets an annotation at the start of the proposed edit in the original file. A timeout gets one annotation for the step. The annotations are warnings by default and errors with `--fail-on-survivors`. A survivor can still be an [equivalent change](#what-a-survivor-means). The command writes the annotations to stderr with its text output. It writes none with `--json` or `--list`.
+
+Use [bell check](/docs/checking) for a verdict on the project. Keep that step beside it.
 
 ## The JSON result
 

@@ -955,11 +955,12 @@ The result of `bell lint` holds the `projectName`, the `projectFolder`, and the 
 
 ## What a mutation run finds
 
-With [`bell mutate --list`](/docs/mutating#preview-the-changes) the result has `listed` set to `true`, the project `name` and `version`, `unmutatedFunctions` and an `availableCount` of all changes before `--max-mutants`. Its `mutants` are just the chosen changes, in the order the command selects them. Each has the fields below except `outcome`. The list omits `stoppedBy` and `failsOnSurvivors`.
+With [`bell mutate --list`](/docs/mutating#preview-the-changes) the result has `listed` set to `true`, the project `name`, `version`, `projectFolder`, `unmutatedFunctions` and an `availableCount` of all changes before `--max-mutants`. Its `mutants` are just the chosen changes, in the order the command selects them. Each has the fields below except `outcome`. The list omits `stoppedBy` and `failsOnSurvivors`.
 
 The result of [bell mutate](/docs/mutating) without `--list` holds:
 
 - `name` and `version`: those of the project.
+- `projectFolder` is the absolute folder of the original project. Resolve the paths of proposed changes against this folder.
 - `mutants`: every change of the selected functions, in the order of the source, also those the run did not try. Each holds:
   - `functionPath`: the function, by its whole path.
   - `place`: the `path`, the `line`, and the `column` where the change starts.
