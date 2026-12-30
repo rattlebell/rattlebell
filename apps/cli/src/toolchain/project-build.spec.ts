@@ -340,6 +340,11 @@ describe('buildOpenedProject', () =>
     expect(getSpecError(await buildDependency(project, developmentCommand))).toEqual({
       code: 'build-failed',
       message: testCase.message,
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [{ crateName: testCase.crateName, message: 'expected `;`', place: null }],
+      },
       fix:
         'Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run `bell run serve` again.',
     });

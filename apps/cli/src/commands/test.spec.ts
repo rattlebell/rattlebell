@@ -745,6 +745,14 @@ fix    Run \`bell toolchain install rattle-foundation@0.1.0-preview.4\` in ${pro
 
     expect(getSpecError(await testCommand.run(buildInput(), project.context))).toEqual({
       code: 'build-failed',
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [
+          { crateName: 'app', message: 'expected `;`', place: { path: 'tests/volume.rt', line: 3, column: 7 } },
+          { crateName: 'geometry', message: 'no such crate', place: null },
+        ],
+      },
       message: `The compiler rejects the sources of the project:
   app tests/volume.rt:3:7: expected \`;\`
   geometry: no such crate`,

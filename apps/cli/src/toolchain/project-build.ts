@@ -1,3 +1,4 @@
+import type { CommandError } from '@rattlebell/contract/command-json';
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
@@ -17,6 +18,7 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { Project } from '../lib/project.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
 import type { CompilerCommandText } from './host.ts';
@@ -222,6 +224,8 @@ ${params.errors.map(formatSourceError).join('\n')}`,
 };
 
 type RejectedSources = SourcesTexts & {
+  // The checkout, even when the compiler reads a temporary copy or builds a program of a dependency.
+  localProject?: Project;
   // With every internal crate of each package, also one the run left out, so the fix tells a missing crate from one out
   // of reach.
   project: ProjectCrates;
@@ -229,13 +233,24 @@ type RejectedSources = SourcesTexts & {
 
 export const buildRejectedSourcesError = (
   params: RejectedSources & { errors: RejectedSourceError[]; },
-): BellError =>
+): CommandError =>
 {
-  return buildSourcesError({
+  const error: CommandError = buildSourcesError({
     sourcesText: params.sourcesText,
     errors: params.errors,
     fix: [...explainUnknownInternalCrates(params.errors, params.project), params.rejectedFix].join(' '),
   });
+
+  if (params.localProject !== undefined)
+  {
+    error.rejectedSources = {
+      projectName: params.localProject.manifest.name,
+      projectFolder: params.localProject.folderPath,
+      errors: params.errors.map(({ crateName, message, place }) => ({ crateName, message, place })),
+    };
+  }
+
+  return error;
 };
 
 type PackageFolders = SourcesTexts & {
@@ -261,17 +276,12 @@ export const findFolderFaultsError = (params: PackageFolders): BellError | null 
 };
 
 // The error of a run that sets no timeout and ended without its answer.
-export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, sources: RejectedSources): BellError =>
+export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, sources: RejectedSources): CommandError =>
 {
   switch (outcome.kind)
   {
     case 'sources-rejected':
-      return buildRejectedSourcesError({
-        sourcesText: sources.sourcesText,
-        rejectedFix: sources.rejectedFix,
-        project: sources.project,
-        errors: outcome.errors,
-      });
+      return buildRejectedSourcesError({ ...sources, errors: outcome.errors });
     case 'timed-out':
       throw new Error('A run without a timeout was stopped by one.');
   }
@@ -280,6 +290,7 @@ export const buildUnansweredRunError = (outcome: ProjectRunUnanswered, sources: 
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
   params: CompilerRun<UnpackedToolchain> & SourcesTexts & Pick<BuildRun, 'programNames'> & {
+    localProject?: Project;
     mode: BuildMode;
     workFolderPath: string;
     // What else helps where the build fails for another reason, as a sentence; null where nothing does.
@@ -309,6 +320,7 @@ export const buildPrograms = async (
     : {
       success: false,
       error: buildUnansweredRunError(outcome.value, {
+        ...(params.localProject === undefined ? {} : { localProject: params.localProject }),
         sourcesText: params.sourcesText,
         rejectedFix: params.rejectedFix,
         project: params.run.project,
@@ -359,6 +371,7 @@ const buildInWorkFolder = async (
 ): Promise<BellResult<ProjectBuild>> =>
 {
   const built = await buildPrograms({
+    localProject: params.opened.project,
     proofSystem: params.opened.proofSystem,
     run: params.opened.run,
     mode: params.command.mode,

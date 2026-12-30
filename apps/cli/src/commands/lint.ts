@@ -98,6 +98,7 @@ export const lintCommand: Command<'lint', LintResult> = {
             success: false,
             error: buildUnansweredRunError(outcome.value, {
               ...buildProjectSourcesTexts('bell lint'),
+              localProject: opened.project,
               project: opened.run.project,
             }),
           };

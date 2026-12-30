@@ -138,6 +138,14 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## Compiler errors in a project
+
+When the compiler rejects sources during a project build, run, test, lint or the reading of functions for `bell mutate`, the `build-failed` error also holds `rejectedSources`. It gives the `projectName` and absolute `projectFolder` of the checkout and an array of `errors`, in the order of the message.
+
+Each entry holds the package name `crateName`, the `message` and the `place`. For an error of the whole package the place is `null`. Otherwise it has a `path` relative to that package and a `line` and `column`, both counted from 1. Only when `crateName` equals `projectName` does the path belong to `projectFolder`. A dependency can have a file at the same path.
+
+Other failures and older versions of `bell` can give `build-failed` without `rejectedSources`.
+
 ## The age of an answer
 
 With [--offline](/docs/offline), a command takes what the registry said from the store. The outcome then holds `asOf` beside `ok`, the time at which the oldest answer it took was loaded, for a success and for an error alike:

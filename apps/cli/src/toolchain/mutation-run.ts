@@ -195,6 +195,7 @@ const loadFunctions = async (run: SelectionRun): Promise<BellResult<SourceFuncti
         success: false,
         error: buildRejectedSourcesError({
           ...buildProjectSourcesTexts(run.commandText),
+          localProject: run.params.opened.project,
           project: run.copy.project,
           errors: outcome.value.errors,
         }),

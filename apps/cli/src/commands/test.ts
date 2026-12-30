@@ -91,6 +91,7 @@ const runTests = async (params: {
         success: false,
         error: buildRejectedSourcesError({
           ...buildProjectSourcesTexts(COMMAND_TEXT),
+          localProject: project,
           project: run.project,
           errors: outcome.value.errors,
         }),
