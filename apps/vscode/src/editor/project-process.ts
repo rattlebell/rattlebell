@@ -10,6 +10,7 @@ import { removeUnseenCharacters } from '@rattlebell/contract/foreign-text';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
+import type { ProblemCommand } from '../core/bell-command.ts';
 import type { ProjectProblem } from '../core/project-problem.ts';
 
 import { localPlace } from '../core/project-problem.ts';
@@ -74,7 +75,7 @@ export const reportsSameFolder = async (folderPath: string, reported: string): P
 // Never infer success from the exit status alone. Several statuses carry usable results.
 export const callProjectCommand = async <TResult>(
   params: ProjectCall & {
-    command: 'build --check' | 'test' | 'lint' | 'strength' | 'check' | 'prove' | 'fmt';
+    command: ProblemCommand['command'] | 'test' | 'fmt';
     inputText?: string;
     args: string[];
     read: (document: unknown) => Document<TResult> | undefined;
@@ -92,7 +93,8 @@ export const callProjectCommand = async <TResult>(
     gatherChildProcess({
       command: [
         params.bellPath,
-        ...(params.command === 'build --check' ? ['build', '--check'] : [params.command]),
+        // Only the fixed command words above. Paths and user choices are separate arguments.
+        ...params.command.split(' '),
         '--json',
         '--offline',
         '--registry',

@@ -53,6 +53,10 @@ Save your files and choose **rattlebell: Show project lints in Problems (bell li
 
 In a trusted workspace, save the files and choose **rattlebell: Show open goals in Problems (bell prove)** to work on a proof. Choose **rattlebell: Check contracts and show results in Problems (bell check)** for a fresh verdict. Both commands need the toolchain and proof kit offline. See [Proofs in Problems](https://rattlebell.com/docs/vscode#proofs-in-problems).
 
+## Contract coverage in Problems
+
+Save the project in a trusted workspace and choose **rattlebell: Show missing and incomplete contracts in Problems (bell docs)**. Jump to a public function that has no clauses or whose inherited contract the compiler could only partly read. The command needs the installed project and compiler offline. It needs no proof kit. See [Contract coverage in Problems](https://rattlebell.com/docs/vscode#contract-coverage-in-problems).
+
 ## Contract strength in Problems
 
 In a trusted workspace, save the project and choose **rattlebell: Show loose and open contracts in Problems (bell strength)**. See two outcomes a contract allows for the same inputs or why the compiler could not decide. The command needs the proof kit offline. See [Contract strength in Problems](https://rattlebell.com/docs/vscode#contract-strength-in-problems).

@@ -184,6 +184,7 @@ type EditorRun = {
   testRecord: string | null;
   explorerRecord: string | null;
   lintRecord: string | null;
+  coverageRecord: string | null;
   strengthRecord: string | null;
   formatRecord: string | null;
   savedSource: string | null;
@@ -279,6 +280,45 @@ const buildLintAnswers = (recordFolder: string, firstPath: string, secondPath: s
       exit 3
     fi
     echo '${answer(secondPath, [])}'
+  fi
+  exit 0
+fi`;
+};
+
+const buildCoverageAnswers = (recordFolder: string, firstPath: string, secondPath: string): string =>
+{
+  const answer = (projectFolder: string, partial: boolean) =>
+  {
+    const path = partial ? 'app::scale' : 'app::volume';
+
+    return JSON.stringify({
+      ok: true,
+      result: {
+        projectFolder: projectFolder,
+        name: 'app',
+        version: '1.0.0',
+        compiler: specCompiler,
+        origin: 'project-build',
+        path: null,
+        coverage: { total: 2, withClauses: 1, withoutClauses: partial ? 0 : 1, incomplete: partial ? 1 : 0 },
+        gaps: [{
+          path: path,
+          compilerPath: path,
+          reason: partial ? 'incomplete' : 'no-clauses',
+          place: partial
+            ? { path: 'src/lib.rt', line: 2, column: 1 }
+            : { path: 'crates/codec/src/lib.rt', line: 3, column: 5 },
+        }],
+      },
+    });
+  };
+
+  return `if [ "$1" = docs ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/coverage.txt'
+  if [ "$PWD" = '${firstPath}' ]; then
+    echo '${answer(firstPath, false)}'
+  else
+    echo '${answer(secondPath, true)}'
   fi
   exit 0
 fi`;
@@ -395,6 +435,7 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
     `${buildTestAnswers(recordFolder, workspacePath)}
 ${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildProofAnswers(recordFolder, workspacePath)}
+${buildCoverageAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildStrengthAnswers(recordFolder, workspacePath, secondProjectPath)}
 if [ "$1" = fmt ]; then
   { pwd;printf '%s\\n' "$@"; cat; } > '${recordFolder}/format.txt'
@@ -565,6 +606,7 @@ ${outputChunks.join('')}`);
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
     explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
     lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
+    coverageRecord: await readFileText(join(recordFolder, 'coverage.txt')),
     strengthRecord: await readFileText(join(recordFolder, 'strength.txt')),
     formatRecord: await readFileText(join(recordFolder, 'format.txt')),
     savedSource: await readFileText(formatPath),
@@ -703,6 +745,26 @@ ${run.secondProjectPath}|prove ${proofArgs}
   }]);
   expect(run.report.checkAfterProve).toEqual([]);
   expect(run.report.lintsAfterProof).toEqual(run.report.lintProblems);
+  const coverage = `docs --contract-coverage --json --offline --registry ${run.registry.url}`;
+  expect(run.coverageRecord).toBe(`${run.workspacePath}|${coverage}\n${run.secondProjectPath}|${coverage}\n`);
+  const incomplete = {
+    file: join(run.secondProjectPath, 'src/lib.rt'),
+    severity: 1,
+    code: 'incomplete-contract',
+    line: 1,
+    column: 0,
+    message: 'The compiler could not read the whole contract of app::scale.',
+  };
+  expect(run.report.coverageProblems).toEqual([incomplete, {
+    file: join(run.workspacePath, 'crates/codec/src/lib.rt'),
+    severity: 1,
+    code: 'missing-contract',
+    line: 2,
+    column: 4,
+    message: 'app::volume has no contract clauses.',
+  }]);
+  expect(run.report.coverageAfterProof).toEqual(run.report.coverageProblems);
+  expect(run.report.coverageAfterEdit).toEqual([incomplete]);
   const strength = `strength --json --offline --registry ${run.registry.url}`;
   expect(run.strengthRecord).toBe(`${run.workspacePath}|${strength}\n${run.secondProjectPath}|${strength}\n`);
   const question = {
@@ -854,6 +916,8 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.report.isTrusted).toBe(false);
   expect(run.explorerRecord).toBeNull();
   expect(run.lintRecord).toBeNull();
+  expect(run.coverageRecord).toBeNull();
+  expect(run.report.coverageProblems).toEqual([]);
   expect(run.strengthRecord).toBeNull();
   expect(run.report.strengthProblems).toEqual([]);
   expect(run.proofRecord).toBeNull();

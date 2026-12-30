@@ -4,10 +4,11 @@ export const bellCommandKinds = ['install', 'add', 'outdated', 'tree', 'dependen
 // Separate from the tasks the palette commands start in the folder of an open file.
 export const PROJECT_TASK_TYPE = 'rattlebell-project';
 
-// A check and an attempt replace one another's findings. Source errors, lints and strength each have their own.
+// A check and an attempt replace one another's findings. The other commands each have their own.
 export const problemCommands = [
   { id: 'rattlebell.checkSources', command: 'build --check', collection: 'sources' },
   { id: 'rattlebell.lintProjects', command: 'lint', collection: 'lint' },
+  { id: 'rattlebell.contractCoverage', command: 'docs --contract-coverage', collection: 'coverage' },
   { id: 'rattlebell.strengthProjects', command: 'strength', collection: 'strength' },
   { id: 'rattlebell.checkProjects', command: 'check', collection: 'proof' },
   { id: 'rattlebell.proveProjects', command: 'prove', collection: 'proof' },

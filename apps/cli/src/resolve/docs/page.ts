@@ -5,6 +5,7 @@ import type {
   PublishedFunction,
   TypeUse,
 } from '@rattlebell/contract/contracts-document';
+import type { ContractGap, DocsCoverage } from '@rattlebell/contract/coverage-command';
 import type { ScoredDimension } from '@rattlebell/contract/package-scores';
 
 import type { ContractsOrigin, LoadedContracts } from '../loaded-contracts.ts';
@@ -369,16 +370,6 @@ export const buildDocsListing = (source: DocsPageSource): DocsListing =>
   return { ...describeSelection(source), entries: entries };
 };
 
-type ContractGap = Pick<PublishedFunction, 'path' | 'compilerPath' | 'place'> & {
-  reason: 'no-clauses' | 'incomplete';
-};
-
-export type DocsCoverage = DocsSelection & {
-  coverage: { total: number; withClauses: number; withoutClauses: number; incomplete: number; };
-  gaps: ContractGap[];
-  failOnMissing?: true;
-};
-
 export const buildDocsCoverage = (source: DocsPageSource, failOnMissing: boolean): DocsCoverage =>
 {
   const { functions } = source.document;
@@ -410,23 +401,6 @@ export const buildDocsCoverage = (source: DocsPageSource, failOnMissing: boolean
     gaps: gaps,
     ...(failOnMissing ? { failOnMissing: true } : {}),
   };
-};
-
-export const getDocsCoverageExitStatus = (result: DocsCoverage): 0 | 2 | 3 =>
-{
-  if (!result.failOnMissing)
-  {
-    return 0;
-  }
-
-  const { withoutClauses, incomplete, total } = result.coverage;
-
-  if (withoutClauses > 0)
-  {
-    return 2;
-  }
-
-  return incomplete > 0 || total === 0 ? 3 : 0;
 };
 
 export const buildDocsPage = (source: DocsPageSource): DocsPage =>

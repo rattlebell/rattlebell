@@ -55,6 +55,17 @@ it('keeps compiler errors apart from proof and lint findings', () =>
   expect(commands.find((entry) => entry.command === id)?.title).toContain('bell build --check');
 });
 
+it('keeps contract coverage separate from a proof and from contract strength', () =>
+{
+  const id = 'rattlebell.contractCoverage';
+
+  expect(problemCommands).toContainEqual({ id: id, command: 'docs --contract-coverage', collection: 'coverage' });
+  expect(commands.find((entry) => entry.command === id)).toMatchObject({
+    title: 'Show missing and incomplete contracts in Problems (bell docs)',
+    enablement: 'isWorkspaceTrusted',
+  });
+});
+
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());

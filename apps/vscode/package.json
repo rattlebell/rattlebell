@@ -114,6 +114,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.contractCoverage",
+        "title": "Show missing and incomplete contracts in Problems (bell docs)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.strengthProjects",
         "title": "Show loose and open contracts in Problems (bell strength)",
         "category": "rattlebell",

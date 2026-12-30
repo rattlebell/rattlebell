@@ -1,4 +1,6 @@
-import type { DocsCoverage, DocsEntry, DocsFinding, DocsListing, DocsPage } from '../../resolve/docs/page.ts';
+import type { DocsCoverage } from '@rattlebell/contract/coverage-command';
+
+import type { DocsEntry, DocsFinding, DocsListing, DocsPage } from '../../resolve/docs/page.ts';
 import type { Block, RichText } from '../blocks.ts';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';

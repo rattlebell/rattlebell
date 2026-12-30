@@ -140,7 +140,7 @@ These examples are spread over several lines to be read; `bell` prints each obje
 
 ## Compiler errors in a project
 
-When the compiler rejects sources during a project build, run, test, lint, `bell strength` or the reading of functions for `bell mutate`, the `build-failed` error also holds `rejectedSources`. It gives the `projectName` and absolute `projectFolder` of the checkout and an array of `errors`, in the order of the message.
+When the compiler rejects sources during a project build, run, test, lint, `bell strength` or the reading of project functions for `bell docs`, `bell diff` or `bell mutate`, the `build-failed` error also holds `rejectedSources`. It gives the `projectName` and absolute `projectFolder` of the checkout and an array of `errors`, in the order of the message.
 
 Each entry holds the package name `crateName`, the `message` and the `place`. For an error of the whole package the place is `null`. Otherwise it has a `path` relative to that package and a `line` and `column`, both counted from 1. Only when `crateName` equals `projectName` does the path belong to `projectFolder`. A dependency can have a file at the same path.
 

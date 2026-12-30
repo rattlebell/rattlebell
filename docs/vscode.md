@@ -169,6 +169,16 @@ Both commands run offline in each local project. Choose an open goal or a reject
 
 A completed run replaces the previous proof results and keeps the lints. Editing a file clears its results. Save it and run the command again when ready. The extension starts no proof on its own.
 
+## Contract coverage in Problems
+
+Save your files and choose **rattlebell: Show missing and incomplete contracts in Problems (bell docs)**. The extension runs [bell docs --contract-coverage](/docs/documenting#check-contract-coverage) offline in each trusted local project. Install the project and run [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests) before you go offline. This command uses the Linux compiler and needs no proof kit.
+
+- Choose **missing-contract** to go to a public function with no clauses. A mark such as `total` alone still leaves a gap.
+- Choose **incomplete-contract** to inspect a function whose inherited clauses the compiler could only partly read.
+- If the project offers no public functions or a finding has no local file, see **bell docs --contract-coverage** in **Output**.
+
+Editing a file clears its warnings. Run the command again after saving. Lints, proofs and contract strength keep their own results. To check whether functions meet their contracts, use [bell check](#proofs-in-problems).
+
 ## Contract strength in Problems
 
 Save the project and choose **rattlebell: Show loose and open contracts in Problems (bell strength)**. This runs [bell strength](/docs/contract-strength) offline in each trusted local project. Install its dependencies, compiler 0.1.0-preview.4 or newer and the [proof kit](/docs/toolchains#proof-kits) first.

@@ -501,6 +501,7 @@ describe('loadVersionContracts of a build on this machine', () =>
     const error = getSpecError(await loadSpecVersion(machine.context));
 
     expect(error.code).toBe('build-failed');
+    expect(error).not.toHaveProperty('rejectedSources');
     expect(error.message).toContain('The compiler rejects the source of @acme/http 1.0.0 or of a package below it:');
     expect(error.message).toContain('json src/');
     expect(error.message).not.toMatch(/[\u001b\u202e]/u);
@@ -647,6 +648,13 @@ describe('loadProjectContracts', () =>
     const error = getSpecError(await loadSpecProject(project.context));
 
     expect(error.code).toBe('build-failed');
+    expect(error).toMatchObject({
+      rejectedSources: {
+        projectName: 'app',
+        projectFolder: project.projectFolderPath,
+        errors: [{ crateName: 'json', place: { line: 3, column: 7 } }],
+      },
+    });
     expect(error.message).toContain('The compiler rejects the sources of the project:');
     expect(error.fix).toContain('Fix each error at the place it names');
   });
@@ -754,6 +762,7 @@ describe('loadProjectContracts of a crate below the project', () =>
     const error = getSpecError(await loadSpecProject(project.context, toSpecName('acme__http')));
 
     expect(error.code).toBe('build-failed');
+    expect(error).not.toHaveProperty('rejectedSources');
     expect(error.message).toContain('The compiler rejects the source of @acme/http 1.2.0 or of a package below it:');
     expect(error.fix).toContain(
       'Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run `bell diff` again.',
