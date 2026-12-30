@@ -1,4 +1,7 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+
+import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { CommandEvent, CommandOutcome, OfflineAge } from '../command.ts';
 import type { RecordedTerminalOutput } from '../testing/terminal-output.ts';
@@ -33,6 +36,34 @@ const failure: CommandOutcome = {
     code: 'not-found',
     message: 'The package file_path does not exist.',
     fix: 'Check the name with `bell search`.',
+  },
+  view: null,
+  offlineAge: null,
+};
+
+const rejectedSources: Extract<CommandOutcome, { success: false; }> = {
+  success: false,
+  error: {
+    code: 'build-failed',
+    message: 'The compiler rejects the sources of the project.',
+    fix: 'Fix the source and build again.',
+    rejectedSources: {
+      projectName: packageNameSchema.parse('app'),
+      projectFolder: '/work/app',
+      errors: [
+        {
+          crateName: packageNameSchema.parse('acme__geometry'),
+          message: 'expected a value',
+          place: { path: 'src/lib.rt', line: 3, column: 7 },
+        },
+        {
+          crateName: packageNameSchema.parse('app'),
+          message: 'expected a type\nfound 50%',
+          place: { path: 'src/lib.rt', line: 2, column: 9 },
+        },
+        { crateName: packageNameSchema.parse('app'), message: 'missing crate', place: null },
+      ],
+    },
   },
   view: null,
   offlineAge: null,
@@ -124,6 +155,38 @@ describe('createTextRenderer', () =>
       ],
     });
     expect(elsewhere.recorded).toMatchObject({ stdout: ['Two findings\n'], stderr: [] });
+  });
+
+  it.each([plainScreens, personScreens])('annotates compiler errors in a job alone with %o', (screens) =>
+  {
+    const inJob = setUpRenderer(screens, true);
+    const elsewhere = setUpRenderer(screens);
+
+    inJob.renderer.renderOutcome(rejectedSources);
+    elsewhere.renderer.renderOutcome(rejectedSources);
+
+    expect(elsewhere.recorded.stderr.join('')).toContain('Fix the source');
+    expect(elsewhere.recorded.stderr.join('')).not.toContain('::error');
+    expect(inJob.recorded.stdout).toEqual([]);
+    expect(inJob.recorded.stderr).toEqual([
+      ...elsewhere.recorded.stderr,
+      `::error file=${
+        join('/work/app', 'src/lib.rt')
+      },line=2,col=9,title=Rejected source in app::expected a type%0Afound 50%25\n`,
+      '::error title=Rejected source in app::missing crate\n',
+      '::error title=Rejected source in @acme/geometry::src/lib.rt:3:7: expected a value\n',
+    ]);
+  });
+
+  it('leaves errors with no compiler findings alone on GitHub Actions', () =>
+  {
+    const inJob = setUpRenderer(plainScreens, true);
+    const elsewhere = setUpRenderer(plainScreens);
+
+    inJob.renderer.renderOutcome(failure);
+    elsewhere.renderer.renderOutcome(failure);
+
+    expect(inJob.recorded.stderr).toEqual(elsewhere.recorded.stderr);
   });
 
   it('writes an error on stderr with its code, its cause, and its fix for an agent', () =>
@@ -281,6 +344,16 @@ describe('createJsonRenderer', () =>
     createJsonRenderer(recorded.output).renderOutcome(annotatedSuccess);
 
     expect(recorded).toMatchObject({ stdout: ['{"ok":true,"result":null}\n'], stderr: [] });
+  });
+
+  it('keeps compiler error details on stdout without annotations', () =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+
+    createJsonRenderer(recorded.output).renderOutcome(rejectedSources);
+
+    expect(JSON.parse(recorded.stdout.join(''))).toEqual({ ok: false, error: rejectedSources.error });
+    expect(recorded.stderr).toEqual([]);
   });
 
   it('writes an error as one JSON object on stdout', () =>

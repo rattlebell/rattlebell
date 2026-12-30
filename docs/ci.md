@@ -148,6 +148,8 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 [Where the compiler runs](/docs/building#where-the-compiler-runs) says what the runner needs.
 
+On GitHub Actions, a build that fails with [compiler errors](/docs/json-output#compiler-errors-in-a-project) marks each error in your sources at its file, line and column. Errors of a dependency or without a location appear on the step. The same applies when the compiler rejects sources during `bell run`, `bell test`, `bell lint` or the reading of functions for `bell mutate`. With `--json`, read the errors in `error.rejectedSources` instead. The command writes no annotations in that mode.
+
 ## Checking the format
 
 `bell fmt --check` fails the job when a source is not formatted, and changes nothing. It downloads the pinned toolchain when the machine lacks it, and needs no `bell install` before it. In GitHub Actions it marks the first line that needs formatting in each file. See [Formatting](/docs/formatting#check-in-ci).
