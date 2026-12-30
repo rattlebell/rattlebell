@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { MutantOutcome, MutateResult } from '@rattlebell/contract/mutate-command';
+
+import { getMutateExitStatus } from '@rattlebell/contract/mutate-command';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import type { MutantOutcome, MutateResult } from './mutant.ts';
-
 import { buildSpecMutant, specRootName } from './mutant.fixtures.ts';
-import { buildMutateResult, getMutateExitStatus } from './mutate-result.ts';
+import { buildMutateResult } from './mutate-result.ts';
 
 const caught: MutantOutcome = { state: 'caught', message: 'returns', place: null };
 const undecided: MutantOutcome = { state: 'undecided', message: 'the timeout' };

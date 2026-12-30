@@ -1,4 +1,4 @@
-import type { MutationKind } from './mutant.ts';
+import type { MutationKind } from '@rattlebell/contract/mutate-command';
 import type { SourceToken } from './source-tokens.ts';
 
 import { endsOperand, isBraceGroup, isPlainToken, readBodyTokens } from './source-tokens.ts';

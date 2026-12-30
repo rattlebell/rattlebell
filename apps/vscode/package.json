@@ -126,6 +126,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.mutateProjects",
+        "title": "Show changes the proof accepts in Problems (bell mutate)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.lintProjects",
         "title": "Show project lints in Problems (bell lint)",
         "category": "rattlebell",

@@ -1,4 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { MutateResult, MutationKind, MutationList, MutationShard } from '@rattlebell/contract/mutate-command';
 import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type {
   BuildOutcome,
@@ -12,14 +13,7 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { FunctionSelector, UnmatchedSelector } from '../resolve/mutation/function-selection.ts';
 import type { BatchJudgement, MutantBatch } from '../resolve/mutation/mutant-batches.ts';
-import type {
-  Mutant,
-  MutateResult,
-  MutationKind,
-  MutationList,
-  MutationShard,
-  SettledMutant,
-} from '../resolve/mutation/mutant.ts';
+import type { Mutant, SettledMutant } from '../resolve/mutation/mutant.ts';
 import type { MutationSelection } from '../resolve/mutation/mutate-result.ts';
 import type { TryBound } from '../resolve/mutation/try-bound.ts';
 import type { OpenedBuildRun, OpenedProofRun } from './project-run.ts';

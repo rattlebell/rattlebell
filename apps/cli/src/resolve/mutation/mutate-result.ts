@@ -1,14 +1,12 @@
 import type {
   ListedMutant,
-  Mutant,
   MutantOutcome,
   MutateResult,
   MutationList,
   MutationReport,
-  SettledMutant,
-} from './mutant.ts';
+} from '@rattlebell/contract/mutate-command';
 
-import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
+import type { Mutant, SettledMutant } from './mutant.ts';
 
 const findStopCause = (params: {
   mutants: Mutant[];
@@ -79,28 +77,4 @@ export const buildMutateResult = (
     }),
     failsOnSurvivors: params.failsOnSurvivors,
   };
-};
-
-// 2 says that a mutant survived, 3 that none did but one is undecided or was left untried for the time. Mutants beyond
-// --max-mutants, which the caller chose, change nothing, and neither does one that does not compile.
-export const getMutateExitStatus = (result: MutateResult): number =>
-{
-  const states = result.mutants.map((mutant) => mutant.outcome?.state);
-
-  if (result.stoppedBy === 'interrupt')
-  {
-    return INTERRUPTED_EXIT_STATUS;
-  }
-
-  if (!result.failsOnSurvivors)
-  {
-    return 0;
-  }
-
-  if (states.includes('survived'))
-  {
-    return 2;
-  }
-
-  return states.includes('undecided') || result.stoppedBy === 'timeout' ? 3 : 0;
 };

@@ -14,7 +14,7 @@ import type {
   BisectEndWithoutFind,
 } from './search.ts';
 
-import { INTERRUPTED_EXIT_STATUS } from '../../lib/interrupted-exit-status.ts';
+import { INTERRUPTED_EXIT_STATUS } from '@rattlebell/contract/interrupted-exit-status';
 import { getStepVersions } from './bisect-plan.ts';
 
 export type CulpritPackage = FoundPackage & {

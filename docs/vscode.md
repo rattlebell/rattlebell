@@ -189,6 +189,16 @@ Save the project and choose **rattlebell: Show loose and open contracts in Probl
 
 Choose a warning to jump to the function. Editing the file clears its results. Save and run the command again for a new report. Results from lints and proofs stay in their own collections. Run [bell check](/docs/checking) to verify that the code keeps its promises.
 
+## Surviving changes in Problems
+
+Save the project and choose **rattlebell: Show changes the proof accepts in Problems (bell mutate)**. This runs [bell mutate](/docs/mutating) offline in each trusted local project. It makes small changes to copies of your functions and proves each one. Install the dependencies, the compiler and its [proof kit](/docs/toolchains#proof-kits) first, and make sure [bell prove](#proofs-in-problems) shows no open goal.
+
+- Choose **survived-mutation** to go to a change the proof accepts. Either the contract leaves that behavior open or the change alters none. [Look closer at a survivor](/docs/mutating#look-closer-at-a-survivor) before you change the contract.
+- Choose **undecided-mutation** to see why a build or proof ended without an answer.
+- If changes were left untried, none compiled or there was nothing to change, see **bell mutate** in **Output**.
+
+A run proves many versions of your code and can take up to 30 minutes for each project. You can cancel it in its notification, which drops what it found so far. For a shorter run, [choose functions](/docs/mutating#choose-the-functions) in the terminal. Editing a file clears its results. Lints, proofs, coverage and contract strength keep their own.
+
 ## Test Explorer
 
 1. Open a trusted folder with `rattlebell.json` at its root. Use a version of `bell` with [test listing](/docs/testing#choose-the-tests). Run `bell install` and make sure the [toolchain is available offline](/docs/offline).

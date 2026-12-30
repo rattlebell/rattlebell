@@ -1,11 +1,12 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
+import type { UnmutatedFunction } from '@rattlebell/contract/mutate-command';
 import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
 import { listProofNamesWithSize } from '@rattlebell/proof-system/proof-names';
 import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 
-import type { Mutant, UnmutatedFunction } from './mutant.ts';
+import type { Mutant } from './mutant.ts';
 
 import { listBodyChanges } from './mutation-operators.ts';
 
