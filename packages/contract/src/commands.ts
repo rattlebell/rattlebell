@@ -763,12 +763,19 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--release] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
+      'bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
     options: {
       'release': {
         type: 'boolean',
         default: false,
         description: 'Build tests and examples with the optimizations of a release build.',
+      },
+      'jobs': {
+        type: 'string',
+        default: null,
+        valueName: 'workers',
+        description:
+          'Limit compiler threads, test functions and examples to this many at a time, from 1 to 256. Use 1 to run tests one at a time.',
       },
       'lib': {
         type: 'boolean',

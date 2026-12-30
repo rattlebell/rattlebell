@@ -53,6 +53,7 @@ const buildInput = (options: Partial<TestInput['options']> = {}, positionals: st
   return {
     options: {
       'release': false,
+      'jobs': null,
       'lib': false,
       'doc': null,
       'bin': null,
@@ -285,6 +286,47 @@ describe('testCommand', () =>
     expect(run.exitStatus).toBe(0);
     expect(project.proofSystem.testRuns).toMatchObject([{ ...selection, list: true }]);
     expect(readTestDocument(run)).toMatchObject({ ok: true, result: { ...selection, listed: true, tests: [] } });
+  });
+
+  it('sets the job count for the whole run and records it in JSON', async () =>
+  {
+    const project = await setUp(buildTestedOutcome(passedTests));
+    const run = await runSpecBellInContext(project.context, ['test', '--jobs', '1', '--release', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(project.proofSystem.starts).toMatchObject([{ commandText: 'bell test --release --jobs 1' }]);
+    expect(project.proofSystem.testRuns).toMatchObject([{ release: true, jobs: 1, target: null, list: false }]);
+    expect(readTestDocument(run)).toMatchObject({ ok: true, result: { jobs: 1, tests: passedTests } });
+  });
+
+  it('records the job count for a listing but leaves it out by default', async () =>
+  {
+    const project = await setUp({ success: true, value: { kind: 'listed', tests: [] } });
+    const bounded = await runSpecBellInContext(project.context, ['test', '--jobs=2', '--doc', '--list', '--json']);
+    const usual = await runSpecBellInContext(project.context, ['test', '--list', '--json']);
+
+    expect(readTestDocument(bounded)).toMatchObject({ ok: true, result: { jobs: 2, listed: true } });
+    expect(project.proofSystem.testRuns[0]).toMatchObject({ jobs: 2, target: { kind: 'documentation' } });
+    expect(project.proofSystem.testRuns[1]).not.toHaveProperty('jobs');
+    expect(readTestDocument(usual)).not.toHaveProperty('result.jobs');
+  });
+
+  it.each(['', '0', '-1', '1.5', '01', '1e2', '257'])('refuses --jobs=%s before starting a compiler', async (value) =>
+  {
+    const project = await setUp(buildTestedOutcome([]));
+    const error = getSpecError(await testCommand.run(buildInput({ jobs: value }), project.context));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('--jobs takes a whole number of workers from 1 to 256');
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it('keeps the worker limit in a retry with a newer compiler', async () =>
+  {
+    const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
+    const error = getSpecError(await testCommand.run(buildInput({ jobs: '256' }), project.context));
+
+    expect(error.fix).toContain('bell test --jobs 256');
   });
 
   it('keeps the release flag in the instructions for a newer compiler', async () =>

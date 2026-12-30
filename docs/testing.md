@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--release] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
+bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -49,6 +49,8 @@ The toolchain has to be 0.1.0-preview.4 or a newer one. For an older one, `bell 
 When the project holds other packages than `rattlebell.lock` locks, `bell test` stops with `not-installed`; see [A current install](/docs/building#a-current-install).
 
 Use `bell test --release` to compile the test functions and examples with the optimizations of a [release build](/docs/building#development-and-release). You can combine it with a selection or `--list`. The test programs stay in the store. A test run leaves the programs in `.rattlebell/release/` alone.
+
+Use `bell test --jobs 1` to run tests one at a time, for example when they share a file or a port. A whole number from 1 to 256 limits compiler threads, test functions and documentation examples at each stage. The functions finish before the examples start. During `--list` the limit applies to compilation. Leave out `--jobs` to use the compiler's defaults.
 
 ## What runs
 
@@ -187,6 +189,7 @@ A run with `--json` returns the following fields.
 - `name` gives the project name and `projectFolder` gives the absolute path to the folder containing its manifest. Resolve a failure path here only when its `crateName` matches `name`.
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
 - `release` is `true` with `--release` and absent otherwise, for a run or a list.
+- `jobs` gives the requested limit for a run or list. It is absent without `--jobs`.
 - `exact` is `true` only with `--exact`, `ignoredOnly` only with `--ignored` and `skipExamples` only with `--no-doc`. Each field is absent otherwise.
 - `durationMs`: how long the run took, in milliseconds;
 - With `--junit`, `junitFile` gives the absolute path of the [JUnit report](#save-a-junit-report).

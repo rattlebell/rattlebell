@@ -285,6 +285,8 @@ export type TestFilter = {
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
   // Use the release build for both functions and examples.
   release?: true;
+  // When given, limit each stage of the run. The tool otherwise picks a default for each.
+  jobs?: number;
   // Ask the compiler for the names alone, without running a function or an example.
   list: boolean;
   // Of the root.
