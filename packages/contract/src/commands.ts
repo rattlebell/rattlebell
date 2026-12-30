@@ -124,7 +124,7 @@ const youngProgramOptions = {
   },
 } as const satisfies CommandOptions;
 
-export type SarifCommand = 'diff' | 'lint' | 'mutate' | 'strength';
+export type SarifCommand = 'diff' | 'docs' | 'lint' | 'mutate' | 'strength';
 
 const sarifOptions = {
   sarif: {
@@ -667,7 +667,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Show what the project or a package offers: each function with its contract and its documentation.',
     usage:
-      'bell docs [<name>[@<version>]] [<path>] [--list | --contract-coverage [--fail-on-missing] | --format <format> [--output-dir <folder>] [--overwrite]]',
+      'bell docs [<name>[@<version>]] [<path>] [--list | --contract-coverage [--fail-on-missing] [--sarif <file> [--overwrite]] | --format <format> [--output-dir <folder>] [--overwrite]]',
     options: {
       list: {
         type: 'boolean',
@@ -685,6 +685,10 @@ export const commandCatalogue = {
         default: false,
         description: 'With --contract-coverage, fail on a missing contract, an incomplete one or no public functions.',
       },
+      sarif: {
+        ...sarifOptions.sarif,
+        description: 'With --contract-coverage, write a SARIF 2.1.0 report of the gaps to this file.',
+      },
       format: {
         type: 'string',
         default: null,
@@ -697,7 +701,7 @@ export const commandCatalogue = {
       overwrite: {
         type: 'boolean',
         default: false,
-        description: 'Replace a file of the same name in the folder. It goes with --format.',
+        description: 'Replace an existing file written by --format or --sarif.',
       },
     },
     allowPositionals: true,

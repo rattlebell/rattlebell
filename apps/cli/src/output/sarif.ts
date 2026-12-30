@@ -13,19 +13,15 @@ type SarifFinding = {
 };
 
 // Source paths start at the project folder. Never put the absolute path of the checkout into the report.
+export const isProjectSourcePath = (path: string): boolean =>
+{
+  return path.isWellFormed() && !path.includes('\\') && !/^[a-z]:\//iu.test(path)
+    && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+};
+
 const toSourceUri = (path: string): string | null =>
 {
-  const parts = path.split('/');
-
-  if (
-    !path.isWellFormed() || path.includes('\\') || /^[a-z]:\//iu.test(path)
-    || parts.some((part) => part === '' || part === '.' || part === '..')
-  )
-  {
-    return null;
-  }
-
-  return parts.map((part) => encodeURIComponent(part)).join('/');
+  return isProjectSourcePath(path) ? path.split('/').map((part) => encodeURIComponent(part)).join('/') : null;
 };
 
 export const formatSarif = (params: {

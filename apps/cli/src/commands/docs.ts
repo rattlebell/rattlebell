@@ -1,27 +1,36 @@
 import { basename, join } from 'node:path';
 
-import type { DocsFormat } from '@rattlebell/contract/commands';
+import type { commandCatalogue, DocsFormat } from '@rattlebell/contract/commands';
 import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
 import { DOCS_FORMATS, docsFormatChoices } from '@rattlebell/contract/commands';
-import { quoteForeignText } from '@rattlebell/contract/foreign-text';
+import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { cutMessage } from '@rattlebell/contract/reported-text';
 
-import type { Command, CommandContext } from '../command.ts';
-import type { PackageArgument } from '../lib/package-arguments.ts';
-import type { DocsCoverage, DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
-import type { DocsArguments, DocsSubjectInstalled, DocsSubjectPublished } from '../resolve/docs/subject.ts';
+import type { Command, CommandContext, CommandOptionValues } from '../command.ts';
+import type { CoverageResult } from '../output/docs/coverage.ts';
+import type { DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
+import type {
+  DocsArguments,
+  DocsSubject,
+  DocsSubjectInstalled,
+  DocsSubjectPublished,
+} from '../resolve/docs/subject.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { refuseArguments } from '../command.ts';
 import { parseOutputFolder, saveNewFile } from '../lib/new-file.ts';
 import { findNearestProjectFiles } from '../lib/project-files.ts';
-import { buildStatus } from '../output/blocks.ts';
+import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
+import { buildNote, buildStatus } from '../output/blocks.ts';
 import { listDocsBlocks, listDocsCoverageBlocks, listDocsPathBlocks } from '../output/docs/blocks.ts';
+import { formatCoverageSarif, listCoverageFindings } from '../output/docs/coverage.ts';
 import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
@@ -64,7 +73,7 @@ const parseDocsFormat = (
     return options.overwrite
       ? refuseArguments(
         'docs',
-        `--overwrite replaces the file that --format writes, and the call holds no --format, which takes ${docsFormatChoices}.`,
+        '--overwrite needs --format or --sarif with --contract-coverage.',
       )
       : { success: true, value: null };
   }
@@ -74,6 +83,62 @@ const parseDocsFormat = (
   return format === undefined
     ? refuseArguments('docs', `--format takes ${docsFormatChoices}, and got "${options.format}".`)
     : { success: true, value: format };
+};
+
+type DocsOutput =
+  | { kind: 'coverage'; report: string | null; failOnMissing: boolean; }
+  | { kind: 'list'; }
+  | { kind: 'page'; format: DocsFormat | null; folder: string | null; };
+
+// Reject incompatible outputs before looking up a package or starting the compiler.
+const parseDocsOutput = (
+  cwd: string,
+  options: CommandOptionValues<typeof commandCatalogue.docs.options>,
+): BellResult<DocsOutput> =>
+{
+  if (options['contract-coverage'])
+  {
+    if (options.list || options.format !== null || options['output-dir'] !== null)
+    {
+      return refuseArguments('docs', 'With --contract-coverage, leave out --list, --format and --output-dir.');
+    }
+
+    const report = parseSarifPath('docs', cwd, options);
+
+    return report.success
+      ? { success: true, value: { kind: 'coverage', report: report.value, failOnMissing: options['fail-on-missing'] } }
+      : report;
+  }
+
+  if (options['fail-on-missing'] || options.sarif !== null)
+  {
+    const option = options['fail-on-missing'] ? '--fail-on-missing' : '--sarif';
+
+    return refuseArguments('docs', `${option} needs --contract-coverage.`);
+  }
+
+  const format = parseDocsFormat(options);
+
+  if (!format.success)
+  {
+    return format;
+  }
+
+  const folder = parseOutputFolder('docs', cwd, options['output-dir']);
+
+  if (!folder.success)
+  {
+    return folder;
+  }
+
+  if (folder.value !== null && format.value === null)
+  {
+    return refuseArguments('docs', '--output-dir needs --format.');
+  }
+
+  return options.list
+    ? { success: true, value: { kind: 'list' } }
+    : { success: true, value: { kind: 'page', format: format.value, folder: folder.value } };
 };
 
 const loadInstalledContracts = (
@@ -142,20 +207,11 @@ const loadPublishedContracts = async (
   });
 };
 
-const loadSubjectContracts = async (
-  argument: PackageArgument | null,
+const loadSubjectContracts = (
+  subject: DocsSubject,
   context: CommandContext,
 ): Promise<BellResult<LoadedContracts>> =>
 {
-  const files = await findNearestProjectFiles(context.cwd);
-
-  if (!files.success)
-  {
-    return files;
-  }
-
-  const subject = findDocsSubject(argument, files.value);
-
   switch (subject.kind)
   {
     case 'project':
@@ -207,9 +263,17 @@ const narrowToPath = (document: ContractsDocument, path: string): BellResult<Con
 export const loadDocsSource = async (
   args: DocsArguments,
   context: CommandContext,
-): Promise<BellResult<DocsPageSource>> =>
+): Promise<BellResult<DocsPageSource & { projectFolder: string | null; }>> =>
 {
-  const loaded = await loadSubjectContracts(args.package, context);
+  const files = await findNearestProjectFiles(context.cwd);
+
+  if (!files.success)
+  {
+    return files;
+  }
+
+  const subject = findDocsSubject(args.package, files.value);
+  const loaded = await loadSubjectContracts(subject, context);
 
   if (!loaded.success)
   {
@@ -221,12 +285,39 @@ export const loadDocsSource = async (
     ? { success: true, value: document }
     : narrowToPath(document, args.path);
 
+  // A dependency can have origin 'project-build' too. Its file names belong to a different package.
+  const projectFolder = subject.kind === 'project' ? files.value?.project.folderPath ?? null : null;
+
   return selected.success
-    ? { success: true, value: { origin: origin, path: args.path, document: selected.value } }
+    ? {
+      success: true,
+      value: { origin: origin, path: args.path, document: selected.value, projectFolder: projectFolder },
+    }
     : selected;
 };
 
-export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverage> = {
+const listCoverageAnnotations = (result: CoverageResult): WorkflowAnnotation[] =>
+{
+  const title = cutMessage(`Contract coverage of ${formatPackageVersionDisplayName(result.name, result.version)}`);
+
+  return listCoverageFindings(result).map(({ level, message, place }) =>
+  {
+    const annotation: WorkflowAnnotation = { level: level, title: title, message: cutMessage(message) };
+
+    if (result.projectFolder !== undefined && place !== null)
+    {
+      annotation.place = {
+        filePath: join(result.projectFolder, place.path),
+        line: place.line,
+        column: place.column,
+      };
+    }
+
+    return annotation;
+  });
+};
+
+export const docsCommand: Command<'docs', DocsResult | DocsListing | CoverageResult> = {
   run: async (input, context) =>
   {
     const docsArguments = parseDocsArguments(input.positionals);
@@ -236,36 +327,11 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverag
       return docsArguments;
     }
 
-    const coverage = input.options['contract-coverage'];
-    const failOnMissing = input.options['fail-on-missing'];
-
-    if (failOnMissing && !coverage)
-    {
-      return refuseArguments('docs', '--fail-on-missing needs --contract-coverage.');
-    }
-
-    if (coverage && (input.options.list || input.options.format !== null || input.options.overwrite))
-    {
-      return refuseArguments('docs', 'With --contract-coverage, leave out --list, --format and --overwrite.');
-    }
-
-    const format = parseDocsFormat(input.options);
-
-    if (!format.success)
-    {
-      return format;
-    }
-
-    const output = parseOutputFolder('docs', context.cwd, input.options['output-dir']);
+    const output = parseDocsOutput(context.cwd, input.options);
 
     if (!output.success)
     {
       return output;
-    }
-
-    if (output.value !== null && format.value === null)
-    {
-      return refuseArguments('docs', 'Only --format writes a file, so --output-dir needs --format.');
     }
 
     const loaded = await loadDocsSource(docsArguments.value, context);
@@ -275,31 +341,49 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverag
       return loaded;
     }
 
-    if (coverage)
+    const { projectFolder, ...contracts } = loaded.value;
+    const selection = output.value;
+
+    if (selection.kind === 'coverage')
     {
-      return { success: true, value: buildDocsCoverage(loaded.value, failOnMissing) };
+      const result: CoverageResult = {
+        ...buildDocsCoverage(contracts, selection.failOnMissing),
+        ...(projectFolder === null ? {} : { projectFolder: projectFolder }),
+      };
+
+      if (selection.report === null)
+      {
+        return { success: true, value: result };
+      }
+
+      const saved = await saveSarifReport({
+        command: 'docs',
+        filePath: selection.report,
+        overwrite: input.options.overwrite,
+        content: formatCoverageSarif(result, context.bellVersion),
+      });
+
+      return saved.success ? { success: true, value: { ...result, sarifFile: selection.report } } : saved;
     }
 
-    if (input.options.list)
+    if (selection.kind === 'list')
     {
-      return { success: true, value: buildDocsListing(loaded.value) };
+      return { success: true, value: buildDocsListing(contracts) };
     }
 
-    const contracts = loaded.value;
-
-    if (format.value === null)
+    if (selection.format === null)
     {
       return { success: true, value: { ...contracts, file: null } };
     }
 
-    const { extension, formatPage } = docsFiles[format.value];
+    const { extension, formatPage } = docsFiles[selection.format];
     const filePath = join(
-      output.value ?? context.cwd,
+      selection.folder ?? context.cwd,
       `${contracts.document.name}-${contracts.document.version}.${extension}`,
     );
     const saved = await saveNewFile({
       filePath: filePath,
-      createParent: output.value !== null,
+      createParent: selection.folder !== null,
       content: formatPage(buildDocsPage(contracts)),
       isReplacing: input.options.overwrite,
       exists: {
@@ -316,7 +400,14 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverag
   {
     if ('coverage' in result)
     {
-      return listDocsCoverageBlocks(result);
+      const blocks = listDocsCoverageBlocks(result);
+
+      if (result.sarifFile !== undefined)
+      {
+        blocks.push(buildNote(`Wrote the SARIF report to ${toOneLine(result.sarifFile)}`));
+      }
+
+      return blocks;
     }
 
     if ('entries' in result)
@@ -328,5 +419,6 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverag
       ? listDocsBlocks(buildDocsPage(result))
       : [buildStatus({ state: 'done', title: `Wrote ${basename(result.file)}`, lines: [result.file] })];
   },
+  annotations: (result) => 'coverage' in result ? listCoverageAnnotations(result) : [],
   exitStatus: (result) => 'coverage' in result ? getDocsCoverageExitStatus(result) : 0,
 };

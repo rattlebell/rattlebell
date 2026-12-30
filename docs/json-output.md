@@ -1224,6 +1224,8 @@ With [`bell docs --contract-coverage`](/docs/documenting#check-contract-coverage
 - `coverage` counts public functions. Its `total` is the sum of `withClauses`, `withoutClauses` and `incomplete`. An incomplete contract counts only in `incomplete`, even when the document holds some clauses.
 - `gaps` lists each function without clauses or with an incomplete contract in document order. Each has the function's `path`, `compilerPath`, declaration `place` and a `reason` of `no-clauses` or `incomplete`.
 
+For the project itself, `projectFolder` gives the absolute folder for declaration paths. Other packages omit it, including a dependency with `origin` set to `project-build`. With [`--sarif`](/docs/documenting#save-a-sarif-report), `sarifFile` gives the absolute path of the saved report.
+
 With `--fail-on-missing`, the result also holds `failOnMissing` set to `true`. A status of `2` or `3` keeps `ok` set to `true`.
 
 ## What a bisect finds

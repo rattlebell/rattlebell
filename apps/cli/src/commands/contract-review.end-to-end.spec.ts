@@ -57,6 +57,49 @@ const installPair = async () =>
   return { before: await install(exact), after: await install(loose) };
 };
 
+it('locates an uncontracted function without asking the proof kit', { timeout: 5 * 60 * 1000 }, async () =>
+{
+  const { pin } = await loadSpecPublicToolchain();
+  const manifest = buildSpecCrateManifest({ name: 'bells', root: 'src/lib.rt', rattle: pin });
+  const source = exact + 'pub fn level() -> u8 { 1 }\n';
+  const folder = await createTemporaryFolderOfFiles({
+    [MANIFEST_FILE_NAME]: JSON.stringify({ ...manifest, private: true }),
+    'src/lib.rt': source,
+  });
+
+  expect(await runBell(folder, 'install')).toMatchObject({ exitStatus: 0 });
+
+  const report = join(folder, 'reports', 'contracts.sarif');
+  const run = await runBell(folder, 'docs', '--contract-coverage', '--fail-on-missing', '--sarif', report, '--offline');
+
+  expect(run).toMatchObject({
+    exitStatus: 2,
+    outcome: {
+      ok: true,
+      result: {
+        sarifFile: report,
+        coverage: { total: 2, withClauses: 1, withoutClauses: 1, incomplete: 0 },
+        gaps: [{ path: 'bells::level', reason: 'no-clauses' }],
+      },
+    },
+  });
+  expect(parseJsonText(await readFile(report, 'utf8'))).toMatchObject({
+    runs: [{
+      properties: { total: 2, exitStatus: 2 },
+      results: [{
+        ruleId: 'missing-contract',
+        locations: [{
+          physicalLocation: {
+            artifactLocation: { uri: 'src/lib.rt' },
+            region: { startLine: 7, startColumn: 1 },
+          },
+        }],
+      }],
+    }],
+  });
+  expect(await readFile(join(folder, 'src/lib.rt'), 'utf8')).toBe(source);
+});
+
 it('finds a weaker contract and the change it lets through', { timeout: 20 * 60 * 1000 }, async () =>
 {
   const { before, after } = await installPair();
