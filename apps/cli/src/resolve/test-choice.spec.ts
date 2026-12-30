@@ -19,7 +19,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
   return {
     options: {
       'lib': false,
-      'doc': false,
+      'doc': null,
       'bin': null,
       'test': null,
       'include-ignored': false,
@@ -66,6 +66,17 @@ describe('parseTestCall', () =>
       value: {
         targetOption: expected.targetOption,
         filter: { nameFilter: expected.nameFilter, exact: false, ignored: 'exclude' },
+      },
+    });
+  });
+
+  it('asks for functions across every target with --no-doc', () =>
+  {
+    expect(parseTestCall(buildInput({ doc: false }, ['volume']))).toEqual({
+      success: true,
+      value: {
+        targetOption: null,
+        filter: { nameFilter: 'volume', exact: false, ignored: 'exclude', skipExamples: true },
       },
     });
   });
@@ -159,7 +170,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

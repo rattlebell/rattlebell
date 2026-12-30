@@ -454,6 +454,7 @@ end`);
         offered: shell === 'fish' ? ['--bin=serve', '--bin=serve_dev'] : ['serve', 'serve_dev'],
         left: ['--bin=worker', 'worker', 'verify'],
       },
+      { line: 'bell test --no-', offered: ['--no-doc'], left: ['--no-lib', '--no-ignored'] },
       { line: 'bell test --bin ', offered: ['serve', 'worker'], left: ['verify', 'volume'] },
       { line: 'bell test --test ', offered: ['volume', 'Extra-Case'], left: ['serve', 'volume.rt'] },
       {

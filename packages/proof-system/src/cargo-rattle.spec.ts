@@ -780,6 +780,34 @@ describe('testProject', () =>
     expect(watched.timeouts).toEqual([null, null]);
   });
 
+  it('runs test functions across all targets without starting the examples', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({ ...run, skipExamples: true });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested', tests: [] } });
+    expect(watched.commands).toEqual([['test', '--no-fail-fast', '--json', '--no-doc']]);
+  });
+
+  it('lists the functions alone without starting a second compiler call', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      list: true,
+      nameFilter: 'loud',
+      skipExamples: true,
+    });
+
+    expect(watched.commands).toEqual([['test', 'loud', '--no-fail-fast', '--no-doc', '--', '--list']]);
+    expect(result).toMatchObject({
+      success: true,
+      value: { kind: 'listed', tests: [{ target: { kind: 'library' }, name: 'loud' }] },
+    });
+  });
+
   it('lists every target with --list in both invocations and reports no test result', async () =>
   {
     const run = await createSpecRun([greetingPackage]);

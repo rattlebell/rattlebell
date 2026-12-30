@@ -746,7 +746,7 @@ const listTestCommands = (params: {
   };
 
   // The tool cannot apply --exact or --ignored to examples. Running them would go beyond the selection.
-  const includesExamples = !params.run.exact && params.run.ignored !== 'only';
+  const includesExamples = params.run.skipExamples !== true && !params.run.exact && params.run.ignored !== 'only';
 
   return includesExamples && params.run.target === null && hasLibrary(targets)
     ? [functionCommand, documentationCommand]
