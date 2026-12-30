@@ -1,3 +1,4 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ import { lintCommand } from './lint.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { 'allow-code-warnings': false }, positionals: [] };
+const INPUT = { options: { 'allow-code-warnings': false, 'sarif': null, 'overwrite': false }, positionals: [] };
 
 const contractLint: SourceLint = {
   name: 'always_true',
@@ -242,6 +243,81 @@ warning  Code: 2 lints
       error: { code: 'build-failed' },
     });
   });
+
+  it.each([
+    { title: 'a clean run', lints: [], status: 0 },
+    { title: 'a contract', lints: [contractLint], status: 2 },
+    { title: 'a denied lint', lints: [deniedLint], status: 2 },
+    { title: 'a warning', lints: [codeLint], status: 3 },
+  ])('writes a complete SARIF report for $title and keeps the lint status', async ({ lints, status }) =>
+  {
+    const proofSystem = createAnsweringProofSystem({ kind: 'linted', lints: lints });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const context = { ...project.context, cwd: join(project.projectFolderPath, 'src') };
+    const relative = 'reports/command line.sarif';
+    const filePath = join(context.cwd, relative);
+    const run = await runSpecBellInContext(context, ['lint', '--json', '--sarif', relative]);
+
+    expect(run.exitStatus).toBe(status);
+    const json = parseJsonText(run.stdout);
+    expect(lintCommandJsonDocumentSchema.parse(json)).toEqual(json);
+    expect(json).toMatchObject({ ok: true, result: { sarifFile: filePath, lints: lints } });
+    expect(parseJsonText(await readFile(filePath, 'utf8'))).toMatchObject({
+      version: '2.1.0',
+      runs: [{ results: lints.map((lint) => ({ ruleId: lint.name })) }],
+    });
+  });
+
+  it('only replaces a report on request and still writes warnings that can pass', async () =>
+  {
+    const proofSystem = createAnsweringProofSystem({ kind: 'linted', lints: [codeLint] });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const filePath = join(project.projectFolderPath, 'lints.sarif');
+    const args = ['lint', '--allow-code-warnings', '--sarif', 'lints.sarif'];
+
+    await writeFile(filePath, 'old');
+    const existing = await runSpecBellInContext(project.context, [...args, '--json']);
+
+    expect(existing.exitStatus).toBe(1);
+    expect(parseJsonText(existing.stdout)).toMatchObject({ ok: false, error: { code: 'lint-report-exists' } });
+    expect(await readFile(filePath, 'utf8')).toBe('old');
+
+    const replaced = await runSpecBellInContext(project.context, [...args, '--plain', '--overwrite']);
+
+    expect(replaced.exitStatus).toBe(0);
+    expect(replaced.stdout).toContain(`Wrote the SARIF report to ${filePath}`);
+    expect(parseJsonText(await readFile(filePath, 'utf8'))).toMatchObject({
+      runs: [{ results: [{ level: 'warning', ruleId: 'dead_code' }] }],
+    });
+  });
+
+  it('leaves the old report alone when the compiler rejects the sources', async () =>
+  {
+    const rejected = buildSpecSourcesRejected({ crateName: 'app', message: 'expected an expression' });
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(rejected.value) });
+    const filePath = join(project.projectFolderPath, 'lints.sarif');
+
+    await writeFile(filePath, 'old');
+    const run = await runSpecBellInContext(project.context, ['lint', '--json', '--sarif', filePath, '--overwrite']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(parseJsonText(run.stdout)).toMatchObject({ ok: false, error: { code: 'build-failed' } });
+    expect(await readFile(filePath, 'utf8')).toBe('old');
+  });
+
+  it.each([['--overwrite'], ['--sarif', '']])(
+    'refuses %s without a path before starting the compiler',
+    async (...args) =>
+    {
+      const proofSystem = createAnsweringProofSystem({ kind: 'linted', lints: [] });
+      const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+      const run = await runSpecBellInContext(project.context, ['lint', '--json', ...args]);
+
+      expect(run.exitStatus).toBe(1);
+      expect(parseJsonText(run.stdout)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+      expect(proofSystem.lintRuns).toEqual([]);
+    },
+  );
 
   it('annotates the lines in the order it shows them, with an error for each lint that ends it with 2', () =>
   {

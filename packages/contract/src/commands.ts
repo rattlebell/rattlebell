@@ -992,8 +992,20 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Show the lints of the compiler for the project, first the contracts that say less than they seem to.',
-    usage: 'bell lint [--allow-code-warnings]',
+    usage: 'bell lint [--allow-code-warnings] [--sarif <file> [--overwrite]]',
     options: {
+      'sarif': {
+        type: 'string',
+        default: null,
+        valueName: 'file',
+        description:
+          'Write a SARIF 2.1.0 report to this file after a complete lint run, also when a lint fails the job.',
+      },
+      'overwrite': {
+        type: 'boolean',
+        default: false,
+        description: 'Replace an existing file at the path given to --sarif.',
+      },
       'allow-code-warnings': {
         type: 'boolean',
         default: false,

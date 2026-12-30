@@ -196,6 +196,8 @@ See [Comparing contracts](/docs/comparing-contracts#in-ci).
 
 The step fails for a lint of a contract, for one the project denies or for an error of the command. Other warnings on code still appear in the log and on the changed lines. Leave out `--allow-code-warnings` to fail the step for those warnings too.
 
+To keep the whole list as an artifact, add [`--sarif reports/lints.sarif`](/docs/linting#save-a-sarif-report). Collect it even when a lint failed the step.
+
 ## Exit status
 
 Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; some commands have [statuses of their own](/docs/json-output#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).

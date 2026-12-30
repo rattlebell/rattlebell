@@ -25,6 +25,7 @@ const lintResultSchema = z.object({
   projectFolder: z.string().min(1),
   lints: z.array(sourceLintSchema),
   allowCodeWarnings: z.literal(true).optional(),
+  sarifFile: z.string().min(1).optional(),
 });
 
 export type LintResult = z.infer<typeof lintResultSchema>;
