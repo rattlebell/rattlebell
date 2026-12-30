@@ -18,7 +18,7 @@ An install that `bell` serves from its [store](/docs/installing#the-store) downl
 
 ## Downloads of CI
 
-A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart, and [The numbers](#the-numbers) says which number holds them.
+A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart, and [The numbers](#the-numbers) says which numbers hold them.
 
 A download of CI is one from the path below `/registry/ci`. The path is the mark because the logs of the CDN keep the path of a request, but no query, no user agent, and no IP address. A version of `bell` that marks its downloads takes this path when the environment sets [CI](/docs/environment-variables#variables-of-the-environment).
 
@@ -37,7 +37,7 @@ The downloads of a day before `bell` marked them do not show which were of CI. W
 
 3 is both the mean and the median of the downloads on such a day, over the packages that no CI of rattlebell itself installs.
 
-The numbers with CI count every download of such a day. So the two weekly numbers of a package can lie far apart while the 7 days still hold one.
+The numbers with CI count every download of such a day. So the two weekly numbers of a package can lie far apart while the 7 days still include a day before the mark.
 
 ## The numbers
 
