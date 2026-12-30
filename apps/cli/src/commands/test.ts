@@ -1,9 +1,11 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type {
+  ListedTest,
   PackageTestFiles,
   TestAnswer,
   TestFilter,
+  TestOutcomeListed,
   TestOutcomeTested,
   TestTarget,
 } from '@rattlebell/proof-system/proof-system';
@@ -23,7 +25,7 @@ import { chooseTestTarget, parseTestCall } from '../resolve/test-choice.ts';
 import { buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
 import { openTestRun } from '../toolchain/project-run.ts';
 
-export type TestResult = {
+type TestSelection = {
   name: PackageName;
   // What the call asked for: null for every target, and for every name.
   target: TestTarget | null;
@@ -31,6 +33,14 @@ export type TestResult = {
   exact?: true;
   ignoredOnly?: true;
   durationMs: number;
+};
+
+export type TestListing = TestSelection & {
+  listed: true;
+  tests: ListedTest[];
+};
+
+export type TestResult = TestSelection & {
   // Only when --fail-on-empty gives the run its status. No individual test failed in this case.
   emptyRunFailed?: true;
   counts: {
@@ -60,7 +70,8 @@ const runTests = async (params: {
   testFiles: PackageTestFiles;
   target: TestTarget | null;
   filter: TestFilter;
-}): Promise<BellResult<TestOutcomeTested>> =>
+  list: boolean;
+}): Promise<BellResult<TestOutcomeTested | TestOutcomeListed>> =>
 {
   const { project, proofSystem, run } = params.opened;
 
@@ -72,7 +83,7 @@ const runTests = async (params: {
     {
       params.context.report({
         kind: 'activity',
-        label: `Testing ${formatPackageDisplayName(project.manifest.name)}`,
+        label: `${params.list ? 'Listing tests of' : 'Testing'} ${formatPackageDisplayName(project.manifest.name)}`,
         progress: null,
       });
 
@@ -81,6 +92,7 @@ const runTests = async (params: {
         workFolderPath: workFolderPath,
         testFiles: params.testFiles,
         target: params.target,
+        list: params.list,
         ...params.filter,
       });
     },
@@ -101,6 +113,7 @@ const runTests = async (params: {
           errors: outcome.value.errors,
         }),
       };
+    case 'listed':
     case 'tested':
       return { success: true, value: outcome.value };
   }
@@ -111,7 +124,7 @@ const countTests = (tests: TestAnswer[], outcome: TestAnswer['outcome']): number
   return tests.filter((test) => test.outcome === outcome).length;
 };
 
-export const testCommand: Command<'test', TestResult> = {
+export const testCommand: Command<'test', TestResult | TestListing> = {
   run: async (input, context) =>
   {
     const call = parseTestCall(input);
@@ -168,6 +181,7 @@ export const testCommand: Command<'test', TestResult> = {
       testFiles: testFiles.value,
       target: target.value,
       filter: call.value.filter,
+      list: input.options.list,
     });
 
     if (!tested.success)
@@ -175,7 +189,20 @@ export const testCommand: Command<'test', TestResult> = {
       return tested;
     }
 
-    const durationMs = context.now().getTime() - startedAtMs;
+    const selection: TestSelection = {
+      name: project.manifest.name,
+      target: target.value,
+      nameFilter: call.value.filter.nameFilter,
+      ...(call.value.filter.exact ? { exact: true } : {}),
+      ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
+      durationMs: context.now().getTime() - startedAtMs,
+    };
+
+    if (tested.value.kind === 'listed')
+    {
+      return { success: true, value: { ...selection, listed: true, tests: tested.value.tests } };
+    }
+
     const { tests, proofInputDigest } = tested.value;
     const counts = {
       passed: countTests(tests, 'passed'),
@@ -192,12 +219,7 @@ export const testCommand: Command<'test', TestResult> = {
     return {
       success: true,
       value: {
-        name: project.manifest.name,
-        target: target.value,
-        nameFilter: call.value.filter.nameFilter,
-        ...(call.value.filter.exact ? { exact: true } : {}),
-        ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
-        durationMs: durationMs,
+        ...selection,
         ...(emptyRunFailed ? { emptyRunFailed: true } : {}),
         counts: counts,
         tests: tests,
@@ -208,6 +230,11 @@ export const testCommand: Command<'test', TestResult> = {
   blocks: listTestBlocks,
   exitStatus: (result) =>
   {
+    if ('listed' in result)
+    {
+      return 0;
+    }
+
     return result.counts.failed > 0 || result.emptyRunFailed === true ? 2 : 0;
   },
 };

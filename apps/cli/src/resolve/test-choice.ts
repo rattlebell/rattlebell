@@ -75,6 +75,11 @@ export const parseTestCall = (input: TestCallInput): BellResult<TestCall> =>
     return refuseArguments('test', `bell test takes one of --lib, --doc, --bin, and --test, but got: ${namesText}.`);
   }
 
+  if (input.options.list && input.options['fail-on-empty'])
+  {
+    return refuseArguments('test', 'bell test --list takes no --fail-on-empty. Listing runs no test.');
+  }
+
   if (input.options.ignored && input.options['include-ignored'])
   {
     return refuseArguments('test', 'Choose either --ignored or --include-ignored for bell test.');

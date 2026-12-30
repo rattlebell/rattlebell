@@ -24,6 +24,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
       'include-ignored': false,
       'ignored': false,
       'exact': false,
+      'list': false,
       'fail-on-empty': false,
       ...options,
     },
@@ -104,6 +105,11 @@ describe('parseTestCall', () =>
       message: 'bell test --doc takes no --include-ignored. An example marked ignore always stays out.',
     },
     {
+      title: 'an exit status for a list in which no test runs',
+      input: buildInput({ 'list': true, 'fail-on-empty': true }),
+      message: 'bell test --list takes no --fail-on-empty. Listing runs no test.',
+    },
+    {
       title: 'an exact match without a name',
       input: buildInput({ exact: true }),
       message: 'bell test --exact needs the full name of a test function.',
@@ -135,7 +141,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--fail-on-empty] [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

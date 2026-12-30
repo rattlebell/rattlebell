@@ -729,6 +729,8 @@ The result of [bell x](/docs/published-programs) holds:
 
 The result of `bell test` holds the `counts` of the tests that passed, failed, and were left out, an entry in `tests` for each of them, and in `proof` what `bell` knows of a proof of the same sources. [Testing](/docs/testing#the-json-result) lists its fields.
 
+With `bell test --list`, `listed` is `true`. Each entry in `tests` has only a `target` and a `name`. A list has no `counts` or `proof`.
+
 ## The kept programs
 
 The results of the five commands that [keep programs as commands](/docs/published-programs#keep-a-program-as-a-command) describe a command in the same words:

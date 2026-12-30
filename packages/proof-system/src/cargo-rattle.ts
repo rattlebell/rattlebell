@@ -86,6 +86,7 @@ import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-fin
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
+import { readTestList } from './cargo-rattle/test-list.ts';
 import { listToolTestTargets, readDocTestReport, readTestReport } from './cargo-rattle/test-report.ts';
 import { getToolFolders, getToolPlaces, joinToolPath } from './cargo-rattle/tool-places.ts';
 import {
@@ -651,36 +652,25 @@ const listTargetOptions = (targets: ToolTestTarget[]): string[] =>
   return targets.flatMap(({ kind, name }) => kind === 'lib' ? ['--lib'] : [`--${kind}`, name]);
 };
 
-// A command of the tool that runs tests, with the reader of what it says.
+// A command of the tool that runs or lists tests.
 type TestCommand = {
   options: string[];
   trailingArguments: string[];
-  // null where the command ended before the first test.
-  readAnswers: (end: ToolRunEndFinished, outputLines: string[]) => Result<TestAnswer[] | null, string>;
+  targets: ToolTestTarget[] | 'documentation';
 };
 
 // When the run asks for both, test the functions first. The tool answers the examples in text alone.
 const listTestCommands = (params: {
   toolProject: ToolProject;
   run: TestRun;
-  // As the tool names it.
-  projectFolderPath: ToolPath;
 }): TestCommand[] =>
 {
   const filterArguments = params.run.nameFilter === null ? [] : [params.run.nameFilter];
+  const listArguments = params.run.list ? ['--list'] : [];
   const documentationCommand: TestCommand = {
     options: ['--doc', ...filterArguments],
-    trailingArguments: [],
-    readAnswers: (end, outputLines) =>
-    {
-      return readDocTestReport({
-        toolProject: params.toolProject,
-        projectFolderPath: params.projectFolderPath,
-        compilerVersion: params.run.toolchain.compiler.version,
-        end: end,
-        outputLines: outputLines,
-      });
-    },
+    trailingArguments: listArguments,
+    targets: 'documentation',
   };
 
   if (params.run.target?.kind === 'documentation')
@@ -696,21 +686,20 @@ const listTestCommands = (params: {
   const targets = listToolTestTargets(params.toolProject, params.run.target);
   const targetOptions = params.run.target === null ? [] : listTargetOptions(targets);
   const functionCommand: TestCommand = {
-    options: [...filterArguments, ...targetOptions, '--no-fail-fast', '--json', '--no-doc'],
+    options: [
+      ...filterArguments,
+      ...targetOptions,
+      '--no-fail-fast',
+      ...(params.run.list ? [] : ['--json']),
+      '--no-doc',
+    ],
     trailingArguments: [
       ...(params.run.ignored === 'include' ? ['--include-ignored'] : []),
       ...(params.run.ignored === 'only' ? ['--ignored'] : []),
       ...(params.run.exact ? ['--exact'] : []),
+      ...listArguments,
     ],
-    readAnswers: (end, outputLines) =>
-    {
-      return readTestReport({
-        toolProject: params.toolProject,
-        targets: targets,
-        end: end,
-        lastOutputLine: outputLines.at(-1) ?? null,
-      });
-    },
+    targets: targets,
   };
 
   // The tool cannot apply --exact or --ignored to examples. Running them would go beyond the selection.
@@ -721,26 +710,36 @@ const listTestCommands = (params: {
     : [functionCommand];
 };
 
-type TestAnswersFound = {
+type TestAnswersFound<TAnswer> = {
   kind: 'found';
-  answers: TestAnswer[];
+  answers: TAnswer[];
 };
 
-const runTestCommand = async (params: {
+type TestSession<TAnswer> = {
   host: ToolHost;
   run: TestRun;
   toolProject: ToolProject;
   // As the tool names it.
   projectFolderPath: ToolPath;
-  command: TestCommand;
-}): Promise<BellResult<TestAnswersFound | SourcesRejected>> =>
+  // null where the command ended before the first test.
+  readAnswers: (report: {
+    targets: TestCommand['targets'];
+    end: ToolRunEndFinished;
+    outputLines: string[];
+  }) => Result<TAnswer[] | null, string>;
+};
+
+const runTestCommand = async <TAnswer>(
+  params: TestSession<TAnswer>,
+  command: TestCommand,
+): Promise<BellResult<TestAnswersFound<TAnswer> | SourcesRejected>> =>
 {
   const outputLines: string[] = [];
   const test = await runTool({
     host: params.host,
     run: params.run,
-    toolArguments: ['test', ...params.command.options],
-    trailingArguments: params.command.trailingArguments,
+    toolArguments: ['test', ...command.options],
+    trailingArguments: command.trailingArguments,
     // Nobody but the person who waits knows how long a test may take.
     bound: null,
     reportLine: (line) => reportToolLine(params.run, line),
@@ -769,7 +768,7 @@ const runTestCommand = async (params: {
     return { success: false, error: interruptionError };
   }
 
-  const answers = params.command.readAnswers(end, outputLines);
+  const answers = params.readAnswers({ targets: command.targets, end: end, outputLines: outputLines });
 
   if (!answers.success)
   {
@@ -790,6 +789,33 @@ const runTestCommand = async (params: {
   return refusal.success ? refusal : { success: false, error: buildToolError('cargo-rattle test', refusal.error) };
 };
 
+const runTestCommands = async <TAnswer>(
+  params: TestSession<TAnswer>,
+  finish: (answers: TAnswer[]) => TestOutcome,
+): Promise<BellResult<TestOutcome>> =>
+{
+  const answers: TAnswer[] = [];
+
+  for (const command of listTestCommands(params))
+  {
+    const tested = await runTestCommand(params, command);
+
+    if (!tested.success)
+    {
+      return tested;
+    }
+
+    if (tested.value.kind === 'sources-rejected')
+    {
+      return { success: true, value: tested.value };
+    }
+
+    answers.push(...tested.value.answers);
+  }
+
+  return { success: true, value: finish(answers) };
+};
+
 const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<TestOutcome>> =>
 {
   const compilerVersion = run.toolchain.compiler.version;
@@ -808,33 +834,33 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
 
   const { toolProject, proofInputDigest } = opened.prepared;
   const { projectFolderPath } = getToolPlaces(host, run).folders;
-  const commands = listTestCommands({ toolProject: toolProject, run: run, projectFolderPath: projectFolderPath });
-  const answers: TestAnswer[] = [];
+  const session = { host: host, run: run, toolProject: toolProject, projectFolderPath: projectFolderPath };
 
-  for (const command of commands)
+  if (run.list)
   {
-    const tested = await runTestCommand({
-      host: host,
-      run: run,
-      toolProject: toolProject,
-      projectFolderPath: projectFolderPath,
-      command: command,
-    });
-
-    if (!tested.success)
-    {
-      return tested;
-    }
-
-    if (tested.value.kind === 'sources-rejected')
-    {
-      return { success: true, value: tested.value };
-    }
-
-    answers.push(...tested.value.answers);
+    return runTestCommands({ ...session, readAnswers: readTestList }, (tests) => ({ kind: 'listed', tests: tests }));
   }
 
-  return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: proofInputDigest } };
+  return runTestCommands<TestAnswer>({
+    ...session,
+    readAnswers: ({ targets, end, outputLines }) =>
+    {
+      return targets === 'documentation'
+        ? readDocTestReport({
+          toolProject: toolProject,
+          projectFolderPath: projectFolderPath,
+          compilerVersion: compilerVersion,
+          end: end,
+          outputLines: outputLines,
+        })
+        : readTestReport({
+          toolProject: toolProject,
+          targets: targets,
+          end: end,
+          lastOutputLine: outputLines.at(-1) ?? null,
+        });
+    },
+  }, (tests) => ({ kind: 'tested', tests: tests, proofInputDigest: proofInputDigest }));
 };
 
 const loadListing = async <TFindings, TEnd, TOutcome>(params: {

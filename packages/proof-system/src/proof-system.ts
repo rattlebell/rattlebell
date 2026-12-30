@@ -329,6 +329,8 @@ export type TestFilter = {
 };
 
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
+  // Ask the compiler for the names alone, without running a function or an example.
+  list: boolean;
   // Of the root.
   testFiles: PackageTestFiles;
   // null for every target the filter applies to.
@@ -367,6 +369,13 @@ type TestAnswerFailed = {
 
 export type TestAnswer = TestAnswerPassed | TestAnswerLeftOut | TestAnswerFailed;
 
+export type ListedTest = Pick<TestAnswer, 'target' | 'name'>;
+
+export type TestOutcomeListed = {
+  kind: 'listed';
+  tests: ListedTest[];
+};
+
 export type TestOutcomeTested = {
   kind: 'tested';
   // Every one the run was asked for, also behind one that failed; none of a package below the root.
@@ -375,7 +384,7 @@ export type TestOutcomeTested = {
   proofInputDigest: Integrity;
 };
 
-export type TestOutcome = TestOutcomeTested | SourcesRejected;
+export type TestOutcome = TestOutcomeTested | TestOutcomeListed | SourcesRejected;
 
 // What the root offers to another package, each list in the order of its sources; nothing for a root that is a program.
 export type ContractsOutcomeLoaded = {
@@ -503,8 +512,8 @@ export type ProofSystem = {
   proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
-  // Runs the tests of the root and proves nothing. It starts code of the project and of the packages below it. An error
-  // for a compiler that runs no tests, before anything starts.
+  // Runs or lists the tests of the root and proves nothing. A run starts code of the project and the packages below
+  // it. An error for a compiler that runs no tests, before anything starts.
   testProject: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
   // Every function of the root package and its programs, with where its body stands, and none of a dependency.

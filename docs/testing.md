@@ -39,7 +39,7 @@ So take both. A test runs in moments, needs no proof kit, and tells you early th
 ## bell test
 
 ```sh
-bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--fail-on-empty] [--exact] [<name>]
+bell test [--lib | --doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--exact] [<name>]
 ```
 
 Run it in a project after `bell install`. It needs the pinned toolchain, which it downloads when the store lacks it, and never its [proof kit](/docs/toolchains#proof-kits). It runs where [the compiler runs](/docs/building#where-the-compiler-runs), directly or in Docker.
@@ -63,6 +63,17 @@ A proof takes the test functions in `src/` for code like any other. So a test th
 A mistake in the sources ends the command with [build-failed](/docs/errors) and the place of each error, also one in a test. So does a link in `tests/`, at any depth, since `bell` reads no link and a test it left out in silence would look like one that passed. A link whose name starts with a dot, or that stands in a folder with such a name, is left out.
 
 ## Choose the tests
+
+Use `bell test --list` to see the full names and targets before running a test. The compiler builds the selected test programs and lists the functions and examples without running them. A build error can still end the command.
+
+```sh
+bell test --list
+bell test --list --lib rounds
+bell test --list --ignored
+bell test --list --doc
+```
+
+The list includes ignored tests. Use `--ignored` to see just the ignored functions. A list with no matches exits with 0. Choose either `--list` or `--fail-on-empty`, which checks that a test ran.
 
 ```sh
 bell test rounds
@@ -142,7 +153,9 @@ A test may run as long as it likes: `bell test` sets no limit, and Ctrl-C stops 
 
 ## The JSON result
 
-With `--json`, the result holds:
+With `--list --json`, the result includes `listed` set to `true`, the project name, the selection and `durationMs`. Each entry in `tests` has just a `target` and a `name`. A listing has no outcomes, counts or proof.
+
+A run with `--json` returns the following fields.
 
 - `name`: the name of the project;
 - `target` and `nameFilter`: what the call chose, each `null` for everything. A target has a `kind`, `library`, `documentation`, `program`, or `test-file`, and the last two a `name`;
