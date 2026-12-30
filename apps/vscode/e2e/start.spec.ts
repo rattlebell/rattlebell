@@ -739,7 +739,9 @@ ${run.secondProjectPath}|prove ${proofArgs}
     { folder: folder, name: 'bell check', group: null },
     { folder: folder, name: 'bell fmt --check', group: null },
     { folder: folder, name: 'bell lint', group: null },
+    { folder: folder, name: 'bell mutate --list', group: null },
     { folder: folder, name: 'bell prove', group: null },
+    { folder: folder, name: 'bell strength --fail-on-loose', group: null },
     { folder: folder, name: 'bell test', group: 'test' },
     ...(folder === 1
       ? [

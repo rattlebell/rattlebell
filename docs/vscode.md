@@ -62,6 +62,8 @@ Open the folder that holds `rattlebell.json`. In a trusted workspace, choose **T
 - **Tasks: Run Build Task** and **Tasks: Run Test Task** offer `bell build` and `bell test` for the whole project and for individual programs. The extension takes the root program name from the saved manifest and looks for `bins/<name>/src/main.rt` or `main.rs` on disk.
 - `bell check` gives a proof verdict. `bell prove` shows the goals still open.
 - `bell lint` shows the lints of the compiler. `bell fmt --check` checks the formatting without rewriting a file.
+- [`bell strength --fail-on-loose`](/docs/contract-strength) checks public contracts with the proof kit. The task fails for an unmarked loose contract or an incomplete check. Use this task in a build that depends on a complete check.
+- [`bell mutate --list`](/docs/mutating#preview-the-changes) previews the changes the compiler can read without a proof kit. It tries no change. Run `bell mutate` in the terminal to find out which changes survive.
 
 The tasks run in the folder of the project and read the files on disk. Save your changes first if VS Code does not save before a task. [Install the CLI](/docs/install-the-cli) and set `rattlebell.bellPath` in your user settings if `bell` is outside your path.
 
