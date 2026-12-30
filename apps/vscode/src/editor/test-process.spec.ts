@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
@@ -71,6 +71,28 @@ exit 2`);
   ])('reports $message', async ({ body, message }) =>
   {
     await expect(callBellTests(await prepare(body))).rejects.toThrow(message);
+  });
+
+  it('recognises the project of a compiler error through a link to the folder', async () =>
+  {
+    const projectFolder = await realpath(await createTemporaryFolder());
+    const place = { path: 'src/lib.rt', line: 42, column: 8 };
+    const errors = [{ crateName: 'project', message: 'Unknown value.', place: place }];
+    const error = {
+      code: 'build-failed',
+      message: 'Broken.',
+      fix: 'Run bell build.',
+      rejectedSources: { projectName: 'project', projectFolder: projectFolder, errors: errors },
+    };
+    const params = await prepare(`echo '${JSON.stringify({ ok: false, error: error })}'; exit 1`);
+    const link = join(params.folderPath, 'workspace');
+
+    await symlink(projectFolder, link, 'dir');
+    await expect(callBellTests({ ...params, folderPath: link, args: [] })).rejects.toMatchObject({
+      message: 'Broken.\nRun bell build.',
+      projectName: 'project',
+      findings: [{ place: place, message: 'Unknown value.' }],
+    });
   });
 
   it('starts nothing after cancellation', async () =>

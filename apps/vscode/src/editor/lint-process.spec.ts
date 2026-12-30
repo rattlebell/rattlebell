@@ -70,6 +70,57 @@ describe('callBellLint', () =>
     );
   });
 
+  it('keeps the message and fix and links each located error in this project', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const local = { crateName: 'app', message: 'Unknown value.', place: warning.place };
+    const next = { ...local, message: 'Missing call.', place: { path: 'crates/net/src/lib.rt', line: 7, column: 1 } };
+    const errors = [
+      { ...local, crateName: 'dependency' },
+      { ...local, place: null },
+      { ...local, place: { ...local.place, path: '../lib.rt' } },
+      local,
+      next,
+    ];
+    const error = {
+      code: 'build-failed',
+      message: 'Broken.',
+      fix: 'Run bell build.',
+      rejectedSources: { projectName: 'app', projectFolder: folderPath, errors: errors },
+    };
+    const params = await prepare({ ok: false, error: error }, 1);
+
+    await expect(callBellLint({ ...params, folderPath: folderPath })).rejects.toMatchObject({
+      message: 'Broken.\nRun bell build.',
+      projectName: 'app',
+      findings: [
+        { code: 'source-rejected', isError: true, message: local.message, place: local.place },
+        { code: 'source-rejected', isError: true, message: next.message, place: next.place },
+      ],
+    });
+  });
+
+  it.each([
+    { title: 'another checkout', code: 'build-failed', exit: 1, sameFolder: false },
+    { title: 'another failure', code: 'not-found', exit: 1, sameFolder: true },
+    { title: 'an unexpected exit', code: 'build-failed', exit: 2, sameFolder: true },
+  ])('keeps only the command error for $title', async ({ code, exit, sameFolder }) =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const errors = [{ crateName: 'app', message: 'Unknown value.', place: warning.place }];
+    const error = {
+      code: code,
+      message: 'Broken.',
+      fix: 'Run bell build.',
+      rejectedSources: { projectName: 'app', projectFolder: folderPath, errors: errors },
+    };
+    const params = await prepare({ ok: false, error: error }, exit);
+    const result = callBellLint({ ...params, folderPath: sameFolder ? folderPath : params.folderPath });
+
+    await expect(result).rejects.toThrow('Broken.\nRun bell build.');
+    await expect(result).rejects.not.toHaveProperty('findings');
+  });
+
   it('starts nothing after cancellation', async () =>
   {
     const params = await prepare({}, 1);

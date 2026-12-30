@@ -84,7 +84,7 @@ Save your files and choose **rattlebell: Show project lints in Problems (bell li
 
 In **Problems**, choose a finding from `bell lint` to jump to its source. A lint on a contract or one the project denies appears as an error. Other code lints appear as warnings. The message includes the suggestion when the compiler gives one.
 
-The **bell lint** output channel shows errors from the command and findings without a location in the project. If one project fails to compile, you still see the findings from the others.
+If the project fails to compile, choose a compiler error in **Problems** to jump to the rejected source. The **bell lint** output channel keeps the command error and suggested fix. It also shows findings without a location in the project, including errors in dependencies. You still see findings from the other projects.
 
 Editing a file clears its findings. Opening, editing or saving a file starts no lint run. Run the command again after saving to replace the results for all projects.
 
@@ -103,7 +103,7 @@ A completed run replaces the previous proof results and keeps the lints. Editing
 
 1. Open a trusted folder with `rattlebell.json` at its root. Use a version of `bell` with [test listing](/docs/testing#choose-the-tests). Run `bell install` and make sure the [toolchain is available offline](/docs/offline).
 2. Save your changes. In the Command Palette, choose **rattlebell: Discover tests in Test Explorer (bell test --list)**. This builds and lists the tests in each local project without running them. Opening a folder by itself starts no test discovery.
-3. In Test Explorer, run a project, group or individual test. A failed assertion links to its source when the compiler gives a location in the project. If the failure is in a dependency, the message names that package and any source location within it. Use **Rerun Failed Tests** to try the failures again.
+3. In Test Explorer, run a project, group or individual test. A failed assertion links to its source when the compiler gives a location in the project. If the project no longer compiles, the test run links to the first compiler error with a location in the project. If the failure is in a dependency, the message names that package and any source location within it. Use **Rerun Failed Tests** to try the failures again.
 
 Discovery and runs use the files on disk and call `bell test` with `--offline`. The tests themselves run project code. Use **Refresh Tests** to pick up a new, renamed or removed test. After reopening the workspace, run the discovery command again.
 

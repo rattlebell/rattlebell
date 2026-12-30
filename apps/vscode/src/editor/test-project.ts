@@ -12,6 +12,7 @@ import type { ReadSourceLocation } from './source-location.ts';
 import { describeTestCase, describeTestFailure, matchTestAnswers } from '../core/test-answers.ts';
 import { groupProjectTests, planTestCalls } from '../core/test-plan.ts';
 import { isProjectFolder } from './manifest-document.ts';
+import { ProjectSourceError } from './project-process.ts';
 import { readProjectProgram } from './settings.ts';
 import { createSourceLocationReader } from './source-location.ts';
 import { callBellTests } from './test-process.ts';
@@ -195,6 +196,16 @@ export const runProjectTests = async (
     }
     catch (error)
     {
+      const message = new TestMessage(errorText(error));
+      const first = error instanceof ProjectSourceError && error.projectName === project.name
+        ? error.findings[0]
+        : undefined;
+
+      if (first !== undefined && !signal.aborted)
+      {
+        message.location = await createSourceLocationReader(project.folder)(first.place);
+      }
+
       for (const item of items)
       {
         if (signal.aborted)
@@ -203,7 +214,7 @@ export const runProjectTests = async (
         }
         else
         {
-          run.errored(item, new TestMessage(errorText(error)));
+          run.errored(item, message);
         }
       }
 
