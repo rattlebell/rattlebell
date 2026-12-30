@@ -4,14 +4,20 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { foreignLineSchema } from '@rattlebell/contract/foreign-text';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { TreeNode } from '../output/blocks.ts';
 
+import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { collectNamesReachableFromManifest, collectReachableNames } from '../lib/locked-packages.ts';
+import {
+  collectNamesReachableFromManifest,
+  collectReachableNames,
+  formatLockedPackage,
+} from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -34,34 +40,117 @@ export type TreeResult = {
   depth: number | null;
   // Every package of the tree once, by name.
   packages: TreePackage[];
+  // Only with --dot, the drawing of the selected graph up to the requested depth.
+  dot?: string;
 };
 
 // Beyond the height of any graph; an option left out draws every level.
 const TREE_DEPTH_MAX = 1_000_000;
 
-// The selected roots with what stands below them. Each package is expanded once, at the first place that has room
-// for its dependencies, so a cycle ends and the text grows with the graph and not with its paths.
-const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
+const listRoots = (result: TreeResult): PackageName[] =>
 {
-  const packagesByName = new Map(result.packages.map((treePackage) => [treePackage.name, treePackage]));
-  const expandedNames = new Set<PackageName>();
-  const roots: TreeNode[] = [];
-  // Taking the last pending name first preserves the order of the lockfile when siblings go on in reverse.
-  const pending = result.rootName === undefined
-    ? result.packages.filter((entry) => entry.list !== null).toReversed()
-      .map(({ name }) => ({ name: name, level: 1, siblings: roots }))
-    : [{ name: result.rootName, level: 0, siblings: roots }];
+  return result.rootName === undefined
+    ? result.packages.filter((entry) => entry.list !== null).map(({ name }) => name)
+    : [result.rootName];
+};
 
-  for (let next = pending.pop(); next !== undefined; next = pending.pop())
+const buildPackageLookup = (result: TreeResult): (name: PackageName) => TreePackage =>
+{
+  const packagesByName = new Map(result.packages.map((entry) => [entry.name, entry]));
+
+  return (name) =>
   {
-    const { name, level, siblings } = next;
-    const treePackage = packagesByName.get(name);
+    const entry = packagesByName.get(name);
 
-    if (treePackage === undefined)
+    if (entry === undefined)
     {
       throw new Error(`${name} is a dependency in the graph that stands in no entry of the result.`);
     }
 
+    return entry;
+  };
+};
+
+const omittedText = (count: number): string =>
+{
+  return ` (${formatCount(count, 'dependency', 'dependencies')} not shown)`;
+};
+
+// Package names are the node IDs. The project has no lockfile entry, and "." cannot be a package name.
+// A label can contain a path with spaces, quotes or backslashes. Keep it on one line and quote it for DOT.
+const dotNode = (id: string, label: string, isRoot: boolean): string =>
+{
+  const quoted = JSON.stringify(foreignLineSchema.parse(label));
+
+  return `  "${id}" [label=${quoted}${isRoot ? ', penwidth=2' : ''}];`;
+};
+
+const buildDependencyDot = (result: TreeResult): string =>
+{
+  const lines = ['digraph dependencies {', '  rankdir=LR;', '  node [shape=box];'];
+  const getPackage = buildPackageLookup(result);
+  const roots = listRoots(result);
+  const levels = new Map<PackageName, number>(roots.map((name) => [name, result.rootName === undefined ? 1 : 0]));
+
+  if (result.rootName === undefined)
+  {
+    lines.push(dotNode('.', formatPackageDisplayName(result.projectName), true));
+
+    for (const name of roots)
+    {
+      lines.push(`  "." -> "${name}";`);
+    }
+  }
+
+  // Visit names in insertion order, one level at a time. Each gets the depth of its shortest path,
+  // even where a longer path to the same package comes first in the text tree.
+  for (const [name, level] of levels)
+  {
+    const entry = getPackage(name);
+    const dependencies = entry.locked?.dependencies ?? [];
+    const cut = level === result.depth && dependencies.length > 0;
+    const locked = entry.locked === null ? 'not installed' : formatLockedPackage(entry.locked);
+    const label = `${formatPackageDisplayName(name)} ${locked}${formatWaivingListNote(entry.list)}`
+      + (cut ? omittedText(dependencies.length) : '');
+
+    lines.push(dotNode(name, label, name === result.rootName));
+
+    if (cut)
+    {
+      continue;
+    }
+
+    for (const dependency of dependencies)
+    {
+      lines.push(`  "${name}" -> "${dependency}";`);
+
+      if (!levels.has(dependency))
+      {
+        levels.set(dependency, level + 1);
+      }
+    }
+  }
+
+  return `${lines.join('\n')}\n}\n`;
+};
+
+// The selected roots with what stands below them. Each package is expanded once, at the first place that has room
+// for its dependencies, so a cycle ends and the text grows with the graph and not with its paths.
+const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
+{
+  const getPackage = buildPackageLookup(result);
+  const expandedNames = new Set<PackageName>();
+  const roots: TreeNode[] = [];
+  // Taking the last pending name first preserves the order of the lockfile when siblings go on in reverse.
+  const pending = listRoots(result).toReversed().map((name) =>
+  {
+    return { name: name, level: result.rootName === undefined ? 1 : 0, siblings: roots };
+  });
+
+  for (let next = pending.pop(); next !== undefined; next = pending.pop())
+  {
+    const { name, level, siblings } = next;
+    const treePackage = getPackage(name);
     const text = [...buildPackageText(name, treePackage.locked), buildWaivingListSpan(treePackage.list)];
     const dependencyNames = treePackage.locked?.dependencies ?? [];
     const children: TreeNode[] = [];
@@ -81,9 +170,7 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 
     if (level === result.depth)
     {
-      const dependencies = formatCount(dependencyNames.length, 'dependency', 'dependencies');
-
-      text.push(...buildAside(` (${dependencies} not shown)`));
+      text.push(...buildAside(omittedText(dependencyNames.length)));
       continue;
     }
 
@@ -129,7 +216,8 @@ export const treeCommand: Command<'tree', TreeResult> = {
 
     const rootText = rootName === null ? '' : ` ${formatPackageDisplayName(rootName)}`;
     const depthText = depth.value === null ? '' : ` --depth ${depth.value}`;
-    const files = await loadInstalledProjectFiles(context.cwd, `bell tree${rootText}${depthText}`);
+    const dotText = input.options.dot ? ' --dot' : '';
+    const files = await loadInstalledProjectFiles(context.cwd, `bell tree${rootText}${depthText}${dotText}`);
 
     if (!files.success)
     {
@@ -169,18 +257,22 @@ export const treeCommand: Command<'tree', TreeResult> = {
       };
     });
 
-    return {
-      success: true,
-      value: {
-        projectName: project.manifest.name,
-        ...(rootName === null ? {} : { rootName: rootName }),
-        depth: depth.value,
-        packages: packages,
-      },
+    const result: TreeResult = {
+      projectName: project.manifest.name,
+      ...(rootName === null ? {} : { rootName: rootName }),
+      depth: depth.value,
+      packages: packages,
     };
+
+    return { success: true, value: input.options.dot ? { ...result, dot: buildDependencyDot(result) } : result };
   },
   blocks: (result) =>
   {
+    if (result.dot !== undefined)
+    {
+      return [{ kind: 'verbatim', text: result.dot }];
+    }
+
     if (result.packages.length === 0)
     {
       return [buildNote('No dependencies')];

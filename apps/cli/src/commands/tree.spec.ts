@@ -45,7 +45,7 @@ const runTree = (depth: string | null = null, ...names: string[]): ReturnType<ty
 {
   const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-  return treeCommand.run({ options: { depth: depth }, positionals: names }, spec.context);
+  return treeCommand.run({ options: { depth: depth, dot: false }, positionals: names }, spec.context);
 };
 
 const loadTree = async (depth: string | null = null): Promise<TreeResult> =>
@@ -70,7 +70,7 @@ describe('bell tree', () =>
     arrangeInstalledProject();
     const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-    const outcome = await treeCommand.run({ options: { depth: null }, positionals: [] }, spec.context);
+    const outcome = await treeCommand.run({ options: { depth: null, dot: false }, positionals: [] }, spec.context);
 
     expect(outcome).toEqual({
       success: true,
@@ -283,6 +283,119 @@ app → text 2.0.3 (in ${example.list}) (shown above)
     arrangeInstalledProject();
 
     expect(await countTerminalWrites(() => runTree())).toBe(0);
+  });
+
+  describe('--dot', () =>
+  {
+    const loadDot = async (depth: string | null = null, ...names: string[]): Promise<TreeResult> =>
+    {
+      const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
+      const result = await treeCommand.run({ options: { depth: depth, dot: true }, positionals: names }, spec.context);
+
+      expect(spec.requestedUrls).toEqual([]);
+
+      return getSpecValue(result);
+    };
+
+    it('draws each package once and keeps every edge to a shared dependency', async () =>
+    {
+      arrangeInstalledProject();
+      const result = await loadDot();
+      const dot = `digraph dependencies {
+  rankdir=LR;
+  node [shape=box];
+  "." [label="app", penwidth=2];
+  "." -> "acme__file_path";
+  "." -> "json";
+  "acme__file_path" [label="@acme/file_path path ../file_path"];
+  "acme__file_path" -> "itoa";
+  "acme__file_path" -> "text";
+  "json" [label="json 1.0.0"];
+  "json" -> "itoa";
+  "json" -> "text";
+  "itoa" [label="itoa 0.4.0"];
+  "text" [label="text 2.0.3"];
+  "text" -> "itoa";
+}
+`;
+
+      expect(result).toEqual({ ...await loadTree(), dot: dot });
+      expect(drawSpecResult(treeCommand, result)).toEqual({ person: dot, plain: dot });
+    });
+
+    it('counts levels from the named package and keeps the selected graph in JSON', async () =>
+    {
+      arrangeInstalledProject();
+      const result = await loadDot('1', '@acme/file_path');
+
+      expect(result.dot).toBe(`digraph dependencies {
+  rankdir=LR;
+  node [shape=box];
+  "acme__file_path" [label="@acme/file_path path ../file_path", penwidth=2];
+  "acme__file_path" -> "itoa";
+  "acme__file_path" -> "text";
+  "itoa" [label="itoa 0.4.0"];
+  "text" [label="text 2.0.3 (1 dependency not shown)"];
+}
+`);
+      expect(result).toEqual({ ...getSpecValue(await runTree('1', '@acme/file_path')), dot: result.dot });
+    });
+
+    it('counts a shared package at its nearest level and marks the list that waives its check', async () =>
+    {
+      arrangeProject(buildSpecManifest({ a: '^1.0.0' }, { unsafeDependencies: { p: '^1.0.0' } }), {
+        a: buildLockedRegistryPackage('a', '1.0.0', ['p']),
+        p: buildLockedRegistryPackage('p', '1.0.0', ['q']),
+        q: buildLockedRegistryPackage('q', '1.0.0', ['r']),
+        r: buildLockedRegistryPackage('r', '1.0.0'),
+      });
+
+      const result = await loadDot('3');
+
+      expect(result.dot).toContain('"a" -> "p";');
+      expect(result.dot).toContain('"p" [label="p 1.0.0 (in unsafeDependencies)"];');
+      expect(result.dot).toContain('"q" -> "r";');
+      expect(result.dot).not.toContain('not shown');
+    });
+
+    it('draws cycles and missing entries without printing install advice into the graph', async () =>
+    {
+      arrangeProject(buildSpecManifest({ a: '^1.0.0' }), {
+        a: buildLockedRegistryPackage('a', '1.0.0', ['b']),
+        b: buildLockedRegistryPackage('b', '1.0.0', ['a', 'missing']),
+        stale: lockedItoa,
+      });
+      const result = await loadDot();
+      const { plain, person } = drawSpecResult(treeCommand, result);
+
+      expect(plain).toBe(person);
+      expect(plain).toContain('"b" -> "a";');
+      expect(plain).toContain('"missing" [label="missing not installed"];');
+      expect(plain.match(/"a" -> "b";/gu)).toHaveLength(1);
+      expect(plain).not.toContain('stale');
+      expect(plain).not.toContain('b install');
+    });
+
+    it('quotes a path as a single label, including literal backslashes and double quotes', async () =>
+    {
+      arrangeProject(buildSpecManifest({ lib: { path: '../lib' } }), {
+        lib: { source: 'path', path: '../a "demo"\\N\\dir\nline', dependencies: [] },
+      });
+
+      expect((await loadDot()).dot).toContain(String.raw`"lib" [label="lib path ../a \"demo\"\\N\\dir line"];`);
+    });
+
+    it('keeps the project node even without dependencies', async () =>
+    {
+      arrangeProject(buildSpecManifest({}), {});
+
+      expect((await loadDot()).dot).toBe(`digraph dependencies {
+  rankdir=LR;
+  node [shape=box];
+  "." [label="app", penwidth=2];
+}
+`);
+    });
   });
 
   describe('blocks', () =>

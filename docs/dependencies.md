@@ -100,6 +100,18 @@ The list beside `text` still says which check **your project** waives. To see ho
 
 Like `bell why`, `bell tree` reads only `rattlebell.json` and `rattlebell.lock` and sends no request to the registry, so run `bell install` first. With `--json`, the result holds the whole selected graph even with `--depth`. See [The graph of a project](/docs/json-output#the-graph-of-a-project).
 
+### Draw the graph
+
+Use `bell tree --dot` to see which packages share a dependency. Save the graph as text or pipe it to Graphviz to draw a picture.
+
+```sh
+bell tree --dot > dependencies.dot
+bell tree --dot | dot -Tsvg -o dependencies.svg
+bell tree @acme/strings --depth 2 --dot | dot -Tsvg -o strings.svg
+```
+
+Only the last two examples need Graphviz. Each box gives a package with its version or path, and each arrow goes from a package to one it depends on. A thicker border marks the start. With `--depth`, the level of a shared package is its shortest distance from the start. A box at the last level says how many dependencies the drawing leaves out there.
+
 ## Minimum release age
 
 A version younger than `minimumReleaseAgeHours` (72 hours by default) is not installed. This keeps a freshly published, possibly malicious version out of your build until it had time to be noticed. To take new versions of a package at once, name the package in `minimumReleaseAgeExclude`, or name every package of a scope as `scope__*`:

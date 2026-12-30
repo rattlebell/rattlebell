@@ -428,6 +428,7 @@ The result of [bell tree](/docs/dependencies#the-whole-tree) holds the entire se
 - `depth`: the number of levels `--depth` asks the text to draw, `null` without it.
 - `packages` holds each package in the tree once, sorted by name. Each entry has its `name`, its `list`, and in `locked` its entry of [rattlebell.lock](/docs/lockfile), `null` when the lockfile holds none.
 - `rootName` appears only when the call names a package. Then `packages` holds that package and everything below it. The `list` of each package still refers to the project manifest.
+- `dot` appears only with `--dot`. It holds the [Graphviz drawing](/docs/dependencies#draw-the-graph) as text, down to the requested depth.
 
 Without a name the graph starts at the direct dependencies, the entries whose `list` is not `null`. In either form it goes on to the names in `locked.dependencies`, and `packages` holds an entry for each of them.
 
