@@ -88,6 +88,8 @@ What a package rests on shows only in a program that links it. So where the proj
 
 One check proves the project with every [program below `bins/`](/docs/manifest#programs), and gives one answer for all of it. So the project is `accepted` only when each of its programs is proved, and a goal that stays open in one of them refuses the project, at a place such as `bins/serve/src/main.rt`. The same holds for an internal crate, at a place such as `crates/codec/src/lib.rt`.
 
+On GitHub Actions, [annotations](/docs/ci#checking-the-proofs) point to the lines of open goals and rejected sources in the project.
+
 ## Exit status
 
 | Status | Outcome                                                                       |
@@ -115,6 +117,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 {
   "ok": true,
   "result": {
+    "projectFolder": "/work/app",
     "compiler": {
       "distribution": "rattle-foundation",
       "version": "0.1.0-preview.3",

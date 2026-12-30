@@ -30,8 +30,11 @@ import { countOpenGoals, describeProofAnswer, formatTrust } from '../resolve/ans
 import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-answers.ts';
 import { listOpenProofsRootPaths, listProofsRootPaths } from '../resolve/proofs-roots.ts';
 import { openProofRun, runProjectCommand } from '../toolchain/project-run.ts';
+import { listProofAnnotations } from './proof-annotations.ts';
 
 export type ProveResult = {
+  // Absolute. In the last package alone the places are relative to this folder.
+  projectFolder: string;
   truncatedErrors?: TruncatedErrors;
   // One per package of the project, each after the packages it depends on, the project itself last.
   packages: CrateAnswer<DetailedAnswer>[];
@@ -282,7 +285,11 @@ const proveInWorkFolder = async (params: {
 
   return {
     success: true,
-    value: { packages: packages, ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }) },
+    value: {
+      projectFolder: projectFolderPath,
+      packages: packages,
+      ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }),
+    },
   };
 };
 
@@ -315,6 +322,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
       ...(isEveryPackageAccepted(result.packages) ? [buildNext({ command: 'check', text: 'get the verdict' })] : []),
     ];
   },
+  annotations: listProofAnnotations,
   exitStatus: (result) =>
   {
     if (listStoppedPackages(result.packages).length > 0)

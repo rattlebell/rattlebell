@@ -106,6 +106,8 @@ In `specs/`, `lemmas/` and `proofs/`, use files that end in lowercase `.antt`. A
 
 `bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing there. Put the files themselves in its place.
 
+On GitHub Actions, `bell prove` shows the same [annotations](/docs/ci#checking-the-proofs) as `bell check` for the findings it lists.
+
 ## Exit status
 
 | Status | Outcome                                                                                             |
@@ -126,6 +128,7 @@ With `--json`, the result holds `packages`, one entry per package with its `name
 {
   "ok": true,
   "result": {
+    "projectFolder": "/work/spikes",
     "packages": [
       {
         "name": "spikes",

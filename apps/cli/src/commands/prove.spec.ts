@@ -106,6 +106,7 @@ describe('proveCommand', () =>
   it('never claims that no goal is open when the compiler left errors out', () =>
   {
     const result: ProveResult = {
+      projectFolder: '/project',
       packages: buildCrateAnswers(specAcceptedAnswer, specRejectedAnswer),
       truncatedErrors: { found: 212, listed: null },
     };
@@ -121,7 +122,10 @@ describe('proveCommand', () =>
     const proofSystem = createAnsweringProofSystem(crates);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
+    expect(await proveCommand.run(PROVE, project.context)).toEqual({
+      success: true,
+      value: { projectFolder: project.projectFolderPath, packages: crates },
+    });
     expect(proofSystem.proofRuns).toMatchObject([{
       workFolderPath: expect.stringMatching(buildStoreWorkFolderPattern('prove')) as unknown,
       timeoutSeconds: null,
@@ -177,7 +181,10 @@ describe('proveCommand', () =>
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
+    expect(await proveCommand.run(PROVE, project.context)).toEqual({
+      success: true,
+      value: { projectFolder: project.projectFolderPath, packages: crates },
+    });
     expect(outcomesMeanwhile).toMatchObject([{
       success: false,
       error: {
@@ -369,7 +376,10 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
   it('lists the open goals and what depends on them, and says which command gives the verdict', () =>
   {
-    const result: ProveResult = { packages: buildCrateAnswers(goalsOpenAnswer, specDependencyRefusedAnswer) };
+    const result: ProveResult = {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(goalsOpenAnswer, specDependencyRefusedAnswer),
+    };
 
     expect(drawSpecResult(proveCommand, result)).toEqual({
       person: `
@@ -406,12 +416,18 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
     const crates = buildCrateAnswers(specAcceptedAnswer, detailedAnswer);
     const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(crates) });
 
-    expect(getSpecValue(await proveCommand.run(PROVE, project.context))).toEqual({ packages: crates });
+    expect(getSpecValue(await proveCommand.run(PROVE, project.context))).toEqual({
+      projectFolder: project.projectFolderPath,
+      packages: crates,
+    });
   });
 
   it('puts what breaks a goal and what is known at it below the goal, whole with --verbose', () =>
   {
-    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, detailedAnswer) };
+    const result: ProveResult = {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(specAcceptedAnswer, detailedAnswer),
+    };
     const drawn = drawSpecResult(proveCommand, result);
     const drawnWhole = drawSpecResult(proveCommand, result, { isVerbose: true });
 
@@ -445,7 +461,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('says without a ring that no goal is open, and nothing of an accepted package', () =>
   {
-    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) };
+    const result: ProveResult = {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer),
+    };
 
     expect(drawSpecResult(proveCommand, result)).toEqual({
       person: `
@@ -468,7 +487,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('keeps what an accepted package takes on trust in both forms', () =>
   {
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(specTrustingAnswer, specAcceptedAnswer) });
+    const drawn = drawSpecResult(proveCommand, {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(specTrustingAnswer, specAcceptedAnswer),
+    });
 
     expect(drawn.person).toContain(`
   Not proved, but taken on trust
@@ -481,7 +503,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('counts a package that stopped for another cause apart from the goals', () =>
   {
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(goalsOpenAnswer, specRejectedAnswer) });
+    const drawn = drawSpecResult(proveCommand, {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(goalsOpenAnswer, specRejectedAnswer),
+    });
 
     expect(drawn.person).toContain('    2 open goals, and 1 package without a proof for another cause\n');
     expect(drawn.plain).toContain('  2 open goals, and 1 package without a proof for another cause\n');
@@ -489,7 +514,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
 
   it('tells of the packages the proof did not reach in one line, below the goals it ended at', () =>
   {
-    const result: ProveResult = { packages: buildCrateAnswers(notReachedAnswer, goalsOpenAnswer) };
+    const result: ProveResult = {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(notReachedAnswer, goalsOpenAnswer),
+    };
 
     expect(drawSpecResult(proveCommand, result)).toEqual({
       person: `
@@ -540,7 +568,10 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
     },
   ])('says why a package $title beside an open goal', (testCase) =>
   {
-    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(testCase.answer, goalsOpenAnswer) });
+    const drawn = drawSpecResult(proveCommand, {
+      projectFolder: '/project',
+      packages: buildCrateAnswers(testCase.answer, goalsOpenAnswer),
+    });
 
     expect(drawn.person).toContain(`▲ geometry 1.0.0   ${testCase.clause}\n`);
     expect(drawn.plain).toContain(`geometry 1.0.0: ${testCase.clause}\n`);
@@ -580,7 +611,12 @@ Only \`bell check\` gives the verdict, and \`bell test\` runs the tests
     { title: 'the run ended without a verdict', geometry: specAcceptedAnswer, app: noVerdictAnswer, status: 1 },
   ])('exits with $status when $title', (testCase) =>
   {
-    expect(proveCommand.exitStatus?.({ packages: buildCrateAnswers(testCase.geometry, testCase.app) }))
+    expect(
+      proveCommand.exitStatus?.({
+        projectFolder: '/project',
+        packages: buildCrateAnswers(testCase.geometry, testCase.app),
+      }),
+    )
       .toBe(testCase.status);
   });
 });
