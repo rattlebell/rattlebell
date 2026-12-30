@@ -26,7 +26,8 @@ import { buildAside, buildNote } from '../output/blocks.ts';
 
 type RegistryListing = PackageListing | DatedPackageListing;
 
-// What bell search prints of a listing: every field but the downloads that include those of CI.
+// --json prints each listing whole, so a new field of the contract enters the output of bell search unless it is left
+// out here. The downloads with those of CI are for the website alone.
 type SearchListing = Omit<PackageListing, 'totalWeeklyDownloads'> | Omit<DatedPackageListing, 'totalWeeklyDownloads'>;
 
 export type SearchResult = {

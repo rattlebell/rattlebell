@@ -18,7 +18,7 @@ An install that `bell` serves from its [store](/docs/installing#the-store) downl
 
 ## Downloads of CI
 
-A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart. The weekly number of a package is without them, and so are the line of the last 52 weeks, the rankings, and the [badge](#badge). The page of a package and the lists show the weekly number with CI too, small beside the one without, and the home page shows a total with CI.
+A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart, and [The numbers](#the-numbers) says which number holds them.
 
 A download of CI is one from the path below `/registry/ci`. The path is the mark because the logs of the CDN keep the path of a request, but no query, no user agent, and no IP address. A version of `bell` that marks its downloads takes this path when the environment sets [CI](/docs/environment-variables#variables-of-the-environment).
 

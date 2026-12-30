@@ -97,7 +97,7 @@ describe('bell search', () =>
     const { outcome, requestedUrls } = await runSearch({
       positionals: [],
       sort: sort,
-      answers: [Response.json({ packages: [{ ...ranked, totalWeeklyDownloads: 512 }], nextCursor: '50' })],
+      answers: [Response.json({ packages: [toRegistryListing(ranked)], nextCursor: '50' })],
     });
 
     expect(requestedUrls).toEqual([`https://r.test/api/v1/package-rankings?ranking=${sort}`]);
