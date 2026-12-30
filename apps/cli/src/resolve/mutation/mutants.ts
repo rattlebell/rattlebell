@@ -3,6 +3,7 @@ import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { SourceFunction, SourceRange } from '@rattlebell/proof-system/proof-system';
 
 import { listProofNamesWithSize } from '@rattlebell/proof-system/proof-names';
+import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 
 import type { Mutant, UnmutatedFunction } from './mutant.ts';
 
@@ -48,12 +49,72 @@ export const areOverlapping = (left: SourceRange, right: SourceRange): boolean =
   return left.startByte < right.endByte && right.startByte < left.endByte;
 };
 
+// A function can contain one we did not select. Search the bodies of its file, starting just after its own opening brace.
+const indexBodies = (functions: SourceFunction[]): Map<string, SourceRange[]> =>
+{
+  const files = new Map<string, SourceRange[]>();
+
+  for (const { body, place } of functions)
+  {
+    if (body !== null)
+    {
+      getOrBuildValue(files, place.path, () => []).push(body);
+    }
+  }
+
+  for (const bodies of files.values())
+  {
+    bodies.sort((left, right) => left.startByte - right.startByte);
+  }
+
+  return files;
+};
+
+const findNestedBodies = (bodies: SourceRange[], body: SourceRange): SourceRange[] =>
+{
+  let start = 0;
+  let end = bodies.length;
+
+  while (start < end)
+  {
+    const middle = Math.floor((start + end) / 2);
+    const other = bodies[middle];
+
+    if (other !== undefined && other.startByte <= body.startByte)
+    {
+      start = middle + 1;
+    }
+    else
+    {
+      end = middle;
+    }
+  }
+
+  const nested: SourceRange[] = [];
+
+  for (let index = start; index < bodies.length; index++)
+  {
+    const other = bodies[index];
+
+    if (other === undefined || other.startByte >= body.endByte)
+    {
+      break;
+    }
+
+    if (other.endByte < body.endByte)
+    {
+      nested.push(other);
+    }
+  }
+
+  return nested;
+};
+
 type MutantSources = {
   findBytePlace: FindBytePlace;
-  // Every function of the root.
-  ownFunctions: SourceFunction[];
-  sources: SourceFile[];
-  proofNamesWithSize: string[];
+  bodies: Map<string, SourceRange[]>;
+  sources: Map<string, SourceFile>;
+  proofNamesWithSize: Set<string>;
 };
 
 // The mutants of one function, or why it has none.
@@ -75,7 +136,7 @@ const findFunctionMutants = (
     return 'no-body';
   }
 
-  const source = context.sources.find((file) => file.path === place.path);
+  const source = context.sources.get(place.path);
   const bodyText = decodeText(source?.content.subarray(body.startByte, body.endByte) ?? new Uint8Array());
   const changes = listBodyChanges(bodyText, resultType);
 
@@ -84,10 +145,8 @@ const findFunctionMutants = (
     return 'unreadable-body';
   }
 
-  const nestedBodies = context.ownFunctions
-    .filter((other) => other.place.path === place.path)
-    .map((other) => other.body)
-    .filter((other) => other !== null && other.startByte > body.startByte && other.endByte < body.endByte);
+  const nestedBodies = findNestedBodies(context.bodies.get(place.path) ?? [], body);
+  const hasSizeProof = context.proofNamesWithSize.has(proofName);
 
   // listBodyChanges orders edits by their start. Two edits can start at the very same byte.
   let startByte = body.startByte;
@@ -98,12 +157,7 @@ const findFunctionMutants = (
     previousStart = change.start;
 
     return {
-      mutatedFunction: {
-        path: path,
-        proofName: proofName,
-        isConst: isConst,
-        hasSizeProof: context.proofNamesWithSize.includes(proofName),
-      },
+      mutatedFunction: { path: path, proofName: proofName, isConst: isConst, hasSizeProof: hasSizeProof },
       kind: change.kind,
       place: context.findBytePlace(source, startByte),
       range: { startByte: startByte, endByte: startByte + Buffer.byteLength(change.original) },
@@ -114,7 +168,7 @@ const findFunctionMutants = (
   const ownMutants = mutants.filter((mutant) =>
   {
     return mutant.kind === 'result'
-      || !nestedBodies.some((nestedBody) => nestedBody !== null && areOverlapping(nestedBody, mutant.range));
+      || !nestedBodies.some((nestedBody) => areOverlapping(nestedBody, mutant.range));
   });
 
   return ownMutants.length === 0 ? 'no-mutant' : ownMutants;
@@ -136,9 +190,9 @@ export const listMutants = (params: {
 {
   const context = {
     findBytePlace: createBytePlaceReader(),
-    ownFunctions: params.ownFunctions,
-    sources: params.sources,
-    proofNamesWithSize: listProofNamesWithSize(params.sources),
+    bodies: indexBodies(params.ownFunctions),
+    sources: new Map(params.sources.map((file) => [file.path, file])),
+    proofNamesWithSize: new Set(listProofNamesWithSize(params.sources)),
   };
   const listed: ListedMutants = { mutants: [], unmutatedFunctions: [] };
 
