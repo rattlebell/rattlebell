@@ -37,7 +37,9 @@ const examine = async (context: CommandContext, systemRelease = MACOS_15_RELEASE
 }> =>
 {
   const command = buildDoctorCommand(systemRelease);
-  const result = getSpecValue(await command.run({ options: { project: false }, positionals: [] }, context));
+  const result = getSpecValue(
+    await command.run({ options: { 'project': false, 'build-only': false }, positionals: [] }, context),
+  );
 
   expect(result).not.toHaveProperty('project');
 

@@ -674,9 +674,11 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 - `packages`: each package as the lockfile locks it, by its name.
 - `downloaded`: the names of the packages this run downloaded; the store held the others.
 - `yanks`, `deprecated`, `advisories`, and `platform`: what the result of `bell install` holds under the same names.
-- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none.
+- `toolchain`: the toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`; `null` for a project without a pin. `proofKit` is `null` where the lockfile locks none or the run used `--build-only`.
 - `macToolchain`: the same for the toolchain [for a Mac](/docs/lockfile#mactoolchain); `null` where the lockfile locks none, and on every other machine.
 - `image`: the Docker image of the compiler, with its `reference` and whether this run pulled it as `isPulled`; `null` on a machine that runs the compiler without Docker, and for a project without a pin.
+
+With [`--build-only`](/docs/offline#prepare-for-offline-builds-and-tests), `isBuildOnly` is `true`. The nested `toolchain` still describes the full lock, including the integrity of any locked proof kit. The `proofKit` field reports only what the command asked for.
 
 ## What a build leaves
 
@@ -898,7 +900,7 @@ With [`--project`](/docs/offline#check-what-is-missing), a fourth part, `project
 
 - `state` is `ok` for an empty `missing` list and `problem` otherwise.
 - `projectName` names the project and `registryPackages` counts the registry packages in its lockfile.
-- `lockedToolchain` is `none`, `build` or `proof-kit`. The last includes the build.
+- `lockedToolchain` is `none`, `build` or `proof-kit`. The last includes the build. With `--build-only`, the project report adds `isBuildOnly` set to `true`. It describes the same lockfile, skips the proof kit in `missing` and includes `--build-only` in any `fetchCommand`.
 - `asOf` is the time of the oldest saved answer read, or `null` if there was none.
 - Each entry of `missing` has a `kind`. A `document` has a package `name`, a `tarball` also has a `version`, and the `toolchain-list` has no other fields. A `build` or `proof-kit` names the `compiler`, including its target. An `image` gives the Docker image `reference`.
 - `fetchCommand` gives the command to run online for the missing files, or `null` when the list is empty.

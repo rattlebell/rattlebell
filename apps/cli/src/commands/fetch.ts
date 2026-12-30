@@ -14,7 +14,7 @@ import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { findProjectFolderPath } from '../lib/project.ts';
-import { buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
+import { buildNote, buildStatus, buildStatusRow, parseProse } from '../output/blocks.ts';
 import { buildPackagesRow, listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { fetchProjectToolchain } from '../toolchain/project-fetch.ts';
@@ -22,6 +22,7 @@ import { buildRunDocumentLoader, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 export type FetchResult = BroughtPackages & LockedVersionReport & {
+  isBuildOnly?: true;
   // null for a project that pins no toolchain.
   toolchain: ProjectToolchainFetch['toolchain'] | null;
   macToolchain: ProjectToolchainFetch['macToolchain'];
@@ -55,7 +56,7 @@ const listImageRows = (image: FetchResult['image']): StatusRow[] =>
 };
 
 // What the project lacks, so a later run offline lacks it too.
-const listGapBlocks = (toolchain: FetchResult['toolchain']): Block[] =>
+const listGapBlocks = ({ toolchain, isBuildOnly }: FetchResult): Block[] =>
 {
   if (toolchain === null)
   {
@@ -70,6 +71,11 @@ const listGapBlocks = (toolchain: FetchResult['toolchain']): Block[] =>
         ],
       }),
     ];
+  }
+
+  if (isBuildOnly === true)
+  {
+    return [buildNote(parseProse('With `--build-only`, `bell fetch` leaves out the proof kit.'))];
   }
 
   return toolchain.proofKit === null
@@ -88,7 +94,7 @@ const listGapBlocks = (toolchain: FetchResult['toolchain']): Block[] =>
 };
 
 export const fetchCommand: Command<'fetch', FetchResult> = {
-  run: async (_, context) =>
+  run: async (input, context) =>
   {
     if (context.offline !== null)
     {
@@ -121,6 +127,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
     }
 
     const { plan, report } = frozen.value;
+    const isBuildOnly = input.options['build-only'];
 
     if (!report.success)
     {
@@ -151,6 +158,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         context: context,
         projectFolderPath: projectFolderPath.value,
         pin: plan.manifest.rattle,
+        isBuildOnly: isBuildOnly,
         lockfile: plan.lockfile,
       });
 
@@ -173,6 +181,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         downloaded: downloaded.value.map((tarball) => tarball.name),
         ...report.value,
         ...fetched.value,
+        ...(isBuildOnly ? { isBuildOnly: true } : {}),
       },
     };
   },
@@ -191,7 +200,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         body: [],
       },
       ...listInstallAttentionBlocks({ ...result, passedOver: [], releaseAgeExclusion: null }),
-      ...listGapBlocks(result.toolchain),
+      ...listGapBlocks(result),
     ];
   },
 };
