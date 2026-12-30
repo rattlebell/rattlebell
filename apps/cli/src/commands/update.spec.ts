@@ -41,7 +41,7 @@ import { updateCommand } from './update.ts';
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {
   return updateCommand.run(
-    { options: { 'latest': false, 'dry-run': false }, positionals: positionals },
+    { options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false }, positionals: positionals },
     buildSpecCommandContext(env),
   );
 };
@@ -49,7 +49,7 @@ const runUpdate = (positionals: string[], env: Record<string, string> = {}): Pro
 const runLatest = (positionals: string[]): Promise<BellResult<UpdateResult>> =>
 {
   return updateCommand.run(
-    { options: { 'latest': true, 'dry-run': false }, positionals: positionals },
+    { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': false }, positionals: positionals },
     buildSpecCommandContext(),
   );
 };
@@ -57,7 +57,7 @@ const runLatest = (positionals: string[]): Promise<BellResult<UpdateResult>> =>
 const preview = (positionals: string[], latest = false): Promise<BellResult<UpdateResult>> =>
 {
   return updateCommand.run(
-    { options: { 'latest': latest, 'dry-run': true }, positionals: positionals },
+    { options: { 'latest': latest, 'weaker-contracts': null, 'dry-run': true }, positionals: positionals },
     buildSpecCommandContext(),
   );
 };
@@ -146,14 +146,14 @@ describe('updateCommand', () =>
     setUpTwoOutdatedDependencies();
     const planned = getSpecValue(
       await updateCommand.run(
-        { options: { 'latest': true, 'dry-run': true }, positionals: ['json'] },
+        { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': true }, positionals: ['json'] },
         buildSpecOfflineCommandContext(),
       ),
     );
 
     expect(planned.rangeChanges).toEqual([{ name: 'json', from: '^1.0.0', to: '^2.0.0' }]);
     const applied = await updateCommand.run(
-      { options: { 'latest': true, 'dry-run': false }, positionals: ['json'] },
+      { options: { 'latest': true, 'weaker-contracts': null, 'dry-run': false }, positionals: ['json'] },
       buildSpecOfflineCommandContext(),
     );
 

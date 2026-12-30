@@ -8,7 +8,6 @@ import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { compareContracts } from '@rattlebell/contracts-comparison/compare-contracts';
 import { buildContractsDocument } from '@rattlebell/proof-system/contracts-document';
 import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
 import { getRootCrate, toDependencyCrate } from '@rattlebell/proof-system/proof-project';
@@ -16,7 +15,7 @@ import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
-import type { ComparedVersion, VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
+import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -30,6 +29,7 @@ import { createFolder } from '../lib/file-system.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { runInStoreWorkFolder } from '../lib/work-folder.ts';
+import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildNoToolchainListedError, findVersionToolchain } from '../resolve/toolchain-lock.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
@@ -378,11 +378,6 @@ export const loadProjectContracts = async (
     : document;
 };
 
-const toComparedVersion = ({ document, origin }: LoadedContracts): ComparedVersion =>
-{
-  return { version: document.version, compiler: document.compiler, origin: origin };
-};
-
 // One after the other, since the second one finds the toolchain and the packages the first one downloaded. The later one
 // comes first, since it can be the project at hand, whose faults are the ones its author can mend.
 export const loadContractsComparison = async (params: {
@@ -399,17 +394,7 @@ export const loadContractsComparison = async (params: {
 
   const before = await params.loadBefore();
 
-  if (!before.success)
-  {
-    return before;
-  }
-
-  return {
-    success: true,
-    value: {
-      before: toComparedVersion(before.value),
-      after: toComparedVersion(after.value),
-      ...compareContracts(before.value.document, after.value.document),
-    },
-  };
+  return before.success
+    ? { success: true, value: compareLoadedContracts(before.value, after.value) }
+    : before;
 };

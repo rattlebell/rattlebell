@@ -3,20 +3,14 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import type { LeftOutReason, LeftOutVersion, ReplacedStart } from './bisect-plan.ts';
-import type {
-  BisectOutcome,
-  BisectOutcomeFound,
-  BisectResult,
-  Culprit,
-  CulpritComparison,
-  CulpritPackage,
-} from './bisect-result.ts';
+import type { BisectOutcome, BisectOutcomeFound, BisectResult, Culprit, CulpritPackage } from './bisect-result.ts';
 import type { BisectStateRecord } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 
 import { gitObjectIdSchema } from '../../lib/committed-file.ts';
 import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
+import { buildSpecComparison, buildSpecLostClause } from '../contracts/contract-review.fixtures.ts';
 import { buildProvedRecord } from './found-culprits.ts';
 
 const specRefusedCrate = buildSpecCrateAnswer('app', specRefusedAnswer);
@@ -32,24 +26,6 @@ export const buildSpecUnprovedState = (versions: Record<string, string>, reason:
   return { kind: 'not-proved', versions: listSpecPackagesAtVersions(versions), reason: reason };
 };
 
-const buildComparison = (before: string, after: string): CulpritComparison =>
-{
-  return {
-    kind: 'compared',
-    changes: [{
-      subject: 'function',
-      path: 'geometry::scale',
-      tier: 'weaker',
-      detail: { kind: 'part-removed', part: { kind: 'clause', name: 'ensures' }, before: 'result ≡ x + x' },
-      canStemFromCompilers: false,
-    }],
-    unchangedFunctionCount: 12,
-    unchangedTypeCount: 1,
-    before: { version: toSpecVersion(before), compiler: specCompiler, origin: 'version-build' },
-    after: { version: toSpecVersion(after), compiler: specCompiler, origin: 'version-build' },
-  };
-};
-
 export const buildSpecCulpritPackage = (params: {
   name: string;
   lastGoodVersion: string;
@@ -63,7 +39,12 @@ export const buildSpecCulpritPackage = (params: {
     lastGoodVersion: toSpecVersion(params.lastGoodVersion),
     firstBadVersion: toSpecVersion(params.firstBadVersion),
     comparison: params.notComparedReason === undefined
-      ? buildComparison(params.lastGoodVersion, params.firstBadVersion)
+      ? buildSpecComparison({
+        before: params.lastGoodVersion,
+        after: params.firstBadVersion,
+        origin: 'version-build',
+        changes: [buildSpecLostClause('geometry::scale')],
+      })
       : { kind: 'not-compared', reason: params.notComparedReason },
   };
 };

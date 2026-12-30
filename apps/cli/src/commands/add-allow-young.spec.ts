@@ -528,7 +528,7 @@ describe('addCommand without --allow-young', () =>
 
     const updated = getSpecValue(
       await updateCommand.run(
-        { options: { 'latest': false, 'dry-run': false }, positionals: ['json'] },
+        { options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false }, positionals: ['json'] },
         buildSpecCommandContext(),
       ),
     );

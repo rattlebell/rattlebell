@@ -7,9 +7,10 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import type { BisectChange, BisectPlan, LeftOutVersion, StepVersions } from './bisect-plan.ts';
 import type { BisectEndFound, BisectState, FoundChange, StateAnswer } from './search.ts';
 
+import { listVersionsBetween } from '../../lib/versions-between.ts';
 import { describeCheckAnswer } from '../answer-text.ts';
 import { listReachedPackages } from '../package-answers.ts';
-import { getStepVersions, listVersionsBetween } from './bisect-plan.ts';
+import { getStepVersions } from './bisect-plan.ts';
 import { isSameState } from './search.ts';
 
 type BisectStateRecordProved = {

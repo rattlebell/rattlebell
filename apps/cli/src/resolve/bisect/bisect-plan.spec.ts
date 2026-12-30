@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChangeGroup, PackageNeeds, SteppedPackage } from './bisect-plan.ts';
 
 import { toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
-import { buildChangeGroups, getStepVersions, listVersionsBetween, orderChangeGroups } from './bisect-plan.ts';
+import { buildChangeGroups, getStepVersions, orderChangeGroups } from './bisect-plan.ts';
 import { specBisectPlan } from './bisect.fixtures.ts';
 
 const buildStepped = (name: string): SteppedPackage =>
@@ -45,25 +45,6 @@ describe('getStepVersions', () =>
 
     expect([...getStepVersions(change, 1)]).toEqual([['http', '1.0.0'], ['json', '1.2.0']]);
     expect(() => getStepVersions(change, 4)).toThrow('A change of the bisect holds no step 4.');
-  });
-});
-
-describe('listVersionsBetween', () =>
-{
-  const entries = ['2.0.0', '1.2.0', '1.0.0', '3.0.0', '1.10.0'].map((version) =>
-  {
-    return { version: toSpecVersion(version) };
-  });
-
-  it.each([
-    { title: 'up', from: '1.0.0', to: '2.0.0', between: ['1.2.0', '1.10.0'] },
-    { title: 'down', from: '3.0.0', to: '1.0.0', between: ['2.0.0', '1.10.0', '1.2.0'] },
-    { title: 'between one version and itself', from: '2.0.0', to: '2.0.0', between: [] },
-  ])('lists those strictly between, on the way $title', ({ from, to, between }) =>
-  {
-    const listed = listVersionsBetween(entries, { from: toSpecVersion(from), to: toSpecVersion(to) });
-
-    expect(listed.map(({ version }) => version)).toEqual(between);
   });
 });
 
