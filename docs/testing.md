@@ -48,7 +48,7 @@ The toolchain has to be 0.1.0-preview.4 or a newer one. For an older one, `bell 
 
 When the project holds other packages than `rattlebell.lock` locks, `bell test` stops with `not-installed`; see [A current install](/docs/building#a-current-install).
 
-Use `bell test --release` to compile the test functions and examples with the optimizations of a [release build](/docs/building#development-and-release). You can combine it with a selection or `--list`. The test programs stay in the store. A test run leaves the programs in `.rattlebell/release/` alone.
+Use `bell test --release` to compile the test functions and examples with the optimizations of a [release build](/docs/building#development-and-release). You can combine it with a selection or `--list`. The test programs stay in the store. A test run leaves the programs in `.rattlebell/release/` alone. In [VS Code Test Explorer](/docs/vscode#test-explorer), choose **Run with bell using release optimizations** to run your selection this way.
 
 Use `bell test --jobs 1` to run tests one at a time, for example when they share a file or a port. A whole number from 1 to 256 limits compiler threads, test functions and documentation examples at each stage. The functions finish before the examples start. During `--list` the limit applies to compilation. Leave out `--jobs` to use the compiler's defaults.
 

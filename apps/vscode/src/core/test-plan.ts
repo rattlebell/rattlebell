@@ -70,6 +70,8 @@ export const groupProjectTests = (tests: ListedTest[]): TestGroup[] =>
   return groups;
 };
 
+export type TestProfile = 'default' | 'include-ignored' | 'release';
+
 export type TestCall = {
   args: string[];
   cases: TestCase[];
@@ -97,10 +99,10 @@ export const planTestCalls = (params: {
   groups: TestGroup[];
   include: Set<string> | undefined;
   exclude: Set<string>;
-  includeIgnored?: boolean;
+  profile?: TestProfile;
 }): TestCall[] =>
 {
-  const { projectId, groups, include, exclude } = params;
+  const { projectId, groups, include, exclude, profile = 'default' } = params;
 
   if (exclude.has(projectId))
   {
@@ -108,13 +110,13 @@ export const planTestCalls = (params: {
   }
 
   const wholeProject = include === undefined || include.has(projectId);
-  const ignored = params.includeIgnored ? ['--include-ignored'] : [];
+  const options = profile === 'default' ? [] : [`--${profile}`];
 
   if (wholeProject && exclude.size === 0)
   {
     const cases = groups.flatMap((group) => group.cases);
 
-    return cases.length === 0 ? [] : [{ args: ignored, cases: cases }];
+    return cases.length === 0 ? [] : [{ args: options, cases: cases }];
   }
 
   const calls: TestCall[] = [];
@@ -129,9 +131,9 @@ export const planTestCalls = (params: {
     const args = targetArguments(group.target);
 
     // --doc has no option to run an ignored example.
-    if (group.target.kind !== 'documentation')
+    if (group.target.kind !== 'documentation' || profile !== 'include-ignored')
     {
-      args.push(...ignored);
+      args.push(...options);
     }
 
     const wholeGroup = wholeProject || include?.has(group.id);

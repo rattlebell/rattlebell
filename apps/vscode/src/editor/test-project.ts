@@ -6,7 +6,7 @@ import { cutToMessageEnd } from '@rattlebell/contract/reported-text';
 import { TestMessage } from 'vscode';
 
 import type { CaseAnswer } from '../core/test-answers.ts';
-import type { TestGroup } from '../core/test-plan.ts';
+import type { TestGroup, TestProfile } from '../core/test-plan.ts';
 import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeTestCase, describeTestFailure, matchTestAnswers } from '../core/test-answers.ts';
@@ -150,7 +150,7 @@ export const runProjectTests = async (
   request: TestRunRequest,
   run: TestRun,
   signal: AbortSignal,
-  includeIgnored: boolean,
+  profile: TestProfile,
 ): Promise<void> =>
 {
   const calls = planTestCalls({
@@ -158,7 +158,7 @@ export const runProjectTests = async (
     groups: project.groups,
     include: request.include === undefined ? undefined : selectedIds(project, request.include),
     exclude: selectedIds(project, request.exclude ?? []),
-    includeIgnored: includeIgnored,
+    profile: profile,
   });
 
   // One project has one test work folder. Wait for each call to finish before starting the next.
@@ -185,6 +185,11 @@ export const runProjectTests = async (
       if (result.listed || result.name !== project.name)
       {
         throw new Error('The project has changed. Refresh the tests and run them again.');
+      }
+
+      if (profile === 'release' && !result.release)
+      {
+        throw new Error('Expected tests in release mode. Check that bell supports bell test --release.');
       }
 
       const readLocation = createSourceLocationReader(project.folder);
