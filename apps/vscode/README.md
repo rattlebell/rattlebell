@@ -1,6 +1,6 @@
 # rattlebell for VS Code
 
-This extension helps you edit `rattlebell.json`, the manifest of a [rattlebell](https://rattlebell.com) package, and run `bell` from the editor.
+This extension helps you edit `rattlebell.json`, the manifest of a [rattlebell](https://rattlebell.com) package, and run `bell` from the editor: through commands, tasks and Test Explorer, with its findings in Problems.
 
 ## What it does
 
@@ -31,7 +31,7 @@ From **Tasks: Run Task**, choose **bell build --check** to check the sources of 
 
 Two project tasks help review contracts. **bell strength --fail-on-loose** needs the proof kit and fails on an unmarked loose contract or an incomplete check. **bell mutate --list** previews the changes a mutation run would try without running a proof. Use the same actions, `"strength --fail-on-loose"` and `"mutate --list"`, in a `rattlebell-project` task in `.vscode/tasks.json`.
 
-On Apple silicon, choose **bell build --target aarch64-darwin** to build natively. Set `rattlebell.macCompilerPath` in your user settings to use a trusted compiler folder or leave it empty for the locked Mac toolchain. A build or test task in `tasks.json` can set `"release": true` to use release optimizations.
+On Apple silicon, choose **bell build --target aarch64-darwin** to build natively. Set `rattlebell.macCompilerPath` in your user settings to use a trusted compiler folder or leave it empty for the locked Mac toolchain. A `build`, `build --check` or `test` task in `tasks.json` can set `"release": true` to use release optimizations.
 
 The commands and tasks need `bell` on your machine. See [Install the CLI](https://rattlebell.com/docs/install-the-cli).
 
@@ -85,7 +85,7 @@ Every range stays on your machine. The name of a path dependency is sent only as
 
 The requests go to `https://rattlebell.com`, or to the address in the setting `rattlebell.registry`. They carry no token and follow no redirect to another address. An answer is kept for 5 minutes. While the registry gives none, the extension asks again every 30 seconds, as long as the file is open.
 
-To send nothing, turn off the setting `rattlebell.registryLookups`. The keys still complete, and the commands still work. A workspace can change neither setting.
+To send nothing, turn off the setting `rattlebell.registryLookups`. The keys still complete, and the commands still work.
 
 The extension sends no telemetry.
 
@@ -93,7 +93,7 @@ The extension sends no telemetry.
 
 The extension starts `bell` only in a trusted workspace, for a command, task or Test Explorer request. Listing tasks starts no program. The dependency commands save any open manifest they need first. Tasks follow the save settings of VS Code. `bell tree` and `bell why` read the local dependency graph offline. Other dependency commands and tasks can contact the registry.
 
-The setting `rattlebell.bellPath` names the program. A workspace cannot change it or `rattlebell.macCompilerPath`.
+The setting `rattlebell.bellPath` names the program. A workspace cannot change any setting of the extension.
 
 ## Turn it off
 
