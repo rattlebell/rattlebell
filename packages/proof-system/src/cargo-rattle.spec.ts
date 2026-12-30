@@ -838,6 +838,62 @@ describe('testProject', () =>
     expect(watched.timeouts).toEqual([null, null]);
   });
 
+  it('keeps the examples after passing functions when asked to stop at a failing target', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({ ...run, failFast: true, jobs: 1 });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested', tests: [] } });
+    expect(watched.commands).toEqual([
+      ['test', '--jobs', '1', '--json', '--no-doc', '--', '--test-threads', '1'],
+      ['test', '--jobs', '1', '--doc'],
+    ]);
+  });
+
+  it.each([true, false])('runs the examples after a failed target only by default, failFast %s', async (failFast) =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const commands: string[][] = [];
+    const result = await createSpecProofSystem((params) =>
+    {
+      commands.push(params.command);
+
+      if (params.command.includes('--doc'))
+      {
+        return watched.startTool(params);
+      }
+
+      params.onLine(
+        'stdout',
+        JSON.stringify({
+          format: 1,
+          proved: false,
+          success: false,
+          tests: [{
+            target: 'acme__greeting',
+            kind: 'lib',
+            name: 'tests::hello',
+            outcome: 'failed',
+            output: '',
+            note: 'failed',
+          }],
+        }),
+      );
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 101 } });
+    }).testProject({ ...run, ...(failFast ? { failFast: true } : {}) });
+
+    expect(result).toMatchObject({
+      success: true,
+      value: { kind: 'tested', tests: [{ name: 'tests::hello', outcome: 'failed' }] },
+    });
+    expect(commands[0]?.includes('--no-fail-fast')).toBe(!failFast);
+    expect(commands).toHaveLength(failFast ? 1 : 2);
+    expect(watched.commands).toEqual(failFast ? [] : [['test', '--doc']]);
+  });
+
   it('compiles both the test functions and examples for release', async () =>
   {
     const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);

@@ -251,6 +251,20 @@ const buildSummaryBlock = (report: TestResult): Block =>
     ? [parseProse('`--fail-on-empty` requires at least one test to run'), proofLine]
     : [proofLine];
 
+  if (
+    report.failFast === true && report.tests.some((test) =>
+    {
+      return test.outcome === 'failed' && test.target.kind !== 'documentation';
+    })
+  )
+  {
+    lines.unshift(
+      parseProse(
+        '`--fail-fast` stopped the run after the first failing target. The counts cover only the targets that ran.',
+      ),
+    );
+  }
+
   if (report.tests.length === 0)
   {
     const title = formatNoTestTitle(report);

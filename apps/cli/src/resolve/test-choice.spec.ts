@@ -30,6 +30,7 @@ const buildInput = (options: Partial<TestCallInput['options']>, positionals: str
       'skip': null,
       'list': false,
       'fail-on-empty': false,
+      'fail-fast': false,
       'junit': null,
       'overwrite': false,
       ...options,
@@ -94,6 +95,16 @@ describe('parseTestCall', () =>
   });
 
   it.each([
+    {
+      title: 'a listing that stops after a failure',
+      input: buildInput({ 'list': true, 'fail-fast': true }),
+      message: 'bell test --list takes no --fail-fast. Listing runs no test.',
+    },
+    {
+      title: 'an early stop for examples alone',
+      input: buildInput({ 'doc': true, 'fail-fast': true }),
+      message: 'bell test --doc takes no --fail-fast. The compiler runs examples together.',
+    },
     {
       title: 'a blank exclusion among other filters',
       input: buildInput({ skip: ['slow', '  '] }),
@@ -183,7 +194,7 @@ describe('parseTestCall', () =>
       code: 'invalid-request',
       message: message,
       fix:
-        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]. Run bell test --help for what it does.',
+        'Call the command as its usage shows: bell test [--release] [--jobs <workers>] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--fail-fast] [--junit <file> [--overwrite]] [--skip <filter>]... [--exact] [<name>]. Run bell test --help for what it does.',
     });
   });
 });

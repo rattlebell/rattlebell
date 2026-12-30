@@ -72,6 +72,7 @@ const testListingSchema = testSelectionSchema.extend({
   counts: z.never().optional(),
   proof: z.never().optional(),
   emptyRunFailed: z.never().optional(),
+  failFast: z.never().optional(),
   junitFile: z.never().optional(),
 });
 
@@ -83,6 +84,8 @@ const testResultSchema = testSelectionSchema.extend({
   counts: z.object({ passed: countSchema, failed: countSchema, leftOut: countSchema }),
   // Only when --fail-on-empty gives the run its status. No individual test failed in this case.
   emptyRunFailed: z.literal(true).optional(),
+  // Only for a run that asks the compiler to stop after the first failing target.
+  failFast: z.literal(true).optional(),
   // The absolute path written after a completed run with --junit.
   junitFile: z.string().min(1).optional(),
   proof: projectProofSchema.nullable(),

@@ -289,6 +289,8 @@ export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
   release?: true;
   // When given, limit each stage of the run. The tool otherwise picks a default for each.
   jobs?: number;
+  // Finish the first failing target, then leave out further targets and the separate run of examples.
+  failFast?: true;
   // Ask the compiler for the names alone, without running a function or an example.
   list: boolean;
   // Of the root.
