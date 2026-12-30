@@ -69,6 +69,18 @@ describe('listMutants', () =>
     expect(new Set(sizedPaths)).toEqual(new Set(['geometry::outer::inner']));
   });
 
+  it('leaves nested bodies alone even when only their parent is selected and the functions are out of order', () =>
+  {
+    const other = { ...inner, place: { ...inner.place, path: 'src/other.rt' }, body: findBody('inner();') };
+    const beyond = buildSpecFunction('geometry::last', { body: findBody('{ a }') });
+    const nested = { ...inner, hasContract: false };
+    const ownFunctions = [beyond, other, nested, buildSpecFunction('geometry::missing'), outer];
+    const { mutants } = listMutants({ functions: [outer], ownFunctions: ownFunctions, sources: sources });
+
+    expect(mutants.map((mutant) => mutant.original)).toEqual(['if a {\n  inner();\n}', 'a', 'inner();', '2']);
+    expect(ownFunctions[0]).toBe(beyond);
+  });
+
   it('keeps places in characters across files, repeated edits, line breaks and a step back in one file', () =>
   {
     const first = '{ 2 + /* é🙂 */ 3 }';
