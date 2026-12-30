@@ -558,7 +558,7 @@ const buildFixCommands = (params: {
     return [formatAdvisoryFixCommand(params.registry)];
   }
 
-  const updateCommand = formatUpdateCommand([params.fact.name], params.registry);
+  const updateCommand = formatUpdateCommand({ options: {}, registry: params.registry, names: [params.fact.name] });
 
   // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
   // package to dependencies, under a range.

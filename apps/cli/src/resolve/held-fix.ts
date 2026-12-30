@@ -191,11 +191,16 @@ const listClosingSteps = (params: FixStepParams): FixStep[] =>
   // may reach that one.
   const auditStep: FixStep = { kind: 'command', command: formatAdvisoryFixCommand(params.registry) };
 
+  if (params.tookVersion === null)
+  {
+    return [auditStep];
+  }
+
   // No advisory reaches the older version, so the audit alone would leave the package at that lock. So may a call of
   // bell add --allow-young that names it, where it needs no young version.
-  return params.tookVersion === null
-    ? [auditStep]
-    : [{ kind: 'command', command: formatUpdateCommand([params.name], params.registry) }, auditStep];
+  const updateCommand = formatUpdateCommand({ options: {}, registry: params.registry, names: [params.name] });
+
+  return [{ kind: 'command', command: updateCommand }, auditStep];
 };
 
 // The edits first, so the call after them resolves a project that holds all of them.

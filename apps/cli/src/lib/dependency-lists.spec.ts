@@ -60,19 +60,22 @@ describe('formatAddCommand', () =>
 describe('formatUpdateCommand', () =>
 {
   it.each([
-    { names: [], registry: null, command: 'bell update' },
-    { names: ['json'], registry: null, command: 'bell update json' },
-    { names: ['json', 'acme__file_path'], registry: null, command: 'bell update json @acme/file_path' },
+    { names: [], options: {}, registry: null, command: 'bell update' },
+    { names: ['json'], options: {}, registry: null, command: 'bell update json' },
+    { names: ['json', 'acme__file_path'], options: {}, registry: null, command: 'bell update json @acme/file_path' },
     {
       names: ['json'],
+      options: { latest: true },
       registry: 'https://registry.example.com',
-      command: 'bell update --registry https://registry.example.com json',
+      command: 'bell update --latest --registry https://registry.example.com json',
     },
   ])('writes $command', (example) =>
   {
-    const names = example.names.map((name) => packageNameSchema.parse(name));
-
-    expect(formatUpdateCommand(names, example.registry)).toBe(example.command);
+    expect(formatUpdateCommand({
+      options: example.options,
+      registry: example.registry,
+      names: example.names.map((name) => packageNameSchema.parse(name)),
+    })).toBe(example.command);
   });
 });
 

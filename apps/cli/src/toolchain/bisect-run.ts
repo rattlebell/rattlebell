@@ -13,13 +13,7 @@ import type { EarlierLockfileOrigin } from '../lib/earlier-lockfile.ts';
 import type { InterruptibleContext } from '../lib/interruptible-context.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { BisectPlan } from '../resolve/bisect/bisect-plan.ts';
-import type {
-  BisectOutcome,
-  BisectResult,
-  Culprit,
-  CulpritComparison,
-  CulpritPackage,
-} from '../resolve/bisect/bisect-result.ts';
+import type { BisectOutcome, BisectResult, Culprit, CulpritPackage } from '../resolve/bisect/bisect-result.ts';
 import type { BisectInputs, StateGraphSearch } from '../resolve/bisect/changes.ts';
 import type {
   BisectStateRecord,
@@ -30,6 +24,7 @@ import type {
 } from '../resolve/bisect/found-culprits.ts';
 import type { Restore } from '../resolve/bisect/restore.ts';
 import type { BisectEnd, BisectEndFound, BisectState } from '../resolve/bisect/search.ts';
+import type { PackageComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { ProjectGraphSearchUnsuccessful } from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
@@ -505,7 +500,7 @@ const loadSettledRestore = async (run: BisectRun, changes: RestoredChange[]): Pr
   return restore.success ? restore.value : { kind: 'unsettled', reason: formatUnknownReason(run, restore.error) };
 };
 
-const compareFoundVersions = async (run: BisectRun, found: FoundPackage): Promise<CulpritComparison> =>
+const compareFoundVersions = async (run: BisectRun, found: FoundPackage): Promise<PackageComparison> =>
 {
   if (run.isInterrupted())
   {

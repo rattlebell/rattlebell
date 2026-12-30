@@ -233,7 +233,7 @@ json             direct      1.0.0   1.2.0   2.0.0
 
     const outdated = getSpecValue(await runOutdated([]));
     const updated = await updateCommand.run(
-      { options: { 'latest': false, 'dry-run': false }, positionals: [] },
+      { options: { 'latest': false, 'weaker-contracts': null, 'dry-run': false }, positionals: [] },
       buildSpecCommandContext(),
     );
     const updatedPackages = specWorld.savedLockfiles[0]?.packages ?? {};

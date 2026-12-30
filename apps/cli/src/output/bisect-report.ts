@@ -22,10 +22,9 @@ import type { Restore, RestoreNone } from '../resolve/bisect/restore.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
 import { recordToAnswer } from '../resolve/bisect/found-culprits.ts';
-import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
+import { formatDiffCommand } from '../resolve/contracts/diff-command.ts';
 import { isTimedOutPackage, listReachedPackages } from '../resolve/package-answers.ts';
 import {
   buildNext,
@@ -151,9 +150,12 @@ const buildComparisonBlock = (found: CulpritPackage, reader: OutputReader): Bloc
       };
     case 'not-compared':
     {
-      const callText = `${DIFF_COMMAND_TEXT} ${formatPackageArgument(name, lastGoodVersion)} ${
-        formatPackageArgument(name, firstBadVersion)
-      }`;
+      const callText = formatDiffCommand({
+        name: name,
+        before: lastGoodVersion,
+        after: firstBadVersion,
+        registry: null,
+      });
 
       return {
         kind: 'section',
