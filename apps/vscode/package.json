@@ -55,6 +55,10 @@
             "type": "string",
             "enum": ["build", "test", "check", "prove", "lint", "fmt --check"],
             "description": "What bell runs in the folder of the project."
+          },
+          "bin": {
+            "type": "string",
+            "description": "With build or test, choose one program by its name in bell run --list."
           }
         }
       }

@@ -49,7 +49,7 @@ code --uninstall-extension rattlebell.rattlebell-vscode
 
 Open the folder that holds `rattlebell.json`. In a trusted workspace, choose **Tasks: Run Task** from the Command Palette, then **rattlebell**. Each local workspace folder with a manifest at its root gets its own tasks. Listing them starts no program.
 
-- `bell build` and `bell test` also appear under **Tasks: Run Build Task** and **Tasks: Run Test Task**.
+- **Tasks: Run Build Task** and **Tasks: Run Test Task** offer `bell build` and `bell test` for the whole project and for individual programs. The extension takes the root program name from the saved manifest and looks for `bins/<name>/src/main.rt` or `main.rs` on disk.
 - `bell check` gives a proof verdict. `bell prove` shows the goals still open.
 - `bell lint` shows the lints of the compiler. `bell fmt --check` checks the formatting without rewriting a file.
 
@@ -69,6 +69,20 @@ To make `bell build` the default build task, put this in the project's `.vscode/
   ]
 }
 ```
+
+To [build one program](/docs/building#build-one-program), add `"bin": "serve"` to that task. For the [tests of the program](/docs/testing#choose-the-tests), add a task like this to the list:
+
+```json
+{
+  "type": "rattlebell-project",
+  "label": "Test serve",
+  "action": "test",
+  "bin": "serve",
+  "group": "test"
+}
+```
+
+Choose the name from [bell run --list](/docs/running#listing-scripts-and-programs), even if a script has the same name. The task runs `bell test --bin serve` in that project. Only `build` and `test` take `bin`. Leave it out to keep the whole project.
 
 ## Format the open file
 

@@ -57,7 +57,7 @@ it('offers the project tasks even before a manifest is open', () =>
   expect(manifest.contributes.taskDefinitions).toMatchObject([{
     type: PROJECT_TASK_TYPE,
     required: ['action'],
-    properties: { action: { type: 'string', enum: projectTaskActions } },
+    properties: { action: { type: 'string', enum: projectTaskActions }, bin: { type: 'string' } },
     when: 'processExecutionSupported && isWorkspaceTrusted',
   }]);
 });

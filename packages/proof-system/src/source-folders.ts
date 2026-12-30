@@ -1,7 +1,7 @@
 import type { ProofCrate } from './proof-system.ts';
 
 import { getFileName } from '@rattlebell/contract/file-name';
-import { CODE_FOLDER_NAME, logicFolderNames } from '@rattlebell/contract/source-folders';
+import { CODE_FOLDER_NAME, logicFolderNames, programRootFileNames } from '@rattlebell/contract/source-folders';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
 export {
@@ -17,7 +17,7 @@ export {
 // The name a new project takes stands first.
 export const crateRootFileNames: Record<ProofCrate['kind'], [string, ...string[]]> = {
   library: ['lib.rt', 'lib.rs'],
-  program: ['main.rt', 'main.rs'],
+  program: programRootFileNames,
 };
 
 // Relative to the folder of the crate.

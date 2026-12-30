@@ -289,7 +289,8 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
 
     const test = projectTasks.find((task) =>
     {
-      return typeof task.scope === 'object' && task.scope.index === 1 && task.group?.id === 'test';
+      return typeof task.scope === 'object' && task.scope.index === 1 && task.group?.id === 'test'
+        && task.definition['bin'] === 'serve';
     });
 
     if (test !== undefined)

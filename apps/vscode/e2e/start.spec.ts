@@ -3,7 +3,7 @@ import type { SpecPlatform } from '@rattlebell/contract/package-document.fixture
 
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { promisify } from 'node:util';
 
@@ -442,14 +442,40 @@ esac
   await mkdir(join(workspacePath, 'crates/codec/src'), { recursive: true });
   await writeFile(join(workspacePath, 'crates/codec/src/lib.rt'), 'pub fn one() -> u8\n    ensures {\n    ⊤ } { 1 }\n');
   await mkdir(join(secondProjectPath, '.vscode'), { recursive: true });
-  await writeFile(join(secondProjectPath, 'rattlebell.json'), '{}');
+  await writeFile(
+    join(secondProjectPath, 'rattlebell.json'),
+    JSON.stringify({
+      name: 'acme__site',
+      version: '0.1.0',
+      description: 'A site.',
+      license: 'MIT',
+      root: 'src/main.rt',
+    }),
+  );
+  for (
+    const file of [
+      'src/main.rt',
+      'bins/serve/src/main.rt',
+      'bins/2048/src/main.rs',
+      'bins/no-main/src/main.rt',
+      'bins/empty/src/lib.rt',
+    ]
+  )
+  {
+    const path = join(secondProjectPath, file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, 'fn main() {}\n');
+  }
   const formatPath = join(isTrusted ? secondProjectPath : workspacePath, 'format me.rt');
   await writeFile(formatPath, 'fn saved() {}\n');
   await writeFile(
     join(secondProjectPath, '.vscode/tasks.json'),
     JSON.stringify({
       version: '2.0.0',
-      tasks: [{ type: 'rattlebell-project', action: 'build', group: { kind: 'build', isDefault: true } }],
+      tasks: [
+        { type: 'rattlebell-project', action: 'build', group: { kind: 'build', isDefault: true } },
+        { type: 'rattlebell-project', action: 'test', label: 'Test serve', bin: 'serve', group: 'test' },
+      ],
     }),
   );
   await mkdir(join(emptyPath, 'rattlebell.json'), { recursive: true });
@@ -674,16 +700,32 @@ ${run.secondProjectPath}|prove ${proofArgs}
   expect(run.report.strengthAfterEdit).toEqual([question]);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
+    ...(folder === 1
+      ? [
+        { folder: folder, name: 'bell build --bin 2048', group: 'build' },
+        { folder: folder, name: 'bell build --bin serve', group: 'build' },
+        { folder: folder, name: 'bell build --bin site', group: 'build' },
+      ]
+      : []),
     { folder: folder, name: 'bell check', group: null },
     { folder: folder, name: 'bell fmt --check', group: null },
     { folder: folder, name: 'bell lint', group: null },
     { folder: folder, name: 'bell prove', group: null },
     { folder: folder, name: 'bell test', group: 'test' },
+    ...(folder === 1
+      ? [
+        { folder: folder, name: 'bell test --bin 2048', group: 'test' },
+        { folder: folder, name: 'bell test --bin site', group: 'test' },
+        { folder: folder, name: 'Test serve', group: 'test' },
+      ]
+      : []),
   ]));
   expect(run.report.defaultBuildFolders).toEqual([1]);
   expect(run.report.testExitCodes).toEqual([0]);
   expect(run.testRecord).toBe(`${run.secondProjectPath}
 test
+--bin
+serve
 --registry
 ${run.registry.url}
 `);
