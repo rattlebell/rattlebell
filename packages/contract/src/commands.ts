@@ -839,12 +839,17 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Format the Rattle and AnTT sources of the project with the formatters of the pinned toolchain.',
-    usage: 'bell fmt [--check] [--stdin [<file>]]',
+    usage: 'bell fmt [--check] [--diff] [--stdin [<file>]]',
     options: {
       check: {
         type: 'boolean',
         default: false,
         description: 'Change nothing, and fail with the list of the files that are not formatted.',
+      },
+      diff: {
+        type: 'boolean',
+        default: false,
+        description: 'Print a unified diff of what the formatter would change. Implies --check and writes no file.',
       },
       stdin: {
         type: 'boolean',

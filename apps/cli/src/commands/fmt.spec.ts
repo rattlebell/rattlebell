@@ -38,8 +38,8 @@ vi.mock('node:fs/promises', async (importOriginal) =>
 
 const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
 
-const formatInput = { options: { check: false, stdin: false }, positionals: [] };
-const checkInput = { options: { check: true, stdin: false }, positionals: [] };
+const formatInput = { options: { check: false, diff: false, stdin: false }, positionals: [] };
+const checkInput = { options: { check: true, diff: false, stdin: false }, positionals: [] };
 
 const REJECTED_MESSAGE = 'expected `;`';
 const UNSUPPORTED_MESSAGE = 'not formatted: unknown fixities of operators';
@@ -187,6 +187,53 @@ describe('fmtCommand on a project', () =>
       changed: ['bins/serve/src/main.rt', 'src/lib.rt'],
     });
     expect(await project.loadText('src/lib.rt')).toBe('  loose');
+  });
+
+  it('prints the changes of each file as a diff and leaves the sources alone', async () =>
+  {
+    const project = await setUp({
+      files: { 'src/lib.rt': '  loose\n', 'src/tidy.rt': 'tidy\n', 'bins/serve/src/main.rt': ' loose\n' },
+    });
+    const patch = '--- a/bins/serve/src/main.rt\n+++ b/bins/serve/src/main.rt\n@@ -1 +1 @@\n- loose\n+loose\n'
+      + '--- a/src/lib.rt\n+++ b/src/lib.rt\n@@ -1 +1 @@\n-  loose\n+loose\n';
+    const plain = await runFmt(project, '--diff', '--plain');
+
+    expect(plain.stdout).toBe(patch);
+    expect(plain.exitStatus).toBe(2);
+    const json = await runFmt(project, '--diff', '--check', '--json');
+    expect(json.exitStatus).toBe(2);
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: true,
+      result: { isCheck: true, changed: ['bins/serve/src/main.rt', 'src/lib.rt'], diff: patch },
+    });
+    expect(await project.loadText('src/lib.rt')).toBe('  loose\n');
+    expect(await project.loadText('bins/serve/src/main.rt')).toBe(' loose\n');
+  });
+
+  it('keeps messages of failed and skipped files out of the patch', async () =>
+  {
+    const project = await setUp({ files: mixedFiles });
+    const run = await runFmt(project, '--diff', '--plain');
+
+    expect(run.exitStatus).toBe(1);
+    expect(run.stdout).toContain('--- a/src/lib.rt');
+    expect(run.stdout).not.toContain('wrong.rt');
+    expect(run.stdout).not.toContain('Lib.antt');
+    expect(run.stderr).toContain('src/wrong.rt');
+    expect(run.stderr).toContain('specs/Lib.antt');
+    expect(await project.loadText('src/lib.rt')).toBe('  loose');
+  });
+
+  it('prints an empty diff where every file is formatted', async () =>
+  {
+    const project = await setUp({ files: { 'src/lib.rt': 'tidy\n' } });
+    const run = await runFmt(project, '--diff', '--plain');
+    expect(run.exitStatus).toBe(0);
+    expect(run.stdout).toBe('');
+    expect(JSON.parse((await runFmt(project, '--diff', '--json')).stdout)).toMatchObject({
+      ok: true,
+      result: { isCheck: true, changed: [], diff: '' },
+    });
   });
 
   it('keeps the mode of a file it writes', async () =>
@@ -361,6 +408,20 @@ describe('fmtCommand on a project', () =>
 
 describe('fmtCommand on stdin', () =>
 {
+  it('uses the given name in a diff of stdin without reading a source file', async () =>
+  {
+    const project = await setUp({ stdin: ' a\n' });
+    const patch = '--- a/src/other.rt\n+++ b/src/other.rt\n@@ -1 +1 @@\n- a\n+a\n';
+    const run = await runFmt(project, '--stdin', 'src/other.rt', '--diff');
+    expect(run).toEqual({ exitStatus: 2, stdout: patch, stderr: '' });
+    const json = await runFmt(project, '--diff', '--stdin', 'src/other.rt', '--json');
+    expect(JSON.parse(json.stdout)).toEqual({
+      ok: true,
+      result: { source: 'stdin', isCheck: true, isChanged: true, text: 'a\n', diff: patch },
+    });
+    expect((await runFmt(project, '--diff', '--stdin')).stdout).toContain('--- a/stdin\n+++ b/stdin\n');
+  });
+
   it.each([
     { argv: [], language: 'rattle' },
     { argv: ['src/lib.rt'], language: 'rattle' },
@@ -437,7 +498,7 @@ describe('fmtCommand on stdin', () =>
     const project = await setUp({ stdin: 'unknown', lockfile: lockfileWithoutKit });
 
     const outcome = await fmtCommand.run(
-      { options: { check: false, stdin: true }, positionals: ['Lib.antt'] },
+      { options: { check: false, diff: false, stdin: true }, positionals: ['Lib.antt'] },
       project.context,
     );
 
@@ -475,7 +536,7 @@ describe('the faults of fmtCommand', () =>
       error: {
         code: 'invalid-request',
         message: testCase.message,
-        fix: expect.stringContaining('bell fmt [--check] [--stdin [<file>]]') as unknown,
+        fix: expect.stringContaining('bell fmt [--check] [--diff] [--stdin [<file>]]') as unknown,
       },
     });
   });
@@ -484,7 +545,7 @@ describe('the faults of fmtCommand', () =>
     'names a missing pin before the machine, and the machine before it reads a text, for $argv',
     async (testCase) =>
     {
-      const input = { options: { check: false, stdin: testCase.argv.length > 0 }, positionals: [] };
+      const input = { options: { check: false, diff: false, stdin: testCase.argv.length > 0 }, positionals: [] };
       const unpinned = await setUp({
         projectManifest: { ...specAppManifest, rattle: null },
         host: SPEC_UNSUPPORTED_HOST,

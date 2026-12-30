@@ -5,7 +5,7 @@ This page explains how `bell fmt` formats the sources of your project, how CI ch
 ## bell fmt
 
 ```sh
-bell fmt [--check] [--stdin [<file>]]
+bell fmt [--check] [--diff] [--stdin [<file>]]
 ```
 
 `bell fmt` formats the Rattle sources (`.rt` and `.rs`) and the AnTT sources (`.antt`) of a project with the two formatters its [pinned toolchain](/docs/toolchains#the-pin) ships. So everyone who works on the project, and its CI, formats with the same ones. It names each file it changed:
@@ -45,6 +45,17 @@ So two machines can skip different files, when only one of them holds the proof 
 
 A Rattle file keeps its line ends: one with those of Windows (CRLF) has them afterwards too. A Rattle file that mixes both kinds is refused. An AnTT file takes LF alone, and one with CRLF is refused.
 
+## Preview the changes
+
+```sh
+bell fmt --diff
+bell fmt --diff > format.patch
+```
+
+`--diff` prints a unified diff and leaves your sources alone. Paths in the patch start at the project root. A line starting with `-` shows the old text and one starting with `+` shows its replacement. If the formatter would change nothing, the patch is empty.
+
+The exit status is the same as for `--check`, so a patch with changes usually comes with status 2. If a file is refused or skipped, the reason goes to stderr and the patch still shows the changes to the other files. Check the status before using the patch.
+
 ## Check in CI
 
 ```sh
@@ -66,7 +77,7 @@ It needs no `bell install` before it.
 | ------ | ----------------------------------------------------------------------------------------------------------------- |
 | `0`    | Every file is formatted, or was skipped.                                                                          |
 | `1`    | The formatter refuses a file, a file changed while the formatter worked on it, or the command ends with an error. |
-| `2`    | With `--check`: files are not formatted, and nothing else is wrong.                                               |
+| `2`    | With `--check` or `--diff`, files need formatting and nothing else is wrong.                                      |
 
 ## Format in an editor
 
@@ -82,14 +93,16 @@ A text the formatter refuses or cannot format ends with [format-failed](/docs/er
 
 With `--check` beside it, `bell fmt --stdin` prints nothing: it exits with 0 when the text is formatted, and with 2 when it is not.
 
+`bell fmt --diff --stdin src/lib.rt` reads stdin and uses `src/lib.rt` as the name in the patch. Without a file name it uses `stdin`.
+
 ## The JSON result
 
 With `--json`, the result for a project holds:
 
 - `source`: `project`.
-- `isCheck`: whether the call held `--check`.
+- `isCheck` is true with `--check` or `--diff`.
 - `fileCount`: how many sources the project has.
-- `changed`: the paths of the files it changed, or, with `--check`, would change.
+- `changed` lists the paths of the files it changed, or would change with `--check` or `--diff`.
 - `failed`: the files that stay as they are and need you. Each has a `path` and a `kind`: `rejected` for one the formatter refuses, with its `message` and its `place`, a `line` and a `column`, or `null` for a fault of the whole file; and `changed-meanwhile` for one that changed while the formatter worked on it.
 - `skipped`: the files the formatter cannot format, each with its `path` and a `message`.
 - `hasProofKit`: whether the formatter had the proof kit.
@@ -110,6 +123,8 @@ With `--json`, the result for a project holds:
 ```
 
 With `--stdin`, it holds `source` as `stdin`, `isCheck`, `isChanged`, which says whether the text changed, and `text`, the formatted text.
+
+With `--diff`, both forms also hold `diff`, the full patch as text or an empty string when nothing would change.
 
 `ok` is `true` also when files are refused or not formatted; it is `false` only for an error of the command. See [JSON output](/docs/json-output#exit-status).
 
