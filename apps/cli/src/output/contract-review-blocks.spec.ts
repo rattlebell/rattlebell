@@ -63,6 +63,7 @@ const buildHeldBack = (fields: Partial<HeldBackPackage> = {}): HeldBackPackage =
         buildSpecLostClause('json::write'),
       ]),
     ],
+    isCauseKnown: true,
     fixedAdvisories: [],
     updateCommand: 'bell update json',
     ...fields,
@@ -134,13 +135,11 @@ ${LIMIT_LINES}`,
   it('names the packages of one reason together, and says nothing of limits where nothing was compared', () =>
   {
     const offline = { reason: 'bell is offline.', fix: 'Run `bell update` without `--offline`.' };
-    const packages = [httpMove, jsonMove, { ...jsonMove, name: 'yaml' }].map(buildSpecUncomparedPackage);
-    const uncompared = packages.map((reviewed, index): ReviewedPackage =>
-    {
-      return reviewed.comparison.kind === 'not-compared' && index < 2
-        ? { ...reviewed, comparison: { ...reviewed.comparison, ...offline } }
-        : reviewed;
-    });
+    const uncompared = [
+      buildSpecUncomparedPackage(httpMove, offline),
+      buildSpecUncomparedPackage(jsonMove, offline),
+      buildSpecUncomparedPackage({ ...jsonMove, name: 'yaml' }),
+    ];
 
     expect(drawSpecPlain(buildSpecBlocks(uncompared))).toBe(
       `warning  Could not compare the contracts of 3 packages
@@ -246,13 +245,12 @@ ${LIMIT_LINES}`,
 
   it('says that a held back version fixes a security advisory, whose message stays on one line', () =>
   {
-    const advisory = buildSpecVersionAdvisory();
-    const heldBack = [
-      buildHeldBack({ fixedAdvisories: [{ ...advisory, message: 'Slow.\nwarning  \u001b[31mforged\r\u202e' }] }),
-    ];
+    const advisory = { ...buildSpecVersionAdvisory(), message: 'Slow.\nwarning  \u001b[31mforged\r\u202e' };
+    const affected = { name: toSpecName('acme__http'), version: toSpecVersion('1.0.0'), advisory: advisory };
+    const heldBack = [buildHeldBack({ fixedAdvisories: [affected] })];
 
     expect(drawSpecPlain(buildSpecBlocks([], { heldBack: heldBack }))).toContain(
-      '    2.0.0 fixes the security advisory RATTLEBELL-2026-0001 (high), which reaches json 1.5.0: Slow. warning [31mforged\n',
+      '    Left out with it: the fix of the security advisory RATTLEBELL-2026-0001 (high), which reaches @acme/http 1.0.0: Slow. warning [31mforged\n',
     );
   });
 
@@ -267,13 +265,10 @@ ${LIMIT_LINES}`,
 
   it('keeps a hostile reason and fix on one line, in the review and in what was held back', () =>
   {
-    const uncompared = buildSpecUncomparedPackage(jsonMove);
-    const hostile: ReviewedPackage = uncompared.comparison.kind === 'not-compared'
-      ? {
-        ...uncompared,
-        comparison: { ...uncompared.comparison, reason: 'Down.\nNo update\u001b[2J', fix: 'Wait.\r\u202eforged' },
-      }
-      : uncompared;
+    const hostile = buildSpecUncomparedPackage(jsonMove, {
+      reason: 'Down.\nNo update\u001b[2J',
+      fix: 'Wait.\r\u202eforged',
+    });
     const text = drawSpecPlain(buildSpecBlocks([hostile], { heldBack: [buildHeldBack({ causes: [hostile] })] }));
 
     expect(text).toContain('  json 1.4.0 → 2.0.0: Down. No update[2J\n  Fix: Wait. forged\n');

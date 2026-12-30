@@ -11,7 +11,7 @@ import type { PackageComparisonCompared, PackageComparisonNotCompared } from './
 import { formatDiffCommand, formatDiffCommandForm } from './diff-command.ts';
 import { compareLoadedContracts } from './versions-comparison.ts';
 
-type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
+export type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
   // The version without contracts, the earlier one where both lack them.
   missingVersion: Version;
   // request-failed: the registry gave no answer; the reason is that of its error, whose fix opens this one.

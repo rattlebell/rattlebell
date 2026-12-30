@@ -472,7 +472,11 @@ describe('bell update --no-weaker-contracts', () =>
     lockJson('^1.0.0');
 
     expect(getSpecValue(await runUpdate({ weakerContracts: false })).heldBack).toMatchObject([
-      { tookVersion: '1.0.0', heldBackVersion: '1.1.0', fixedAdvisories: [advisory] },
+      {
+        tookVersion: '1.0.0',
+        heldBackVersion: '1.1.0',
+        fixedAdvisories: [{ name: 'json', version: '1.0.0', advisory: advisory }],
+      },
     ]);
   });
 

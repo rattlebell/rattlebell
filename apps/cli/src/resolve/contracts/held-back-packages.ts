@@ -1,6 +1,6 @@
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, VersionAdvisory } from '@rattlebell/contract/package-document';
+import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { RangeRequirement } from '@rattlebell/resolver/search';
 
@@ -9,6 +9,7 @@ import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versi
 import { findListedVersion } from '@rattlebell/resolver/version-refusals';
 
 import type { CallOptions } from '../../lib/shell-arguments.ts';
+import type { AffectedVersion } from '../locked-versions.ts';
 import type { ReviewedPackage } from './contract-review.ts';
 
 import { formatUpdateCommand } from '../../lib/dependency-lists.ts';
@@ -29,8 +30,11 @@ export type HeldBackPackage = {
   // The versions left out that keep it back, each compared with its locked one: its own, or those of the packages that
   // have to move with it. One entry stands for every version of a package whose locked one could not be compared.
   causes: [ReviewedPackage, ...ReviewedPackage[]];
-  // Those that reach tookVersion and not heldBackVersion.
-  fixedAdvisories: VersionAdvisory[];
+  // false where no rule of the resolver tells which version keeps it back; causes then holds every version left out.
+  isCauseKnown: boolean;
+  // Those the version held back rids the project of, each beside the locked version it reaches, which can be one of
+  // another package that this version drops or moves.
+  fixedAdvisories: AffectedVersion[];
   // Takes heldBackVersion once the update ran.
   updateCommand: string;
 };
@@ -133,7 +137,7 @@ const listCauses = (params: {
   movingNames: PackageName[];
   unrestricted: ResolvedGraph;
   hidden: ReviewedPackage[];
-}): HeldBackPackage['causes'] =>
+}): Pick<HeldBackPackage, 'causes' | 'isCauseKnown'> =>
 {
   const { move, hidden } = params;
   const ownCause = findHiddenVersion(hidden, move.name, move.heldBackVersion);
@@ -145,7 +149,7 @@ const listCauses = (params: {
       { from: move.heldBackVersion, to: move.tookVersion },
     );
 
-    return [ownCause, ...between];
+    return { causes: [ownCause, ...between], isCauseKnown: true };
   }
 
   const furtherCauses = params.movingNames.flatMap((name) =>
@@ -162,27 +166,27 @@ const listCauses = (params: {
     throw new Error(`The plan holds ${move.name} back, and no version was left out.`);
   }
 
-  return [firstCause, ...otherCauses];
+  return { causes: [firstCause, ...otherCauses], isCauseKnown: furtherCauses.length > 0 };
 };
 
-const listFixedAdvisories = (move: HeldBackMove, document: PackageDocument | null): VersionAdvisory[] =>
+const listFixedAdvisories = (move: HeldBackMove, document: PackageDocument | null): AffectedVersion[] =>
 {
   if (document === null)
   {
     return [];
   }
 
-  const listAdvisories = (version: Version): VersionAdvisory[] =>
+  const listAdvisories = (version: Version): AffectedVersion[] =>
   {
     return listReachingAdvisories({
       name: move.name,
       version: version,
       listed: findListedVersion(document, version),
-    }).map(({ advisory }) => advisory);
+    });
   };
-  const remainingIds = new Set(listAdvisories(move.heldBackVersion).map((advisory) => advisory.id));
+  const remainingIds = new Set(listAdvisories(move.heldBackVersion).map(({ advisory }) => advisory.id));
 
-  return listAdvisories(move.tookVersion).filter((advisory) => !remainingIds.has(advisory.id));
+  return listAdvisories(move.tookVersion).filter(({ advisory }) => !remainingIds.has(advisory.id));
 };
 
 // By name.
@@ -219,7 +223,7 @@ export const listHeldBackPackages = (params: {
 
     return {
       ...move,
-      causes: listCauses({ move: move, movingNames: movingNames, unrestricted: unrestricted, hidden: hidden }),
+      ...listCauses({ move: move, movingNames: movingNames, unrestricted: unrestricted, hidden: hidden }),
       fixedAdvisories: listFixedAdvisories(move, params.documents.get(move.name) ?? null),
       updateCommand: formatUpdateCommand({
         options: params.updateOptions,
