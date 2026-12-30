@@ -3,10 +3,12 @@ import { z } from 'zod';
 import type { OfferedType, PublishedFunction } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { getDocsCoverageExitStatus } from '@rattlebell/contract/coverage-command';
+
 import type { CommandContext } from '../../command.ts';
 import type { DocsPageSource } from '../../resolve/docs/page.ts';
 
-import { buildDocsCoverage, getDocsCoverageExitStatus } from '../../resolve/docs/page.ts';
+import { buildDocsCoverage } from '../../resolve/docs/page.ts';
 import { loadDocsSource } from '../docs.ts';
 import { ENTRIES_MAX_COUNT } from './answer.ts';
 import { loadNamedPackage } from './named-package.ts';

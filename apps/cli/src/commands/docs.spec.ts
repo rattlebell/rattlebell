@@ -12,14 +12,17 @@ import {
   buildSpecContracts,
   buildSpecFunction,
 } from '@rattlebell/contract/contracts-document.fixtures';
+import { coverageCommandJsonDocumentSchema } from '@rattlebell/contract/coverage-command';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
 import { createSpecInstalledCheckout, createSpecMachine } from '../testing/locked-project.ts';
-import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
+import { buildStoreWorkFolderPattern, createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { commands } from './index.ts';
@@ -523,7 +526,7 @@ describe('bell docs --contract-coverage', () =>
 
     expect(json.exitStatus).toBe(status);
     expect(json.stderr).not.toContain(`::${level}`);
-    expect(parseJsonText(json.stdout)).toMatchObject({
+    expect(coverageCommandJsonDocumentSchema.parse(parseJsonText(json.stdout))).toMatchObject({
       ok: true,
       result: { sarifFile: file, projectFolder: folderPath, gaps: [{ reason: 'no-clauses' }] },
     });
@@ -543,6 +546,28 @@ describe('bell docs --contract-coverage', () =>
     expect((await runDocs(machine, [...options, '--overwrite'])).exitStatus).toBe(0);
     expect(parseJsonText(await readFile(path, 'utf8'))).toMatchObject({
       runs: [{ results: [], properties: { exitStatus: 0, withClauses: 1 } }],
+    });
+  });
+
+  it('reports the declaration the compiler could not read in the project', async () =>
+  {
+    const error = {
+      crateName: 'app',
+      message: 'expected an argument',
+      place: { path: 'src/lib.rt', line: 6, column: 2 },
+    };
+    const proofSystem = createSpecProofSystem({
+      loadContracts: () => Promise.resolve(buildSpecSourcesRejected(error)),
+    });
+    const { machine, folderPath } = await createSpecInstalledCheckout(proofSystem);
+    const result = await runJsonDocs(machine, ['--contract-coverage']);
+
+    expect(coverageCommandJsonDocumentSchema.parse(result)).toMatchObject({
+      ok: false,
+      error: {
+        code: 'build-failed',
+        rejectedSources: { projectName: 'app', projectFolder: folderPath, errors: [error] },
+      },
     });
   });
 

@@ -1,18 +1,12 @@
+import type { DocsCoverage } from '@rattlebell/contract/coverage-command';
 import type { Version } from '@rattlebell/contract/versions';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
-import type { DocsCoverage } from '../../resolve/docs/page.ts';
+import { describeContractGap, getDocsCoverageExitStatus } from '@rattlebell/contract/coverage-command';
 
-import { getDocsCoverageExitStatus } from '../../resolve/docs/page.ts';
 import { formatSarif, isProjectSourcePath } from '../sarif.ts';
 
-export type CoverageResult = DocsCoverage & {
-  // Only for the project itself. A dependency can declare functions in a file with the same name.
-  projectFolder?: string;
-  sarifFile?: string;
-};
-
-export const listCoverageFindings = (result: CoverageResult) =>
+export const listCoverageFindings = (result: DocsCoverage) =>
 {
   const level: WorkflowAnnotation['level'] = result.failOnMissing ? 'error' : 'warning';
 
@@ -26,22 +20,19 @@ export const listCoverageFindings = (result: CoverageResult) =>
     }];
   }
 
-  return result.gaps.map(({ path, place, reason }) =>
+  return result.gaps.map((gap) =>
   {
-    const incomplete = reason === 'incomplete';
+    const { place } = gap;
 
     return {
-      ruleId: incomplete ? 'incomplete-contract' : 'missing-contract',
+      ...describeContractGap(gap),
       level: level,
-      message: incomplete
-        ? `The compiler could not read the whole contract of ${path}.`
-        : `${path} has no contract clauses.`,
       place: result.projectFolder !== undefined && isProjectSourcePath(place.path) ? place : null,
     };
   });
 };
 
-export const formatCoverageSarif = (result: CoverageResult, bellVersion: Version): string =>
+export const formatCoverageSarif = (result: DocsCoverage, bellVersion: Version): string =>
 {
   return formatSarif({
     command: 'docs',

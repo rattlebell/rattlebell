@@ -83,6 +83,9 @@ export type SuiteReport = {
   proveProblems: SuiteProblem[];
   checkAfterProve: SuiteProblem[];
   lintsAfterProof: SuiteProblem[];
+  coverageProblems: SuiteProblem[];
+  coverageAfterProof: SuiteProblem[];
+  coverageAfterEdit: SuiteProblem[];
   strengthProblems: SuiteProblem[];
   strengthAfterProof: SuiteProblem[];
   strengthAfterEdit: SuiteProblem[];
@@ -324,6 +327,12 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.lintProblems = listProblems('bell lint');
   });
 
+  await attempt('contract coverage', async () =>
+  {
+    await commands.executeCommand('rattlebell.contractCoverage');
+    report.coverageProblems = listProblems('bell docs --contract-coverage');
+  });
+
   await attempt('contract strength', async () =>
   {
     await commands.executeCommand('rattlebell.strengthProjects');
@@ -361,6 +370,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.proveProblems = listProblems('bell prove');
     report.checkAfterProve = listProblems('bell check');
     report.lintsAfterProof = listProblems('bell lint');
+    report.coverageAfterProof = listProblems('bell docs --contract-coverage');
     report.strengthAfterProof = listProblems('bell strength');
   });
 
@@ -374,6 +384,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       edit.insert(source.uri, new Position(0, 0), '\n');
       await workspace.applyEdit(edit);
       report.afterLintEdit = listProblems('bell lint');
+      report.coverageAfterEdit = listProblems('bell docs --contract-coverage');
       report.strengthAfterEdit = listProblems('bell strength');
       await source.save();
       await commands.executeCommand('rattlebell.lintProjects');
@@ -501,6 +512,9 @@ export const run = async (): Promise<void> =>
     proveProblems: [],
     checkAfterProve: [],
     lintsAfterProof: [],
+    coverageProblems: [],
+    coverageAfterProof: [],
+    coverageAfterEdit: [],
     strengthProblems: [],
     strengthAfterProof: [],
     strengthAfterEdit: [],

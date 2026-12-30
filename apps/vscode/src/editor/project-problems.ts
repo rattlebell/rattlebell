@@ -7,10 +7,12 @@ import type { ProblemCommand } from '../core/bell-command.ts';
 import type { ProjectProblem } from '../core/project-problem.ts';
 import type { ReadSourceLocation } from './source-location.ts';
 
+import { describeCoverage } from '../core/project-coverage.ts';
 import { describeLint } from '../core/project-lint.ts';
 import { describeProof } from '../core/project-proof.ts';
 import { describeStrength } from '../core/project-strength.ts';
 import { settingNames } from '../core/setting-names.ts';
+import { callBellCoverage } from './coverage-process.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
 import { ProjectSourceError } from './project-process.ts';
@@ -26,6 +28,8 @@ export type ProjectProblems = Disposable & { refresh: (command: Command) => Prom
 
 const done: Record<Command, string> = {
   'build --check': 'bell build --check accepted the saved sources. Run bell check to verify contracts.',
+  'docs --contract-coverage':
+    'Every public function in the saved projects has contract clauses. Run bell check to verify the code.',
   lint: 'bell lint found no lints in the saved sources.',
   strength: 'bell strength found no unmarked loose contracts or open questions. Run bell check to verify the code.',
   check: 'bell check accepted every package in the saved projects.',
@@ -100,6 +104,9 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
           });
           problems = [];
           break;
+        case 'docs --contract-coverage':
+          problems = describeCoverage(await callBellCoverage(call));
+          break;
         case 'lint':
           problems = (await callBellLint(call)).lints.map(describeLint);
           break;
@@ -149,6 +156,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
     proof: 'bell proofs',
     lint: 'bell lint',
     strength: 'bell strength',
+    coverage: 'bell docs --contract-coverage',
     sources: 'bell build --check',
   };
   const output = window.createOutputChannel(outputNames[kind]);

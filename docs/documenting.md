@@ -63,6 +63,8 @@ A declaration can be readable even when its function body fails to build. Run [b
 
 By default the report exits with `0`. Add `--fail-on-missing` to exit with `2` when a public function has no clauses. If none has that gap, an incomplete contract or a selection with no public functions gives `3`. Both statuses keep the [full result](/docs/json-output#what-a-package-offers). An error of the command gives `1`. Leave out `--list`, `--format` and `--output-dir` with a coverage report.
 
+In VS Code, [show contract gaps in Problems](/docs/vscode#contract-coverage-in-problems) to jump to each declaration.
+
 ### Save a SARIF report
 
 ```sh

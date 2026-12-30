@@ -14,6 +14,7 @@ import { getRootCrate, toDependencyCrate } from '@rattlebell/proof-system/proof-
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext } from '../command.ts';
+import type { Project } from '../lib/project.ts';
 import type { ProjectWorkFolder } from '../lib/store.ts';
 import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
@@ -73,6 +74,7 @@ const buildDocumentTooLargeError = (params: {
 
 const buildDocument = async (
   params: CompilerRun<InstalledToolchain> & SourcesTexts & {
+    localProject?: Project;
     context: CommandContext;
     workFolderPath: string;
     // Where the document would pass its limit.
@@ -107,6 +109,7 @@ const buildDocument = async (
     return {
       success: false,
       error: buildUnansweredRunError(outcome.value, {
+        ...(params.localProject === undefined ? {} : { localProject: params.localProject }),
         sourcesText: params.sourcesText,
         rejectedFix: params.rejectedFix,
         project: params.run.project,
@@ -333,6 +336,8 @@ export const loadProjectContracts = async (
       });
 
       return buildDocument({
+        // Only a project document belongs to a checkout. Locations of a version or dependency start elsewhere.
+        ...(params.crateName === null ? { localProject: opened.project } : {}),
         proofSystem: rooted.proofSystem,
         run: rooted.run,
         context: params.context,

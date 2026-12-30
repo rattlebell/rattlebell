@@ -2,18 +2,19 @@ import { basename, join } from 'node:path';
 
 import type { commandCatalogue, DocsFormat } from '@rattlebell/contract/commands';
 import type { ContractsDocument } from '@rattlebell/contract/contracts-document';
+import type { DocsCoverage } from '@rattlebell/contract/coverage-command';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
 
 import { DOCS_FORMATS, docsFormatChoices } from '@rattlebell/contract/commands';
+import { getDocsCoverageExitStatus } from '@rattlebell/contract/coverage-command';
 import { quoteForeignText, toOneLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import type { Command, CommandContext, CommandOptionValues } from '../command.ts';
-import type { CoverageResult } from '../output/docs/coverage.ts';
 import type { DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
 import type {
   DocsArguments,
@@ -35,7 +36,7 @@ import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
 import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
-import { buildDocsCoverage, buildDocsListing, buildDocsPage, getDocsCoverageExitStatus } from '../resolve/docs/page.ts';
+import { buildDocsCoverage, buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import {
@@ -296,7 +297,7 @@ export const loadDocsSource = async (
     : selected;
 };
 
-const listCoverageAnnotations = (result: CoverageResult): WorkflowAnnotation[] =>
+const listCoverageAnnotations = (result: DocsCoverage): WorkflowAnnotation[] =>
 {
   const title = cutMessage(`Contract coverage of ${formatPackageVersionDisplayName(result.name, result.version)}`);
 
@@ -317,7 +318,7 @@ const listCoverageAnnotations = (result: CoverageResult): WorkflowAnnotation[] =
   });
 };
 
-export const docsCommand: Command<'docs', DocsResult | DocsListing | CoverageResult> = {
+export const docsCommand: Command<'docs', DocsResult | DocsListing | DocsCoverage> = {
   run: async (input, context) =>
   {
     const docsArguments = parseDocsArguments(input.positionals);
@@ -346,7 +347,7 @@ export const docsCommand: Command<'docs', DocsResult | DocsListing | CoverageRes
 
     if (selection.kind === 'coverage')
     {
-      const result: CoverageResult = {
+      const result: DocsCoverage = {
         ...buildDocsCoverage(contracts, selection.failOnMissing),
         ...(projectFolder === null ? {} : { projectFolder: projectFolder }),
       };
