@@ -450,7 +450,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       expectedCount: workspace.isTrusted ? 1 : 0,
     });
   });
-  await attempt('show the tree and explain a path dependency at its value', async () =>
+  await attempt('show the tree and follow a path dependency in both directions at its value', async () =>
   {
     report.graphExitCodes = await collectExitCodes({
       start: async () =>
@@ -460,9 +460,10 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
 
         editor.selection = new Selection(position, position);
         await commands.executeCommand('rattlebell.why');
+        await commands.executeCommand('rattlebell.dependents');
         await commands.executeCommand('rattlebell.tree');
       },
-      expectedCount: workspace.isTrusted ? 2 : 0,
+      expectedCount: workspace.isTrusted ? 3 : 0,
     });
   });
   await attempt('install in two folders at once', async () =>

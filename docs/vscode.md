@@ -45,6 +45,16 @@ The id of the extension is `rattlebell.rattlebell`. An older file has the id `ra
 code --uninstall-extension rattlebell.rattlebell-vscode
 ```
 
+## Explore dependencies
+
+After `bell install`, open the Command Palette in a trusted workspace. These commands read the saved manifest and lockfile offline. They run in a visible terminal.
+
+- **Show the dependency tree** runs [`bell tree`](/docs/dependencies#the-whole-tree) from the project.
+- **Show dependents of a package** runs [`bell tree --invert`](/docs/dependencies#find-the-packages-that-depend-on-one-package). Follow the branches towards the project to see which packages an update could affect. Shared packages expand once.
+- **Explain a dependency** runs [`bell why`](/docs/dependencies#why-a-package-is-in-the-graph) to show every chain from the project to that package.
+
+For either command that needs a package name, put the cursor on the dependency name or its value in `rattlebell.json`. To look up an indirect dependency, move the cursor outside the dependency entries and type its name when prompted.
+
 ## Project tasks
 
 Open the folder that holds `rattlebell.json`. In a trusted workspace, choose **Tasks: Run Task** from the Command Palette, then **rattlebell**. Each local workspace folder with a manifest at its root gets its own tasks. Listing them starts no program.
