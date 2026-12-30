@@ -497,6 +497,7 @@ export type FunctionsOutcome = FunctionsOutcomeLoaded | ProjectRunUnanswered;
 
 // What a function of any crate of a project may do, as its source says it. It says nothing about whether that is proved.
 export type CrateFunction = ReadableFunction & {
+  // The package, also for a function of one of its internal crates or programs.
   crateName: PackageName;
 };
 
