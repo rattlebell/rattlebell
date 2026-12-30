@@ -1,7 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { TestListing, TestResult, TestSelection } from '@rattlebell/contract/test-command';
 import type {
-  ListedTest,
   PackageTestFiles,
   TestAnswer,
   TestFilter,
@@ -11,7 +10,6 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { KnownProof } from '../resolve/known-proof.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -28,34 +26,6 @@ import {
   findFolderFaultsError,
 } from '../toolchain/project-build.ts';
 import { openTestRun } from '../toolchain/project-run.ts';
-
-type TestSelection = {
-  name: PackageName;
-  // What the call asked for: null for every target, and for every name.
-  target: TestTarget | null;
-  nameFilter: string | null;
-  exact?: true;
-  ignoredOnly?: true;
-  durationMs: number;
-};
-
-export type TestListing = TestSelection & {
-  listed: true;
-  tests: ListedTest[];
-};
-
-export type TestResult = TestSelection & {
-  // Only when --fail-on-empty gives the run its status. No individual test failed in this case.
-  emptyRunFailed?: true;
-  counts: {
-    passed: number;
-    failed: number;
-    leftOut: number;
-  };
-  tests: TestAnswer[];
-  // null where bell knows of no proof of these sources, or of none that accepted a package.
-  proof: Pick<KnownProof, 'provedBy' | 'packages'> | null;
-};
 
 const COMMAND_TEXT = 'bell test';
 
@@ -228,7 +198,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
   blocks: listTestBlocks,
   exitStatus: (result) =>
   {
-    if ('listed' in result)
+    if (result.listed === true)
     {
       return 0;
     }

@@ -142,6 +142,12 @@ export const checkAnswerSchema = z.discriminatedUnion('state', [
 
 export type CheckAnswer = z.infer<typeof checkAnswerSchema>;
 
+// The proof bell can report beside the tests of the same sources.
+export const projectProofSchema = z.object({
+  provedBy: z.enum(['bell check', 'bell prove']),
+  packages: z.array(versionIdentitySchema.extend({ answer: checkAnswerSchema })),
+});
+
 // The answer as a run names it. Its cause is null for a kind this reader does not know, and where the registry writes
 // null itself: on a check from before proof systems, whose causes have no form here.
 const listedCheckAnswerSchema = z.discriminatedUnion('state', [

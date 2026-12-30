@@ -16,7 +16,7 @@ import { versionIdentitySchema } from './version-identity.ts';
 const commandAsOfSchema = z.iso.datetime().optional();
 
 // The one JSON object a command of bell writes to stdout under --json: its result, or the error it ended with.
-const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema: TResult) =>
+export const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema: TResult) =>
 {
   return z.discriminatedUnion('ok', [
     z.object({ ok: z.literal(true), result: resultSchema, asOf: commandAsOfSchema }),
