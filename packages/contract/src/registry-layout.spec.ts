@@ -11,7 +11,6 @@ import {
   SPEC_FOUNDATION_VERSION,
 } from './compilers.fixtures.ts';
 import { formatCompilerKey } from './compilers.ts';
-import { compilerArchiveKinds } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
 import {
   buildArchiveKey,
@@ -50,34 +49,6 @@ const PROOF_KIT_INTEGRITY = integritySchema.parse('sha256-QjmWZPf5/iM6T/dqIXiEgI
 const PROOF_KIT_HEX_DIGEST = '42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a';
 
 const FOUNDATION_KEY = `rattle-foundation@${SPEC_FOUNDATION_VERSION}@${SPEC_FOUNDATION_COMMIT}@x86_64-linux`;
-
-describe('the addresses of a program', () =>
-{
-  const version = { packageName: packageNameSchema.parse('acme__http'), version: versionSchema.parse('1.2.0') };
-
-  it('name its version, its target, its hash, and last its name', () =>
-  {
-    const program = {
-      ...version,
-      target: 'x86_64-linux',
-      integrity: PROOF_KIT_INTEGRITY,
-      programName: programNameSchema.parse('serve'),
-    } as const;
-    const key = `programs/acme__http/1.2.0/x86_64-linux/${PROOF_KIT_HEX_DIGEST}/serve`;
-
-    expect(buildProgramKey(program)).toBe(key);
-    expect(buildProgramPath(program)).toBe(`/registry/${key}`);
-  });
-
-  it('name the license texts by their hash', () =>
-  {
-    const licenses = { ...version, integrity: PROOF_KIT_INTEGRITY };
-    const key = `program-licenses/acme__http/1.2.0/${PROOF_KIT_HEX_DIGEST}.txt`;
-
-    expect(buildProgramLicensesKey(licenses)).toBe(key);
-    expect(buildProgramLicensesPath(licenses)).toBe(`/registry/${key}`);
-  });
-});
 
 describe('parseVersionArchivePath', () =>
 {
@@ -160,53 +131,6 @@ describe('parseTarballPath', () =>
   });
 });
 
-describe('buildToolchainArchiveKey', () =>
-{
-  it('keys the archive by its target and its commit in the folder toolchains', () =>
-  {
-    const key = buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION);
-
-    expect(key).toBe(`toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`);
-  });
-});
-
-describe('buildToolchainArchivePath', () =>
-{
-  it('serves the archive below the registry', () =>
-  {
-    expect(buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION))
-      .toBe(`/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`);
-  });
-});
-
-describe('buildProofKitArchiveKey', () =>
-{
-  it('keys the archive by the target and the commit of its toolchain and by its own SHA-256 in hex', () =>
-  {
-    const key = buildProofKitArchiveKey({
-      target: 'x86_64-linux',
-      rattle: RATTLE_REVISION,
-      proofKitIntegrity: PROOF_KIT_INTEGRITY,
-    });
-
-    expect(key).toBe(`proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
-  });
-});
-
-describe('buildProofKitArchivePath', () =>
-{
-  it('serves the archive below the registry', () =>
-  {
-    const path = buildProofKitArchivePath({
-      target: 'x86_64-linux',
-      rattle: RATTLE_REVISION,
-      proofKitIntegrity: PROOF_KIT_INTEGRITY,
-    });
-
-    expect(path).toBe(`/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
-  });
-});
-
 describe('the release of a proof kit', () =>
 {
   const kit: ListedProofKit = {
@@ -245,17 +169,6 @@ describe('the release of a proof kit', () =>
   ])('refuses an asset with $case', (testCase) =>
   {
     expect(isProofKitReleaseAsset(kit, testCase.asset)).toBe(false);
-  });
-});
-
-describe('buildCompilerArchiveKey', () =>
-{
-  it.each(compilerArchiveKinds)('keys the archive %s by its compiler and its own SHA-256 in hex', (kind) =>
-  {
-    const archive = { compiler: buildSpecFoundationCompiler(), kind: kind, integrity: PROOF_KIT_INTEGRITY };
-
-    expect(buildCompilerArchiveKey(archive))
-      .toBe(`compilers/${FOUNDATION_KEY}/${kind}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
   });
 });
 
@@ -338,6 +251,15 @@ describe('the key and the path of an archive', () =>
   const prerelease = versionSchema.parse('2.0.0-rc.1');
   const release = versionSchema.parse('1.2.0');
   const proofKit = { target: 'x86_64-linux', rattle: RATTLE_REVISION, proofKitIntegrity: PROOF_KIT_INTEGRITY } as const;
+  const httpPackageName = packageNameSchema.parse('acme__http');
+  const program = {
+    packageName: httpPackageName,
+    version: release,
+    target: 'x86_64-linux',
+    integrity: PROOF_KIT_INTEGRITY,
+    programName: programNameSchema.parse('serve'),
+  } as const;
+  const programLicenses = { packageName: httpPackageName, version: release, integrity: PROOF_KIT_INTEGRITY };
   const compilerArchives: CompilerArchive[] = [
     { compiler: buildSpecFoundationCompiler(), kind: 'build', integrity: PROOF_KIT_INTEGRITY },
     {
@@ -372,6 +294,18 @@ describe('the key and the path of an archive', () =>
       path: buildProofKitArchivePath(proofKit),
       key: buildProofKitArchiveKey(proofKit),
       keyText: `proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    },
+    {
+      archive: 'a program',
+      path: buildProgramPath(program),
+      key: buildProgramKey(program),
+      keyText: `programs/acme__http/1.2.0/x86_64-linux/${PROOF_KIT_HEX_DIGEST}/serve`,
+    },
+    {
+      archive: 'the license texts of a program',
+      path: buildProgramLicensesPath(programLicenses),
+      key: buildProgramLicensesKey(programLicenses),
+      keyText: `program-licenses/acme__http/1.2.0/${PROOF_KIT_HEX_DIGEST}.txt`,
     },
     ...compilerArchives.map((archive) =>
     {

@@ -39,7 +39,7 @@ The downloads of a day before `bell` marked them do not show which were of CI. W
 
 ## The numbers
 
-Days are UTC days. The weekly number counts the current UTC day and the six days before it. Every number but the total with CI on the home page is without the downloads of CI.
+Days are UTC days. The weekly number counts the current UTC day and the six days before it.
 
 - The page of a package shows the weekly number with a line of the last 52 weeks. Each point is a week of 7 days, the last ending today.
 - The version list on the page of a package shows the downloads of each version over the same 7 days.
