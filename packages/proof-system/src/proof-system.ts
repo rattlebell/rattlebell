@@ -135,6 +135,8 @@ export type BuildMode = 'development' | 'release';
 export type BuildRun = Omit<ProjectRun, 'toolchain'> & {
   toolchain: UnpackedToolchain;
   mode: BuildMode;
+  // Stop before making programs, leaving every output of an earlier build alone.
+  checkOnly?: true;
   // The root programs to build, by their public names. Leave out for a build of the whole project.
   programNames?: readonly ProgramName[] | undefined;
 };
@@ -251,7 +253,7 @@ export type BuiltProgram = {
 
 type BuildOutcomeBuilt = {
   kind: 'built';
-  // The programs built by this run, in the order requested. A library alone has none.
+  // The programs built by this run, in the order requested. A library alone or a check of the sources has none.
   programs: BuiltProgram[];
   // Of the build as a whole; null where the proof system did not say it in a form its adapter knows.
   functionCounts: FunctionCounts | null;

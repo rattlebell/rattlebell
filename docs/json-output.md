@@ -684,8 +684,9 @@ With [`--build-only`](/docs/offline#prepare-for-offline-builds-and-tests), `isBu
 
 The result of `bell build` holds:
 
-- `programs` holds each program built with its `name` and its `outputPath`, the path of its file. It is empty for a library without a program.
-- With [`--bin`](/docs/building#build-one-program), `selectedProgram` names the one program in `programs` and `outputPath` holds the path of its file.
+- With [`--check`](/docs/building#check-the-sources-without-building-a-program), `checkOnly` is `true`, `programs` is empty and `outputPath` is `null`. Other builds omit `checkOnly`.
+- `programs` holds each program built with its `name` and its `outputPath`, the path of its file. It is also empty for a library without a program.
+- With [`--bin`](/docs/building#build-one-program), `selectedProgram` names the program checked or built. If built, it is the one entry in `programs` and `outputPath` holds the path of its file.
 - Without `--bin`, the result omits `selectedProgram`. Then `outputPath` is the path of the program `bell run` starts [without a name and without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
 - `target`: the target of the build, `x86_64-linux` or `aarch64-darwin`.
 - `compilerFolderPath` holds the absolute path of the [local compiler](/docs/building#with-a-compiler-from-a-folder) or `null` for the pinned toolchain.

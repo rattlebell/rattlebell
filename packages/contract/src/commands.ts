@@ -665,8 +665,13 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and its dependencies.',
-    usage: 'bell build [--release] [--bin <program>] [--target <target>] [--compiler <folder>]',
+    usage: 'bell build [--check] [--release] [--bin <program>] [--target <target>] [--compiler <folder>]',
     options: {
+      check: {
+        type: 'boolean',
+        default: false,
+        description: 'Check the sources without producing a program. Use bell check to prove the contracts.',
+      },
       bin: {
         type: 'string',
         default: null,

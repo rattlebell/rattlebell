@@ -288,7 +288,7 @@ describe('parseCommandArguments', () =>
 
   it.each([
     { argv: ['add', '-g', '--unsafe', 'x'], option: '--unsafe', usage: 'bell add -g [--allow-young]' },
-    { argv: ['build', '-g'], option: '-g', usage: 'bell build [--release]' },
+    { argv: ['build', '-g'], option: '-g', usage: 'bell build [--check] [--release]' },
     { argv: ['launch', '-g', 'some'], option: '-g', usage: 'bell launch [--bin' },
     { argv: ['run', '-g', 'some'], option: '-g', usage: 'bell run [--release]' },
   ])('refuses $option for $argv as an unknown option with the usage of its form', (testCase) =>

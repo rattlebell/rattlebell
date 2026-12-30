@@ -352,6 +352,30 @@ describe('proveProjectInDetail', () =>
 describe('buildProject', () =>
 {
   it.each([
+    { target: null, options: [] },
+    { target: '2048', options: ['--bin', 'program'] },
+  ])('checks the sources of $target without promising an executable', async ({ target, options }) =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutWithProgramsPackage]);
+    const commands: string[][] = [];
+    const proofSystem = createSpecProofSystem((params) =>
+    {
+      commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    });
+    const result = await proofSystem.buildProject({
+      ...run,
+      checkOnly: true,
+      programNames: target === null ? undefined : [programNameSchema.parse(target)],
+      mode: 'release',
+    });
+
+    expect(commands).toEqual([['check', '--release', ...options]]);
+    expect(result).toMatchObject({ success: true, value: { kind: 'built', programs: [] } });
+  });
+
+  it.each([
     { name: '2048', crate: 'program' },
     { name: 'serve', crate: 'serve' },
   ])('links only the program $name by its crate name and leaves out its siblings', async ({ name, crate }) =>
@@ -558,6 +582,16 @@ describe('buildProject with a toolchain for a Mac', () =>
   };
 
   const succeed: StartTool = () => Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+
+  it('can check the whole project on a Mac with one call, programs and libraries together', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
+    const watched = watchCommands(succeed);
+    const result = await createSpecProofSystem(watched.startTool).buildProject({ ...run, checkOnly: true });
+
+    expect(watched.commands).toEqual([['check']]);
+    expect(result).toMatchObject({ success: true, value: { programs: [] } });
+  });
 
   it('names the one program it builds, since the tool refuses to build a library, and answers its counts', async () =>
   {
