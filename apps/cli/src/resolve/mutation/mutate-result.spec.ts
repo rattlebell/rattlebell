@@ -18,9 +18,12 @@ const buildSpecResult = (
 ): MutateResult =>
 {
   return buildMutateResult({
-    projectFolder: '/work/geometry',
-    name: specRootName,
-    version: versionSchema.parse('1.0.0'),
+    report: {
+      projectFolder: '/work/geometry',
+      name: specRootName,
+      version: versionSchema.parse('1.0.0'),
+      unmutatedFunctions: [],
+    },
     mutants: mutants,
     chosenMutants: mutants.slice(0, options.chosenCount ?? mutants.length),
     settledMutants: mutants.flatMap((mutant, index) =>
@@ -29,7 +32,6 @@ const buildSpecResult = (
 
       return outcome === undefined ? [] : [{ mutant: mutant, outcome: outcome }];
     }),
-    unmutatedFunctions: [],
     isInterrupted: options.isInterrupted ?? false,
     failsOnSurvivors: true,
   });

@@ -54,6 +54,7 @@ const runMutation = async (
     opened: opened,
     workFolderPath: await createTemporaryFolder(),
     selection: [],
+    shard: null,
     mutantMaxCount: null,
     timeoutSeconds: 600,
     failsOnSurvivors: false,

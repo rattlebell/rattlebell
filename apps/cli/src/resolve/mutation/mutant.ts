@@ -72,7 +72,11 @@ export type ReportedMutant = ListedMutant & {
   outcome: MutantOutcome | null;
 };
 
-type MutationReport = {
+export type MutationShard = { index: number; count: number; };
+
+export type MutationReport = {
+  // totalCount counts the changes of every shard together, before --max-mutants.
+  shard?: MutationShard & { totalCount: number; };
   // The original project. Places are relative to it even when a proof runs on a copy.
   projectFolder: string;
   name: PackageName;
@@ -82,7 +86,7 @@ type MutationReport = {
 
 export type MutationList = MutationReport & {
   listed: true;
-  // Before --max-mutants.
+  // In this shard, before --max-mutants.
   availableCount: number;
   // The chosen changes, in the order bell takes them.
   mutants: ListedMutant[];
@@ -90,7 +94,7 @@ export type MutationList = MutationReport & {
 
 export type MutateResult = MutationReport & {
   listed?: false;
-  // Every one of the selected functions, in the order of the source.
+  // Every change in this shard, in the order of the source.
   mutants: ReportedMutant[];
   // What left mutants untried; null where each was tried.
   stoppedBy: 'max-mutants' | 'timeout' | 'interrupt' | null;

@@ -7,7 +7,7 @@ A proof shows that the code keeps its contract. It does not show that the contra
 ## bell mutate
 
 ```sh
-bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
+bell mutate [<function or file>...] [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]
 ```
 
 Run it in a project after `bell install`. You can [list changes](#preview-the-changes) once the compiler can read the contracts. To try them, first make sure [bell prove](/docs/proving) shows no open goal. A run that tries changes proves the project as it stands first, and ends with [project-not-proved](/docs/errors#mutation-errors) when that proof is not accepted.
@@ -118,6 +118,21 @@ Both reach every function where they can: `bell mutate` takes one change of each
 One try has a limit of its own: five times what the proof of the unchanged project took, and at least 60 seconds. A change whose proof takes longer is undecided.
 
 Ctrl-C ends the run too, and shows what was settled by then.
+
+## Split a run across jobs
+
+Use `--shard 1/3` in the first of three jobs, `--shard 2/3` in the second and `--shard 3/3` in the third. Preview any one of them with `--list`:
+
+```sh
+bell mutate --list --shard 1/3
+bell mutate --shard 1/3 --fail-on-survivors
+```
+
+Give each job its own checkout of the same revision, with the same version of `bell`, pinned compiler, lockfile and selection of functions. Run all the jobs even if one fails. Each job proves the unchanged project before trying its first change, so a small run can take less time in one job.
+
+`bell` divides the changes in source order. The first job above gets changes 1, 4, 7 and so on, even within a long function. Every change goes to one job. Each job then takes its changes in turn by function. The [limits](#bound-a-run), the counts and the exit status apply to that job alone. Leave out `--max-mutants` to cover the full selection across jobs, and allow enough time for each to finish.
+
+A shard can be empty, for example when there are two changes across three jobs. An empty shard runs no proof and exits with 0. Only one job at a time can use the same [work folder](#where-it-keeps-its-files).
 
 ## How it proves several changes at once
 

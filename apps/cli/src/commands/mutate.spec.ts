@@ -13,7 +13,12 @@ import { getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { createSpecMutationProver, setUpSpecMutatedProject, SPEC_MUTATED_PATH } from '../testing/mutated-project.ts';
+import {
+  createSpecMutationProver,
+  setUpSpecMutatedProject,
+  SPEC_MUTATED_PATH,
+  SPEC_MUTATED_SOURCE,
+} from '../testing/mutated-project.ts';
 import { buildStoreWorkFolderPattern } from '../testing/proof-system.ts';
 import { commands } from './index.ts';
 import { mutateCommand } from './mutate.ts';
@@ -22,7 +27,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const MUTATE = {
-  options: { 'list': false, 'max-mutants': null, 'timeout': null, 'fail-on-survivors': false },
+  options: { 'list': false, 'shard': null, 'max-mutants': null, 'timeout': null, 'fail-on-survivors': false },
   positionals: [],
 };
 
@@ -127,6 +132,100 @@ describe('mutateCommand', () =>
     expect(prover.buildRuns).toEqual([]);
   });
 
+  it.each([
+    { index: 1, name: 'app::add', state: 'caught', status: 0 },
+    { index: 2, name: 'app::scale', state: 'survived', status: 2 },
+  ])('lists and judges only the changes of shard $index of 2', async ({ index, name, state, status }) =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+    const args = ['mutate', '--shard', `${index}/2`];
+    const shard = { index: index, count: 2, totalCount: 2 };
+    const listed = await runSpecBellInContext(project.context, [...args, '--list', '--json']);
+    const run = await runSpecBellInContext(project.context, [...args, '--fail-on-survivors', '--json']);
+    const text = await runSpecBellInContext(project.context, args);
+
+    expect(listed.exitStatus).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      result: { shard: shard, availableCount: 1, mutants: [{ functionPath: name }] },
+    });
+    expect(run.exitStatus).toBe(status);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      result: {
+        shard: shard,
+        mutants: [{ functionPath: name, outcome: { state: state } }],
+        stoppedBy: null,
+        unmutatedFunctions: [{ path: 'app::bare', reason: 'no-contract' }],
+      },
+    });
+    expect(text.stdout).toContain(`Shard ${index} of 2`);
+    expect(text.stdout).not.toContain('untried');
+  });
+
+  it.each([['--list'], ['--fail-on-survivors']])(
+    'can leave an empty shard after selecting one function with %s',
+    async (option) =>
+    {
+      const prover = createSpecMutationProver();
+      const project = await setUpSpecMutatedProject(prover);
+      const args = ['mutate', 'scale', option, '--shard', '2/2'];
+      const run = await runSpecBellInContext(project.context, args);
+      const json = await runSpecBellInContext(project.context, [...args, '--json']);
+
+      expect(run.exitStatus).toBe(0);
+      expect(run.stdout).toContain('Shard 2 of 2');
+      expect(run.stdout).toContain('No changes in this shard');
+      expect(run.stdout).not.toContain('No function');
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        result: { shard: { index: 2, count: 2, totalCount: 1 }, mutants: [], unmutatedFunctions: [] },
+      });
+      expect(prover.buildRuns).toEqual([]);
+      expect(prover.proofRuns).toEqual([]);
+    },
+  );
+
+  it('splits changes in source order before taking one per function up to the limit', async () =>
+  {
+    // The edits in source order are 1, +, 1 in add and *, 2 in scale. Keep the byte ranges of the bodies.
+    const project = await setUpSpecMutatedProject(createSpecMutationProver(), {
+      [SPEC_MUTATED_PATH]: SPEC_MUTATED_SOURCE.replace('x + y', '1 + 1').replace('x * y', 'x * 2'),
+    });
+    const args = ['mutate', '--list', '--json', '--max-mutants', '2', '--shard'];
+    const first = await runSpecBellInContext(project.context, [...args, '1/2']);
+    const second = await runSpecBellInContext(project.context, [...args, '2/2']);
+
+    expect(JSON.parse(first.stdout)).toMatchObject({
+      result: { shard: { totalCount: 5 }, availableCount: 3, mutants: [{ original: '1' }, { original: '2' }] },
+    });
+    expect(JSON.parse(second.stdout)).toMatchObject({
+      result: { shard: { totalCount: 5 }, availableCount: 2, mutants: [{ original: '+' }, { original: '*' }] },
+    });
+  });
+
+  it('applies the count to the shard and keeps its remaining changes in a run', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver());
+    const args = ['mutate', '--shard', '1/1', '--max-mutants', '1', '--json'];
+    const listed = await runSpecBellInContext(project.context, [...args, '--list']);
+    const run = await runSpecBellInContext(project.context, args);
+
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      result: {
+        availableCount: 2,
+        shard: { index: 1, count: 1, totalCount: 2 },
+        mutants: [{ functionPath: 'app::add' }],
+      },
+    });
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      result: {
+        stoppedBy: 'max-mutants',
+        mutants: [{ functionPath: 'app::add', outcome: { state: 'caught' } }, {
+          functionPath: 'app::scale',
+          outcome: null,
+        }],
+      },
+    });
+  });
+
   it('shows the location, kind and proposed change for the function named', async () =>
   {
     const project = await setUpSpecMutatedProject(createSpecMutationProver());
@@ -219,6 +318,10 @@ describe('mutateCommand', () =>
 
   it.each([
     { argv: ['--list', '--fail-on-survivors'], text: 'bell mutate --list takes no --fail-on-survivors' },
+    ...['1', '1/', '0/1', '1/0', '3/2', '1/2/3', '01/2', '1/2.5', '1/1000001'].map((value) =>
+    {
+      return { argv: ['--shard', value], text: '--shard takes' };
+    }),
     { argv: ['--max-mutants', '0'], text: '--max-mutants takes a whole number of count from 1' },
     { argv: ['--timeout', '1.5'], text: '--timeout takes a whole number of seconds from 1' },
   ])('refuses $argv before it runs the compiler', async (testCase) =>
