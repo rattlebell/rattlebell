@@ -73,6 +73,8 @@ export type ReportedMutant = ListedMutant & {
 };
 
 type MutationReport = {
+  // The original project. Places are relative to it even when a proof runs on a copy.
+  projectFolder: string;
   name: PackageName;
   version: Version;
   unmutatedFunctions: UnmutatedFunction[];

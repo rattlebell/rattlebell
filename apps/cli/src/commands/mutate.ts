@@ -1,3 +1,5 @@
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
 import type { Command } from '../command.ts';
 import type { BarPart, Block, OutputReader, StatusState } from '../output/blocks.ts';
 import type {
@@ -9,10 +11,13 @@ import type {
   UnmutatedFunction,
 } from '../resolve/mutation/mutant.ts';
 
+import { join } from 'node:path';
+
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/child-process';
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS } from '@rattlebell/contract/commands';
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
+import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { refuseArguments } from '../command.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -65,13 +70,17 @@ const formatSourceText = (text: string): string =>
     : characters.join('');
 };
 
-const formatChange = (mutant: ReportedMutant): string =>
+const formatEdit = (mutant: ReportedMutant): string =>
 {
   const original = formatSourceText(mutant.original);
   const replacement = formatSourceText(mutant.replacement);
-  const changeText = replacement === '' ? `\`${original}\` was left out` : `\`${original}\` became \`${replacement}\``;
 
-  return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)}: ${changeText}`;
+  return replacement === '' ? `\`${original}\` was left out` : `\`${original}\` became \`${replacement}\``;
+};
+
+const formatChange = (mutant: ReportedMutant): string =>
+{
+  return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)}: ${formatEdit(mutant)}`;
 };
 
 const formatOutcomeText = (outcome: MutantOutcome): string | null =>
@@ -225,6 +234,56 @@ const listDetailBlocks = (result: MutateResult, reader: OutputReader): Block[] =
     : [];
 };
 
+const listMutationAnnotations = (result: MutateResult | MutationList): WorkflowAnnotation[] =>
+{
+  if (result.listed === true)
+  {
+    return [];
+  }
+
+  const level = result.failsOnSurvivors ? 'error' : 'warning';
+  const survivors: WorkflowAnnotation[] = [];
+  const undecided: WorkflowAnnotation[] = [];
+
+  for (const mutant of result.mutants)
+  {
+    const { outcome, place } = mutant;
+
+    if (outcome?.state !== 'survived' && outcome?.state !== 'undecided')
+    {
+      continue;
+    }
+
+    const survived = outcome.state === 'survived';
+    const title = survived ? 'Change survived' : 'Undecided change';
+    const explanation = survived
+      ? 'The proof accepted this change. Check whether it alters the behavior you want.'
+      : formatSourceMessage(cutMessage(outcome.message));
+    const findings = survived ? survivors : undecided;
+
+    findings.push({
+      level: level,
+      title: cutMessage(`${title} in ${toOneLine(mutant.functionPath)}`),
+      message: cutMessage(`${formatEdit(mutant)}.\n${explanation}`),
+      place: { filePath: join(result.projectFolder, place.path), line: place.line, column: place.column },
+    });
+  }
+
+  // Put survivors first in the limited space of a step. A time limit applies to the run as a whole.
+  const annotations = [...survivors, ...undecided];
+
+  if (result.stoppedBy === 'timeout')
+  {
+    annotations.push({
+      level: level,
+      title: 'Mutation run timed out',
+      message: 'Time ran out before all chosen changes were tried. Increase --timeout or select fewer functions.',
+    });
+  }
+
+  return annotations;
+};
+
 const formatProposal = (mutant: ListedMutant): string =>
 {
   const original = formatSourceText(mutant.original);
@@ -334,5 +393,6 @@ export const mutateCommand: Command<'mutate', MutateResult | MutationList> = {
       ...listStopBlocks(result),
     ];
   },
+  annotations: listMutationAnnotations,
   exitStatus: (result) => result.listed === true ? 0 : getMutateExitStatus(result),
 };

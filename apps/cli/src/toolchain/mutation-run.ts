@@ -604,6 +604,7 @@ const selectMutations = async (run: SelectionRun): Promise<BellResult<MutationSe
   return {
     success: true,
     value: {
+      projectFolder: params.opened.project.folderPath,
       name: rootCrate.name,
       version: rootCrate.version,
       mutants: mutants,

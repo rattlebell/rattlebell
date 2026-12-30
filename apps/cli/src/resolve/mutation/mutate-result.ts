@@ -30,6 +30,7 @@ const findStopCause = (params: {
 };
 
 export type MutationSelection = {
+  projectFolder: string;
   name: PackageName;
   version: Version;
   // Of the selected functions, in the order of the source.
@@ -54,6 +55,7 @@ export const buildMutationList = (selection: MutationSelection): MutationList =>
 {
   return {
     listed: true,
+    projectFolder: selection.projectFolder,
     name: selection.name,
     version: selection.version,
     availableCount: selection.mutants.length,
@@ -73,6 +75,7 @@ export const buildMutateResult = (
   const outcomes = new Map(params.settledMutants.map((settled) => [settled.mutant, settled.outcome]));
 
   return {
+    projectFolder: params.projectFolder,
     name: params.name,
     version: params.version,
     mutants: params.mutants.map((mutant) =>
