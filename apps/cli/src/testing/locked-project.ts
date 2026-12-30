@@ -8,6 +8,7 @@ import type { SpecProofSystem } from './proof-system.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 
 import { installCommand } from '../commands/install.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from '../lib/compiler-store.ts';
@@ -16,9 +17,9 @@ import { openRegistryAccess } from '../lib/registry-access.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
-import { specListedMacBuild, specListedRelease } from './compiler-release.ts';
+import { specListedMacBuild, specListedRelease, specListedTestingRelease } from './compiler-release.ts';
 import { specLoadedContracts } from './contracts.ts';
-import { buildSpecCrateManifest } from './project-crates.ts';
+import { buildSpecCrateManifest, specTestingPin } from './project-crates.ts';
 import { buildSpecCrateAnswer, buildSpecProgram, createSpecProofSystem, specAcceptedAnswer } from './proof-system.ts';
 import { serveSpecArchives, serveSpecPackage, serveSpecToolchainList } from './served-answers.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
@@ -185,13 +186,36 @@ export const createSpecCheckout = async (
   return { folderPath: folderPath, machine: machine };
 };
 
+// The first compiler with test and strength support needs dependencies checked with that same release.
+export const serveSpecTestingPackage = (name: string): void =>
+{
+  serveSpecPackage(name, { platform: [buildSpecAcceptedCheck([{}], specListedTestingRelease.compiler)] });
+};
+
 // The app of serveSpecLockedApp with its packages installed, before any further request, on a machine with this proof
 // system.
-export const createSpecInstalledCheckout = async (proofSystem?: SpecProofSystem): Promise<SpecCheckout> =>
+export const createSpecInstalledCheckout = async (
+  proofSystem?: SpecProofSystem,
+  release: 'default' | 'testing' = 'default',
+): Promise<SpecCheckout> =>
 {
-  serveSpecLockedApp();
+  if (release === 'testing')
+  {
+    fakeRegistry.reset();
+    serveSpecTestingPackage('geometry');
+    serveSpecTestingPackage('shapes');
+    serveSpecToolchainList([specListedTestingRelease]);
+    serveSpecArchives(specListedTestingRelease);
+  }
+  else
+  {
+    serveSpecLockedApp();
+  }
 
-  const checkout = await createSpecCheckout({ proofSystem: proofSystem });
+  const checkout = await createSpecCheckout({
+    manifest: release === 'testing' ? { ...specLockedAppManifest, rattle: specTestingPin } : specLockedAppManifest,
+    proofSystem: proofSystem,
+  });
 
   await installSpecCheckout(checkout);
   fakeRegistry.requests.splice(0);

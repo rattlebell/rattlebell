@@ -12,10 +12,9 @@ import type { SpecProofSystem } from '../testing/proof-system.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, listSpecNoticeTexts } from '../testing/command-context.ts';
-import { createSpecInstalledCheckout } from '../testing/locked-project.ts';
+import { createSpecInstalledCheckout, serveSpecTestingPackage } from '../testing/locked-project.ts';
 import { connectSpecMcpClient } from '../testing/mcp-client.ts';
 import { createSpecProofSystem } from '../testing/proof-system.ts';
-import { serveSpecPackage } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadSpecMeasuringFunction } from '../testing/tool-answers.ts';
 import { mcpCommand } from './mcp.ts';
@@ -67,6 +66,7 @@ const createAnsweringProofSystem = (): SpecProofSystem =>
     loadContracts: () => Promise.resolve({ success: true, value: { kind: 'loaded', functions: [], types: [] } }),
     loadCrateFunctions: loadSpecMeasuringFunction,
     lintProject: () => Promise.resolve({ success: true, value: { kind: 'linted', lints: [] } }),
+    measureStrength: () => Promise.resolve({ success: true, value: { kind: 'measured', functions: [] } }),
     buildProject: () =>
       Promise.resolve({ success: true, value: { kind: 'built', programs: [], functionCounts: null } }),
     proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
@@ -82,7 +82,7 @@ type SpecSession = {
 // The server with its own tools, in an installed app that depends on geometry.
 const openSpecSession = async (): Promise<SpecSession> =>
 {
-  const { machine } = await createSpecInstalledCheckout(createAnsweringProofSystem());
+  const { machine } = await createSpecInstalledCheckout(createAnsweringProofSystem(), 'testing');
   const input = new PassThrough();
   const output = new PassThrough();
   const ended = mcpCommand.run(INPUT, {
@@ -156,6 +156,7 @@ describe('mcpCommand', () =>
       check: { timeoutSeconds: 60 },
       check_sources: { program: 'app' },
       lint: { group: 'contract' },
+      measure_strength: { timeoutSeconds: 30 },
       why_package: { package: 'geometry' },
       get_capabilities: { package: 'geometry' },
       audit: { package: 'geometry' },
@@ -163,7 +164,7 @@ describe('mcpCommand', () =>
     };
     const session = await openSpecSession();
 
-    serveSpecPackage('circles');
+    serveSpecTestingPackage('circles');
 
     expect(Object.keys(inputs)).toEqual(tools.map((tool) => tool.name));
     expect(session.instructions).toBe(serverInstructions);
