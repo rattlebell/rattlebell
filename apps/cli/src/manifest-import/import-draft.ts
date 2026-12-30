@@ -10,7 +10,8 @@ import { MANIFEST_DEPENDENCY_MAX_COUNT, MANIFEST_DESCRIPTION_MAX_LENGTH } from '
 import { MANIFEST_ROOT_DEFAULT, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { findOwnEntry, parsePackageName } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
-import { crateRootFilePaths, getCrateKind } from '@rattlebell/proof-system/proof-project';
+import { getCrateKind } from '@rattlebell/proof-system/proof-project';
+import { crateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 
 import type { DependencyMatch, RegistryDependency, UndecidedReason } from './dependency-match.ts';
 import type {

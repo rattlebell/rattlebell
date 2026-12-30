@@ -26,7 +26,7 @@ describe('toPositionalText', () =>
     ['acme::Grid<T, WIDTH>::row', 'acme::Grid<#0, #1>::row'],
     ['T: core::cmp::Ord', '#0: core::cmp::Ord'],
     ['fn f(a: [T; WIDTH]) -> T::Item', 'fn f(a: [#0; #1]) -> #0::Item'],
-    ['Tree<TT, T_, _T, T1, É>', 'Tree<TT, T_, _T, T1, É>'],
+    ['Tree<TT, T_, _T, T1, É, ÉT>', 'Tree<TT, T_, _T, T1, É, ÉT>'],
     // Another thing of the same name.
     ['acme::T, ::T, <U as X>:: T, self.T', 'acme::T, ::T, <U as X>:: T, self.T'],
     ["&'T T, 'T', b'T', \"T \\\" T\"", "&'T #0, 'T', b'T', \"T \\\" T\""],

@@ -20,11 +20,13 @@ export const serveSpecVersion = (params: {
   rootFilePath: string;
   dependencies?: Record<string, string>;
   programNames?: string[];
+  internalCrateFolderNames?: string[];
 }): LockedRegistryVersion =>
 {
   const sourcePaths = [
     params.rootFilePath,
     ...(params.programNames ?? []).map((name) => `bins/${name}/src/main.rt`),
+    ...(params.internalCrateFolderNames ?? []).map((name) => `crates/${name}/src/lib.rt`),
   ];
 
   const tarball = buildSpecTarball({

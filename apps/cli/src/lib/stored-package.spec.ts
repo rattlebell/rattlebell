@@ -31,7 +31,7 @@ describe('loadStoredPackage', () =>
 
     expect(await loadStoredPackage(store, httpVersion)).toMatchObject({
       kind: 'loaded',
-      proofPackage: {
+      source: {
         manifest: { name: 'acme__http', version: '1.0.0', dependencies: { json: '^1.0.0' } },
         folderPath: folderPath,
       },

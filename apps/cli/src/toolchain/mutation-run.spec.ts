@@ -9,8 +9,11 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { MutateResult } from '../resolve/mutation/mutant.ts';
 import type { SpecCompilerProject } from '../testing/proof-system.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { projectRules } from '@rattlebell/proof-system/package/rules';
+import { loadProofCrate } from '@rattlebell/proof-system/proof-crate';
+import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -24,6 +27,7 @@ import {
   specLibraryBuilt,
 } from '../testing/mutated-project.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import { specAppManifest } from '../testing/project-crates.ts';
 import { specAcceptedAnswer } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { mutateProject } from './mutation-run.ts';
@@ -118,6 +122,34 @@ describe('mutateProject', () =>
     expect(listWorkFolderPaths(prover.proofRuns)).toEqual([join(workFolderPath, 'prove')]);
   });
 
+  it('proves a copy that holds each internal crate of the project', async () =>
+  {
+    const prover = createSpecMutationProver();
+    const project = await setUpSpecMutatedProject(prover, {
+      'src/net.rt': 'use app___codec::add;\n',
+      'crates/codec/src/lib.rt': 'use app___text::trim;\n',
+      'crates/codec/proofs/Codec.antt': 'open import Rattle.app___codec\n',
+      'crates/text/src/lib.rt': 'pub fn trim() {}\n',
+      'bins/serve/src/main.rt': 'use app___text::trim;\n',
+    });
+
+    getSpecValue(await runMutation(project));
+
+    const [run] = prover.proofRuns;
+    const copy = run === undefined ? null : getRootCrate(run.project);
+
+    expect(copy?.internalCrates).toEqual({
+      found: [buildSpecInternalCrate('app___text'), buildSpecInternalCrate('app___codec', ['app___text'])],
+      faults: [],
+    });
+    expect(run?.project.programs.found).toMatchObject([{ name: 'serve', usedCrateNames: ['app___text'] }]);
+    // A load of the copy itself finds what the run says of it.
+    expect(
+      await loadProofCrate({ manifest: specAppManifest, folderPath: copy?.folderPath ?? '', rules: projectRules }),
+    ).toEqual(copy);
+    expect(await isPathPresent(join(copy?.folderPath ?? '', 'crates/codec/proofs/Codec.antt'))).toBe(true);
+  });
+
   it('counts the settled changes, and reports what the compiler says of the unchanged project alone', async () =>
   {
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
@@ -147,10 +179,9 @@ describe('mutateProject', () =>
       buildProject: async (run) =>
       {
         const text = await loadSpecMutatedText(run);
-        const error = { crateName: packageNameSchema.parse('app'), message: 'no `/` for Point', place: null };
 
         return text.includes('x / y')
-          ? { success: true, value: { kind: 'sources-rejected', errors: [error] } }
+          ? buildSpecSourcesRejected({ crateName: 'app', message: 'no `/` for Point' })
           : specLibraryBuilt;
       },
     });
@@ -219,11 +250,10 @@ describe('mutateProject', () =>
 
   it('ends with the errors of the compiler where the sources do not compile', async () =>
   {
-    const error = { crateName: packageNameSchema.parse('app'), message: 'expected `;`', place: null };
     const project = await setUpSpecMutatedProject(createSpecMutationProver({
       loadFunctions: () =>
       {
-        return Promise.resolve({ success: true, value: { kind: 'sources-rejected', errors: [error] } });
+        return Promise.resolve(buildSpecSourcesRejected({ crateName: 'app', message: 'expected `;`' }));
       },
     }));
 

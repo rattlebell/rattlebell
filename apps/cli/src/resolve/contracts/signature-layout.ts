@@ -1,4 +1,5 @@
-import { codeClosersByOpener } from '../logic-text.ts';
+import { codeClosersByOpener } from '@rattlebell/proof-system/logic-text';
+
 import { closingBracketsByOpening } from '../rattle-paths.ts';
 
 type OpenList = {

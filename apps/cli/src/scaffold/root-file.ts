@@ -2,8 +2,7 @@ import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import type { ScaffoldFile } from './project-scaffold.ts';
 
-import { crateRootFileNames } from '@rattlebell/proof-system/proof-project';
-import { CODE_FOLDER_NAME } from '@rattlebell/proof-system/source-folders';
+import { CODE_FOLDER_NAME, crateRootFileNames } from '@rattlebell/proof-system/source-folders';
 
 const buildDoubleText = (visibilityText: 'pub ' | ''): string =>
 {

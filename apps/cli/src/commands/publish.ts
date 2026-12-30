@@ -93,7 +93,6 @@ const reportPackedFiles = (paths: string[], report: ReportCommandEvent): void =>
 
 const formatNestedPackagesLeftOutNotice = (nestedPackagePaths: string[]): string =>
 {
-  // Someone else may have named a folder, so no character of it may steer the terminal that shows the notice.
   const pathsText = nestedPackagePaths.map((nestedPackagePath) => formatAsciiJsonString(nestedPackagePath)).join(', ');
 
   return `The package is packed without ${pathsText}, since a folder with a ${MANIFEST_FILE_NAME} of its own is another package, which is published from there.`;
@@ -305,24 +304,17 @@ export const packPublishableProject = async (params: {
   reportOtherRoots(packed.value.manifest.root, packed.value.entryPaths, params.report);
   reportPackedFiles(packed.value.entryPaths, params.report);
 
-  const overriddenNames = listPackageNames(project.value.manifest.overrides);
-
-  if (overriddenNames.length > 0)
+  const reportListNotice = <TItem>(items: TItem[], formatNotice: (items: TItem[]) => string): void =>
   {
-    params.report({ kind: 'notice', text: formatOverridesLeftOutNotice(overriddenNames) });
-  }
+    if (items.length > 0)
+    {
+      params.report({ kind: 'notice', text: formatNotice(items) });
+    }
+  };
 
-  const unsafeNames = listPackageNames(project.value.manifest.unsafeDependencies);
-
-  if (unsafeNames.length > 0)
-  {
-    params.report({ kind: 'notice', text: formatUnsafeDependenciesPackedNotice(unsafeNames) });
-  }
-
-  if (packed.value.nestedPackagePaths.length > 0)
-  {
-    params.report({ kind: 'notice', text: formatNestedPackagesLeftOutNotice(packed.value.nestedPackagePaths) });
-  }
+  reportListNotice(listPackageNames(project.value.manifest.overrides), formatOverridesLeftOutNotice);
+  reportListNotice(listPackageNames(project.value.manifest.unsafeDependencies), formatUnsafeDependenciesPackedNotice);
+  reportListNotice(packed.value.nestedPackagePaths, formatNestedPackagesLeftOutNotice);
 
   return packed;
 };

@@ -2,7 +2,7 @@ import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
@@ -13,6 +13,8 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { attemptProofCrate } from '@rattlebell/proof-system/proof-crate';
+import { buildSpecInternalCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -23,6 +25,8 @@ import { buildSpecResolvedPackage, serveSpecHttp, serveSpecVersion } from '../te
 import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findMissingBuildTexts, loadPublishedProject } from './published-project.ts';
+
+vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 
 const MISMATCH_FIX = 'Take another version.';
 
@@ -102,6 +106,31 @@ describe('loadPublishedProject', () =>
     expect(fakeRegistry.requests).toHaveLength(3);
   });
 
+  it('answers the internal crates of each package, also of one named longer than a project may', async () =>
+  {
+    const folderName = 'c'.repeat(60);
+    const json = serveSpecVersion({
+      name: 'json',
+      rootFilePath: 'src/lib.rt',
+      internalCrateFolderNames: [folderName],
+    });
+    const http = serveSpecVersion({
+      name: 'acme__http',
+      rootFilePath: 'src/main.rt',
+      dependencies: { json: '^1.0.0' },
+      internalCrateFolderNames: ['codec'],
+    });
+
+    const project = getSpecValue(
+      await loadSpecProject(await createSpecContext(), buildSpecResolvedPackage(http, [json])),
+    );
+
+    expect(project.crates.map((crate) => crate.internalCrates)).toEqual([
+      { found: [buildSpecInternalCrate(`json___${folderName}`)], faults: [] },
+      { found: [buildSpecInternalCrate('acme__http___codec')], faults: [] },
+    ]);
+  });
+
   it('refuses a source that depends on a package the registry does not list for it, with the fix given', async () =>
   {
     const resolved = serveSpecHttp();
@@ -119,6 +148,29 @@ describe('loadPublishedProject', () =>
         'The source of @acme/http 1.0.0 does not fit what the registry says of it: json depends on text, which the registry does not list.',
       fix: MISMATCH_FIX,
     });
+  });
+
+  it('answers an error of the file system with the folder of the package in the store', async () =>
+  {
+    const text = serveSpecVersion({ name: 'text', rootFilePath: 'src/lib.rt' });
+    const context = await createSpecContext();
+
+    vi.mocked(attemptProofCrate).mockImplementationOnce((source) =>
+    {
+      return Promise.resolve({
+        success: false,
+        error: { kind: 'unread', source: source, part: 'internal-crates', code: 'EIO' },
+      });
+    });
+
+    const error = getSpecError(await loadSpecProject(context, buildSpecResolvedPackage(text, [])));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(
+      `rattlebell could not read the internal crates of ${
+        context.store.getPackageFolderPath(text)
+      }: the file system answered EIO.`,
+    );
   });
 
   it('refuses a tarball of another package under the name of the version', async () =>

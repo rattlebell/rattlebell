@@ -2,7 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { PackagePrograms, ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { InstalledPackages } from '../lib/installed-crates.ts';
 import type { DependencyPrograms, RunCallRest } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -11,9 +11,8 @@ import {
   formatPackageDisplayName,
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
-  listSortedPackageEntries,
 } from '@rattlebell/contract/names';
-import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { noPackagePrograms } from '@rattlebell/proof-system/package/programs';
 import { getRootCrate, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
@@ -48,14 +47,14 @@ type ProgramCall = {
 // Refuses a crate whose folder bears the name of another package, since a project for the compiler goes by the names in
 // the folders and would take the one for the other. Null where the lockfile and each folder agree.
 export const findCrateNameError = (params: {
-  installed: Pick<InstalledCrates, 'project' | 'crateManifests'>;
+  installed: Pick<InstalledPackages, 'project' | 'lockedPackages'>;
   // The command a fix runs after the install.
   rerunCommandLine: string;
 }): BellError | null =>
 {
-  const renamed = listSortedPackageEntries(params.installed.crateManifests).find(([name, manifest]) =>
+  const renamed = params.installed.lockedPackages.find(({ lockedName, source }) =>
   {
-    return manifest.name !== name;
+    return source.manifest.name !== lockedName;
   });
 
   if (renamed === undefined)
@@ -63,11 +62,9 @@ export const findCrateNameError = (params: {
     return null;
   }
 
-  const [lockedName, manifest] = renamed;
-
   return buildNotInstalledError({
     message:
-      `${LOCKFILE_FILE_NAME} holds the crate ${lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${manifest.name}.`,
+      `${LOCKFILE_FILE_NAME} holds the crate ${renamed.lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${renamed.source.manifest.name}.`,
     projectFolderPath: params.installed.project.folderPath,
     rerunCommandLine: params.rerunCommandLine,
   });
@@ -81,12 +78,13 @@ export const listDirectDependencyCrates = (project: ProofProject): ProofCrate[] 
 
 export const nameDependencyPrograms = (
   crate: ProofCrate,
-  // As loadFolderPrograms of lib/crate-manifests.ts reads them.
+  // As loadCratePrograms of lib/installed-crates.ts reads them.
   loadedPrograms: PackagePrograms,
 ): DependencyPrograms =>
 {
   const { programs } = namePackagePrograms({
-    manifest: { name: crate.name, root: crate.rootFilePath },
+    packageName: crate.name,
+    rootFilePath: crate.rootFilePath,
     programs: loadedPrograms,
   });
 

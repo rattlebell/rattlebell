@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
+import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { BisectOutcomeFound, BisectResult } from '../resolve/bisect/bisect-result.ts';
@@ -740,6 +741,8 @@ describe('bisectProject', () =>
       'shapes/src/lib.rt': '// shapes\n',
       'other/shapes/src/lib.rt': '// other shapes\n',
       'app/bins/admin/src/main.rt': '// admin\n',
+      'app/crates/codec/src/lib.rt': '// codec\n',
+      'shapes/crates/lines/src/lib.rt': '// lines\n',
     };
     const provedTexts: Record<string, string>[] = [];
     const project = await createSpecBisectProject(
@@ -747,14 +750,28 @@ describe('bisectProject', () =>
         answerProject: async (versions, run) =>
         {
           const ownCrates = run.project.crates.filter((crate) => crate.name !== 'geometry');
-          const texts = await Promise.all(ownCrates.map(async (crate) =>
+          const rootFiles = ownCrates.flatMap((crate) =>
           {
-            return [crate.name, await readFile(join(crate.folderPath, crate.rootFilePath), 'utf8')] as const;
+            return [
+              { crateName: crate.name, path: join(crate.folderPath, crate.rootFilePath) },
+              ...crate.internalCrates.found.map((internalCrate) =>
+              {
+                return {
+                  crateName: internalCrate.name,
+                  path: join(crate.folderPath, internalCrate.folderPath, internalCrate.rootFilePath),
+                };
+              }),
+            ];
+          });
+          const texts = await Promise.all(rootFiles.map(async (rootFile) =>
+          {
+            return [rootFile.crateName, await readFile(rootFile.path, 'utf8')] as const;
           }));
 
           provedTexts.push(Object.fromEntries(texts));
           expect(run.project.programs.found.map((program) => program.name)).toEqual(['admin']);
           await writeFile(join(project.projectFolderPath, 'src/main.rt'), '// edited\n');
+          await writeFile(join(project.projectFolderPath, 'crates/codec/src/lib.rt'), '// edited\n');
           await writeFile(join(project.projectFolderPath, '../shapes/src/lib.rt'), '// edited\n');
 
           return isGeometryBroken(versions) ? specRefusedAnswer : specAcceptedAnswer;
@@ -777,7 +794,13 @@ describe('bisectProject', () =>
     expect(getFoundOutcome(result).culprits).toMatchObject([{ packages: [{ firstBadVersion: '2.1.0' }] }]);
     expect(provedTexts).toHaveLength(4);
     expect(new Set(provedTexts.map((texts) => JSON.stringify(texts))).size).toBe(1);
-    expect(provedTexts[0]).toEqual({ app: 'fn main() {}\n', forms: '// other shapes\n', shapes: '// shapes\n' });
+    expect(provedTexts[0]).toEqual({
+      app: 'fn main() {}\n',
+      app___codec: '// codec\n',
+      forms: '// other shapes\n',
+      shapes: '// shapes\n',
+      shapes___lines: '// lines\n',
+    });
   });
 
   it('proves the sources from before an edit made once the number of proofs stands', async () =>
@@ -809,26 +832,33 @@ describe('bisectProject', () =>
     expect(provedTexts).toEqual(Array.from({ length: 4 }, () => 'fn main() {}\n'));
   });
 
-  it('hands each proof the faults of the programs of the project, which no copy of its sources shows', async () =>
-  {
-    const project = await createSpecBisectProject(
-      createSpecVersionProver({
-        answerProject: (_, run) =>
-        {
-          return run.project.programs.faults.length === 0 ? specAcceptedAnswer : specRefusedAnswer;
-        },
-      }),
-      { 'app/bins/serve.rt': 'fn main() {}\n' },
-    );
+  it.each(['bins/serve.rt', 'crates/codec.rt'])(
+    'hands each proof the fault of %s in the project, which no copy of its sources shows',
+    async (loosePath) =>
+    {
+      const listFaults = (project: ProofProject): string[] =>
+      {
+        return [...getRootCrate(project).internalCrates.faults, ...project.programs.faults];
+      };
+      const project = await createSpecBisectProject(
+        createSpecVersionProver({
+          answerProject: (_, run) =>
+          {
+            return listFaults(run.project).length === 0 ? specAcceptedAnswer : specRefusedAnswer;
+          },
+        }),
+        { [`app/${loosePath}`]: 'fn main() {}\n' },
+      );
 
-    const result = getSpecValue(await project.run(geometryAlone));
+      const result = getSpecValue(await project.run(geometryAlone));
 
-    expect(result.outcome).toEqual({ kind: 'project', hasMovedPackages: true });
-    expect(project.proofSystem.proofRuns.map((run) => run.project.programs.faults)).toEqual([
-      [expect.stringContaining('bins/serve.rt')],
-      [expect.stringContaining('bins/serve.rt')],
-    ]);
-  });
+      expect(result.outcome).toEqual({ kind: 'project', hasMovedPackages: true });
+      expect(project.proofSystem.proofRuns.map((run) => listFaults(run.project))).toEqual([
+        [expect.stringContaining(loosePath)],
+        [expect.stringContaining(loosePath)],
+      ]);
+    },
+  );
 
   it('answers with the states so far where an interrupt ends a proof between the ends', async () =>
   {

@@ -1,8 +1,9 @@
 // What the paths of a contracts document are made of. The compiler wrote them over names of a stranger, so each function
 // takes any text, in linear time.
 
+import { codeClosersByOpener } from '@rattlebell/proof-system/logic-text';
+
 import { findClosestName } from '../lib/closest-name.ts';
-import { codeClosersByOpener } from './logic-text.ts';
 
 export const PATH_SEPARATOR = '::';
 

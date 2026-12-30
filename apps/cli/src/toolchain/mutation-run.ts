@@ -1,5 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { SourceFile } from '@rattlebell/proof-system/package-sources';
+import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type {
   BuildOutcome,
   CrateAnswer,

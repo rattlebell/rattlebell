@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { quoteShortLine } from '@rattlebell/contract/foreign-text';
-import { listCrateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { listCrateRootFilePaths } from '@rattlebell/proof-system/source-folders';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { z } from 'zod';
 
