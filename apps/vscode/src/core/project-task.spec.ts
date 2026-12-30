@@ -1,12 +1,34 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildProjectTaskArguments } from './project-task.ts';
+import { buildProjectTaskArguments, findTaskRootProgram } from './project-task.ts';
 
 const project = {
   folderPath: '/work/my package',
   bellPath: '/tools/my bell',
   registryOrigin: 'https://registry.example',
 };
+
+describe('findTaskRootProgram', () =>
+{
+  const manifest = { name: 'acme__serve_http', version: '0.1.0', description: 'A site.', license: 'MIT' };
+
+  it.each(['src/main.rt', 'src/main.rs'])('takes the local name of the program at %s', (root) =>
+  {
+    expect(findTaskRootProgram(JSON.stringify({ ...manifest, root: root }))).toBe('serve_http');
+  });
+
+  it.each([
+    JSON.stringify(manifest),
+    JSON.stringify({ ...manifest, root: 'src/lib.rt' }),
+    JSON.stringify({ ...manifest, name: 'bad-name', root: 'src/main.rt' }),
+    JSON.stringify({ ...manifest, root: 'src/domain.rt' }),
+    'null',
+    '{',
+  ])('skips a library or an unreadable manifest, %s', (text) =>
+  {
+    expect(findTaskRootProgram(text)).toBeNull();
+  });
+});
 
 describe('buildProjectTaskArguments', () =>
 {
@@ -18,6 +40,37 @@ describe('buildProjectTaskArguments', () =>
       project.registryOrigin,
     ]);
   });
+
+  it.each([
+    { action: 'build', bin: 'serve_http' },
+    { action: 'test', bin: '2048' },
+  ])('passes the name of a program as one argument to $action', ({ action, bin }) =>
+  {
+    expect(buildProjectTaskArguments({ ...project, action: action, bin: bin })).toEqual([
+      action,
+      '--bin',
+      bin,
+      '--registry',
+      project.registryOrigin,
+    ]);
+  });
+
+  it.each(['check', 'prove', 'lint', 'fmt --check'])('does not turn a named %s into a project task', (action) =>
+  {
+    expect(buildProjectTaskArguments({ ...project, action: action, bin: 'serve' })).toBeNull();
+  });
+
+  it.each(
+    ['', 'serve --release', '${command:id}', '../serve', 'serve.js', '@acme/serve', null, ['serve'], true].map((
+      bin,
+    ) => ({ bin: bin })),
+  )(
+    'does not drop an invalid name and build everything instead, %j',
+    ({ bin }) =>
+    {
+      expect(buildProjectTaskArguments({ ...project, action: 'build', bin: bin })).toBeNull();
+    },
+  );
 
   it('only checks the format', () =>
   {
