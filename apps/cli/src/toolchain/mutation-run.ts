@@ -12,7 +12,14 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { FunctionSelector, UnmatchedSelector } from '../resolve/mutation/function-selection.ts';
 import type { BatchJudgement, MutantBatch } from '../resolve/mutation/mutant-batches.ts';
-import type { Mutant, MutateResult, MutationList, MutationShard, SettledMutant } from '../resolve/mutation/mutant.ts';
+import type {
+  Mutant,
+  MutateResult,
+  MutationKind,
+  MutationList,
+  MutationShard,
+  SettledMutant,
+} from '../resolve/mutation/mutant.ts';
 import type { MutationSelection } from '../resolve/mutation/mutate-result.ts';
 import type { TryBound } from '../resolve/mutation/try-bound.ts';
 import type { OpenedBuildRun, OpenedProofRun } from './project-run.ts';
@@ -51,6 +58,7 @@ type SelectionParams = {
   workFolderPath: string;
   // The arguments of the call, each a function or a file; none for every function.
   selection: string[];
+  kinds: MutationKind[] | null;
   shard: MutationShard | null;
   // null where the time alone bounds the run.
   mutantMaxCount: number | null;
@@ -603,14 +611,17 @@ const selectMutations = async (run: SelectionRun): Promise<BellResult<MutationSe
     return { success: false, error: buildFunctionNotFoundError(run, selected.error) };
   }
 
-  const { mutants, unmutatedFunctions } = listMutants({
+  const { mutants: all, unmutatedFunctions } = listMutants({
     functions: selected.value,
     ownFunctions: functions.value,
     sources: copy.sources,
   });
+  // A filter narrows the proposed edits. It leaves the reasons why a function has no proposals intact.
+  const { kinds, shard } = params;
+  const mutants = kinds === null ? all : all.filter((mutant) => kinds.includes(mutant.kind));
+
   // Divide in source order so the changes of one long function are spread over the shards. Only then take
   // one change per function in turn within this shard, just as on a run of the whole project.
-  const { shard } = params;
   const assigned = shard === null ? mutants : mutants.filter((_, offset) => offset % shard.count === shard.index - 1);
   const chosenMutants = orderMutants(assigned).slice(0, params.mutantMaxCount ?? assigned.length);
 
@@ -622,6 +633,7 @@ const selectMutations = async (run: SelectionRun): Promise<BellResult<MutationSe
         name: rootCrate.name,
         version: rootCrate.version,
         unmutatedFunctions: unmutatedFunctions,
+        ...(kinds === null ? {} : { kinds: kinds }),
         ...(shard === null ? {} : { shard: { ...shard, totalCount: mutants.length } }),
       },
       mutants: assigned,

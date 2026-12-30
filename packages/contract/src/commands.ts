@@ -182,6 +182,10 @@ export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 // hours.
 export const DEFAULT_MUTATE_TIMEOUT_SECONDS = 1800;
 
+export const MUTATION_KINDS = ['comparison', 'arithmetic', 'constant', 'condition', 'statement', 'result'] as const;
+
+export const mutationKindChoices = formatChoices(MUTATION_KINDS);
+
 export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
@@ -971,12 +975,21 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Change the code in small ways, prove each change again, and list those the contracts still accept.',
     usage:
-      'bell mutate [<function or file>...] [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
+      'bell mutate [<function or file>...] [--kind <kind>]... [--shard <index/count>] [--max-mutants <count>] [--timeout <seconds>] [--list | --fail-on-survivors]',
     options: {
       'list': {
         type: 'boolean',
         default: false,
         description: 'List the changes bell would select, without a proof or a proof kit.',
+      },
+      'kind': {
+        type: 'string',
+        default: null,
+        valueName: 'kind',
+        multiple: true,
+        choices: MUTATION_KINDS,
+        description:
+          `Choose changes of this kind before splitting the run into shards. Repeat for more kinds. Takes ${mutationKindChoices}.`,
       },
       'shard': {
         type: 'string',

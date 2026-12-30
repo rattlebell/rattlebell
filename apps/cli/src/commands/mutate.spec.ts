@@ -27,7 +27,14 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const MUTATE = {
-  options: { 'list': false, 'shard': null, 'max-mutants': null, 'timeout': null, 'fail-on-survivors': false },
+  options: {
+    'list': false,
+    'kind': null,
+    'shard': null,
+    'max-mutants': null,
+    'timeout': null,
+    'fail-on-survivors': false,
+  },
   positionals: [],
 };
 
@@ -131,6 +138,75 @@ describe('mutateCommand', () =>
     expect(prover.proofRuns).toEqual([]);
     expect(prover.buildRuns).toEqual([]);
   });
+
+  it('chooses kinds before assigning shards and taking one change per function', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver(), {
+      [SPEC_MUTATED_PATH]: SPEC_MUTATED_SOURCE.replace('x + y', '1 + 1').replace('x * y', 'x * 2'),
+    });
+    const args = ['mutate', '--kind', 'constant', '--shard', '1/2', '--max-mutants', '1', '--json'];
+    const list = await runSpecBellInContext(project.context, [...args, '--list']);
+    const run = await runSpecBellInContext(project.context, args);
+    const selection = { kinds: ['constant'], shard: { index: 1, count: 2, totalCount: 3 } };
+    const first = { functionPath: 'app::add', kind: 'constant', original: '1' };
+
+    expect(list.exitStatus).toBe(0);
+    expect(JSON.parse(list.stdout)).toMatchObject({
+      result: { ...selection, listed: true, availableCount: 2, mutants: [first] },
+    });
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      result: {
+        ...selection,
+        stoppedBy: 'max-mutants',
+        mutants: [first, { functionPath: 'app::scale', kind: 'constant', original: '2', outcome: null }],
+      },
+    });
+  });
+
+  it('keeps the original order when several kinds match and ignores repeated kinds', async () =>
+  {
+    const project = await setUpSpecMutatedProject(createSpecMutationProver(), {
+      [SPEC_MUTATED_PATH]: SPEC_MUTATED_SOURCE.replace('x * y', 'x * 2'),
+    });
+    const args = ['mutate', 'scale', '--list', '--kind', 'constant', '--kind=arithmetic', '--kind', 'constant'];
+    const list = await runSpecBellInContext(project.context, [...args, '--json']);
+    const text = await runSpecBellInContext(project.context, args);
+
+    expect(JSON.parse(list.stdout)).toMatchObject({
+      result: {
+        kinds: ['constant', 'arithmetic'],
+        availableCount: 2,
+        mutants: [{ kind: 'arithmetic', original: '*' }, { kind: 'constant', original: '2' }],
+      },
+    });
+    expect(text.stdout).toContain('constant, arithmetic');
+  });
+
+  it.each([['--list'], ['--fail-on-survivors']])(
+    'reports an empty kind selection without a proof with %s',
+    async (option) =>
+    {
+      const prover = createSpecMutationProver();
+      const project = await setUpSpecMutatedProject(prover);
+      const args = ['mutate', option, '--kind', 'comparison', '--kind', 'result'];
+      const text = await runSpecBellInContext(project.context, args);
+      const json = await runSpecBellInContext(project.context, [...args, '--json']);
+
+      expect(text.exitStatus).toBe(0);
+      expect(text.stdout).toContain('No changes of the selected kinds');
+      expect(text.stdout).not.toContain('No function');
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        result: {
+          kinds: ['comparison', 'result'],
+          mutants: [],
+          unmutatedFunctions: [{ path: 'app::bare', reason: 'no-contract' }],
+        },
+      });
+      expect(prover.buildRuns).toEqual([]);
+      expect(prover.proofRuns).toEqual([]);
+    },
+  );
 
   it.each([
     { index: 1, name: 'app::add', state: 'caught', status: 0 },
@@ -329,6 +405,9 @@ describe('mutateCommand', () =>
   });
 
   it.each([
+    { argv: ['--kind', 'math'], text: '--kind takes' },
+    { argv: ['--list', '--kind=constant', '--kind='], text: '--kind takes' },
+    { argv: ['--list', '--kind=constant,result'], text: '--kind takes' },
     { argv: ['--list', '--fail-on-survivors'], text: 'bell mutate --list takes no --fail-on-survivors' },
     ...['1', '1/', '0/1', '1/0', '3/2', '1/2/3', '01/2', '1/2.5', '1/1000001'].map((value) =>
     {
