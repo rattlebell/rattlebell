@@ -102,6 +102,18 @@ The list beside `text` still says which check **your project** waives. To see ho
 
 Like `bell why`, `bell tree` reads only `rattlebell.json` and `rattlebell.lock` and sends no request to the registry, so run `bell install` first. With `--json`, the result holds the whole selected graph even with `--depth`. See [The graph of a project](/docs/json-output#the-graph-of-a-project).
 
+### Find the packages that depend on one package
+
+Use `bell tree <name> --invert` before updating a dependency to see which packages use it. Each arrow points from a package to one that depends on it. A branch reaches the project when it comes to a direct dependency.
+
+```sh
+$ bell tree itoa --invert
+itoa 0.4.0 → serde 1.2.3 → my_app
+itoa 0.4.0 → serde 1.2.3 → @acme/strings 2.1.0 → my_app
+```
+
+Use `--depth 1` for direct users alone. The tree expands a shared package once, even when many chains lead through it. Use [bell why](#why-a-package-is-in-the-graph) to read every chain from the project instead.
+
 ### Draw the graph
 
 Use `bell tree --dot` to see which packages share a dependency. Save the graph as text or pipe it to Graphviz to draw a picture.
@@ -112,7 +124,7 @@ bell tree --dot | dot -Tsvg -o dependencies.svg
 bell tree @acme/strings --depth 2 --dot | dot -Tsvg -o strings.svg
 ```
 
-Only the last two examples need Graphviz. Each box gives a package with its version or path, and each arrow goes from a package to one it depends on. A thicker border marks the start. With `--depth`, the level of a shared package is its shortest distance from the start. A box at the last level says how many dependencies the drawing leaves out there.
+Only the last two examples need Graphviz. Each box gives a package with its version or path, and each arrow goes from a package to one it depends on. With `--invert` the arrows point the other way, towards the project. A thicker border marks the start. With `--depth`, the level of a shared package is its shortest distance from the start. A box at the last level says how many dependencies the drawing leaves out there.
 
 ## Minimum release age
 

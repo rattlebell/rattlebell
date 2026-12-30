@@ -6,14 +6,15 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { foreignLineSchema } from '@rattlebell/contract/foreign-text';
 import { findDependencyList } from '@rattlebell/contract/manifest';
-import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { TreeNode } from '../output/blocks.ts';
+import type { Span, TreeNode } from '../output/blocks.ts';
 
 import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
 import {
+  collectDependents,
   collectNamesReachableFromManifest,
   collectReachableNames,
   formatLockedPackage,
@@ -30,12 +31,16 @@ type TreePackage = {
   locked: LockedPackage | null;
   // The list of the root rattlebell.json that holds it, null for an indirect dependency.
   list: DependencyListName | null;
+  // With --invert, the packages that name this one. A non-null list adds the project itself.
+  dependents?: PackageName[];
 };
 
 export type TreeResult = {
   projectName: PackageName;
   // Only for a tree that starts at a named dependency. Its entry stands in packages too.
   rootName?: PackageName;
+  // With --invert, follow dependents from the named package back to the project.
+  inverted?: true;
   // How many levels the text draws, null for all of them. packages holds the entire selected graph either way.
   depth: number | null;
   // Every package of the tree once, by name.
@@ -47,33 +52,51 @@ export type TreeResult = {
 // Beyond the height of any graph; an option left out draws every level.
 const TREE_DEPTH_MAX = 1_000_000;
 
-const listRoots = (result: TreeResult): PackageName[] =>
-{
-  return result.rootName === undefined
-    ? result.packages.filter((entry) => entry.list !== null).map(({ name }) => name)
-    : [result.rootName];
-};
+// The project has no lockfile entry. It starts the whole tree and ends each branch of an inverted one.
+type NodeKey = PackageName | null;
+type DrawingNode = { entry: TreePackage | null; next: NodeKey[]; };
+type NodeLookup = (key: NodeKey) => DrawingNode;
 
-const buildPackageLookup = (result: TreeResult): (name: PackageName) => TreePackage =>
+const buildNodeLookup = (result: TreeResult): NodeLookup =>
 {
-  const packagesByName = new Map(result.packages.map((entry) => [entry.name, entry]));
+  const nodes = new Map<NodeKey, DrawingNode>();
+  const direct: PackageName[] = [];
 
-  return (name) =>
+  for (const entry of result.packages)
   {
-    const entry = packagesByName.get(name);
-
-    if (entry === undefined)
+    if (entry.list !== null && result.rootName === undefined)
     {
-      throw new Error(`${name} is a dependency in the graph that stands in no entry of the result.`);
+      direct.push(entry.name);
     }
 
-    return entry;
+    const names = entry.dependents ?? entry.locked?.dependencies ?? [];
+    const leadsToProject = result.inverted === true && entry.list !== null;
+
+    nodes.set(entry.name, { entry: entry, next: leadsToProject ? [null, ...names] : names });
+  }
+
+  nodes.set(null, { entry: null, next: direct });
+
+  return (key) =>
+  {
+    const node = nodes.get(key);
+
+    if (node === undefined)
+    {
+      throw new Error(`${key} is a dependency in the graph that stands in no entry of the result.`);
+    }
+
+    return node;
   };
 };
 
-const omittedText = (count: number): string =>
+const omittedText = (result: TreeResult, count: number): string =>
 {
-  return ` (${formatCount(count, 'dependency', 'dependencies')} not shown)`;
+  const text = result.inverted === true
+    ? formatCount(count, 'dependent', 'dependents')
+    : formatCount(count, 'dependency', 'dependencies');
+
+  return ` (${text} not shown)`;
 };
 
 // Package names are the node IDs. The project has no lockfile entry, and "." cannot be a package name.
@@ -87,13 +110,9 @@ const dotNode = (id: string, label: string, isRoot: boolean): string =>
 
 // Visit names in insertion order, one level at a time. A shared package belongs at its shortest
 // distance from the root, even where a longer path to it comes first in the text tree.
-const collectLevels = (
-  result: TreeResult,
-  roots: PackageName[],
-  getPackage: (name: PackageName) => TreePackage,
-): Map<PackageName, number> =>
+const collectLevels = (result: TreeResult, lookup: NodeLookup): Map<NodeKey, number> =>
 {
-  const levels = new Map<PackageName, number>(roots.map((name) => [name, result.rootName === undefined ? 1 : 0]));
+  const levels = new Map<NodeKey, number>([[result.rootName ?? null, 0]]);
 
   for (const [name, level] of levels)
   {
@@ -102,11 +121,11 @@ const collectLevels = (
       continue;
     }
 
-    for (const dependency of getPackage(name).locked?.dependencies ?? [])
+    for (const next of lookup(name).next)
     {
-      if (!levels.has(dependency))
+      if (!levels.has(next))
       {
-        levels.set(dependency, level + 1);
+        levels.set(next, level + 1);
       }
     }
   }
@@ -114,42 +133,39 @@ const collectLevels = (
   return levels;
 };
 
+const formatDotLabel = (result: TreeResult, entry: TreePackage | null): string =>
+{
+  if (entry === null)
+  {
+    return formatPackageDisplayName(result.projectName);
+  }
+
+  const locked = entry.locked === null ? 'not installed' : formatLockedPackage(entry.locked);
+
+  return `${formatPackageDisplayName(entry.name)} ${locked}${formatWaivingListNote(entry.list)}`;
+};
+
 const buildDependencyDot = (result: TreeResult): string =>
 {
   const lines = ['digraph dependencies {', '  rankdir=LR;', '  node [shape=box];'];
-  const getPackage = buildPackageLookup(result);
-  const roots = listRoots(result);
-  const levels = collectLevels(result, roots, getPackage);
+  const lookup = buildNodeLookup(result);
 
-  if (result.rootName === undefined)
+  for (const [name, level] of collectLevels(result, lookup))
   {
-    lines.push(dotNode('.', formatPackageDisplayName(result.projectName), true));
+    const { entry, next } = lookup(name);
+    const cut = level === result.depth && next.length > 0;
+    const label = formatDotLabel(result, entry) + (cut ? omittedText(result, next.length) : '');
 
-    for (const name of roots)
-    {
-      lines.push(`  "." -> "${name}";`);
-    }
-  }
-
-  for (const [name, level] of levels)
-  {
-    const entry = getPackage(name);
-    const dependencies = entry.locked?.dependencies ?? [];
-    const cut = level === result.depth && dependencies.length > 0;
-    const locked = entry.locked === null ? 'not installed' : formatLockedPackage(entry.locked);
-    const label = `${formatPackageDisplayName(name)} ${locked}${formatWaivingListNote(entry.list)}`
-      + (cut ? omittedText(dependencies.length) : '');
-
-    lines.push(dotNode(name, label, name === result.rootName));
+    lines.push(dotNode(name ?? '.', label, level === 0));
 
     if (cut)
     {
       continue;
     }
 
-    for (const dependency of dependencies)
+    for (const child of next)
     {
-      lines.push(`  "${name}" -> "${dependency}";`);
+      lines.push(`  "${name ?? '.'}" -> "${child ?? '.'}";`);
     }
   }
 
@@ -160,28 +176,25 @@ const buildDependencyDot = (result: TreeResult): string =>
 // reserve that expansion for a shortest path so a longer path cannot hide a dependency within reach.
 const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 {
-  const getPackage = buildPackageLookup(result);
-  const rootNames = listRoots(result);
-  const levels = result.depth === null ? null : collectLevels(result, rootNames, getPackage);
-  const expandedNames = new Set<PackageName>();
+  const lookup = buildNodeLookup(result);
+  const levels = result.depth === null ? null : collectLevels(result, lookup);
+  const expandedNames = new Set<NodeKey>();
   const roots: TreeNode[] = [];
-  // Taking the last pending name first preserves the order of the lockfile when siblings go on in reverse.
-  const pending = rootNames.toReversed().map((name) =>
-  {
-    return { name: name, level: result.rootName === undefined ? 1 : 0, siblings: roots };
-  });
+  const pending = [{ name: result.rootName ?? null, level: 0, siblings: roots }];
 
   for (let next = pending.pop(); next !== undefined; next = pending.pop())
   {
     const { name, level, siblings } = next;
-    const treePackage = getPackage(name);
-    const text = [...buildPackageText(name, treePackage.locked), buildWaivingListSpan(treePackage.list)];
-    const dependencyNames = treePackage.locked?.dependencies ?? [];
+    const node = lookup(name);
+    const { entry } = node;
+    const text: Span[] = entry === null
+      ? [{ role: 'content', text: formatPackageDisplayName(result.projectName) }]
+      : [...buildPackageText(entry.name, entry.locked), buildWaivingListSpan(entry.list)];
     const children: TreeNode[] = [];
 
     siblings.push({ text: text, children: children });
 
-    if (dependencyNames.length === 0)
+    if (node.next.length === 0)
     {
       continue;
     }
@@ -194,7 +207,7 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 
     if (level === result.depth)
     {
-      text.push(...buildAside(omittedText(dependencyNames.length)));
+      text.push(...buildAside(omittedText(result, node.next.length)));
       continue;
     }
 
@@ -206,9 +219,10 @@ const buildDependencyNodes = (result: TreeResult): TreeNode[] =>
 
     expandedNames.add(name);
 
-    for (const dependencyName of dependencyNames.toReversed())
+    // Taking the last pending name first keeps siblings in order when they go on in reverse.
+    for (const child of node.next.toReversed())
     {
-      pending.push({ name: dependencyName, level: level + 1, siblings: children });
+      pending.push({ name: child, level: level + 1, siblings: children });
     }
   }
 
@@ -232,7 +246,7 @@ export const treeCommand: Command<'tree', TreeResult> = {
 
     let rootName: PackageName | null = null;
 
-    if (input.positionals.length > 0)
+    if (input.options.invert || input.positionals.length > 0)
     {
       const parsed = parsePackageNameArgument(input.positionals, commandCatalogue.tree.usage);
 
@@ -245,9 +259,13 @@ export const treeCommand: Command<'tree', TreeResult> = {
     }
 
     const rootText = rootName === null ? '' : ` ${formatPackageDisplayName(rootName)}`;
+    const directionText = input.options.invert ? ' --invert' : '';
     const depthText = depth.value === null ? '' : ` --depth ${depth.value}`;
     const dotText = input.options.dot ? ' --dot' : '';
-    const files = await loadInstalledProjectFiles(context.cwd, `bell tree${rootText}${depthText}${dotText}`);
+    const files = await loadInstalledProjectFiles(
+      context.cwd,
+      `bell tree${rootText}${directionText}${depthText}${dotText}`,
+    );
 
     if (!files.success)
     {
@@ -272,11 +290,18 @@ export const treeCommand: Command<'tree', TreeResult> = {
       };
     }
 
+    // Stale packages can name the same dependency. They have no path back to this project.
+    const dependents = input.options.invert
+      ? collectDependents(listPackageEntries(lockfile.packages).filter(([name]) => projectGraph.has(name)))
+      : null;
     const graph = rootName === null
       ? projectGraph
       : collectReachableNames({
         startNames: [rootName],
-        getNextNames: (name) => findOwnEntry(lockfile.packages, name)?.dependencies ?? [],
+        getNextNames: (name) =>
+          dependents === null
+            ? findOwnEntry(lockfile.packages, name)?.dependencies ?? []
+            : dependents.get(name) ?? [],
       });
     const packages = [...graph.keys()].toSorted(compareCodeUnits).map((name): TreePackage =>
     {
@@ -284,12 +309,14 @@ export const treeCommand: Command<'tree', TreeResult> = {
         name: name,
         locked: findOwnEntry(lockfile.packages, name),
         list: findDependencyList(project.manifest, name),
+        ...(dependents === null ? {} : { dependents: [...new Set(dependents.get(name))].toSorted(compareCodeUnits) }),
       };
     });
 
     const result: TreeResult = {
       projectName: project.manifest.name,
       ...(rootName === null ? {} : { rootName: rootName }),
+      ...(input.options.invert ? { inverted: true } : {}),
       depth: depth.value,
       packages: packages,
     };
@@ -308,13 +335,8 @@ export const treeCommand: Command<'tree', TreeResult> = {
       return [buildNote('No dependencies')];
     }
 
-    const nodes = buildDependencyNodes(result);
-    const roots = result.rootName === undefined
-      ? [{ text: formatPackageDisplayName(result.projectName), children: nodes }]
-      : nodes;
-
     return [
-      { kind: 'tree', roots: roots },
+      { kind: 'tree', roots: buildDependencyNodes(result) },
       ...listInstallSteps(result.packages),
     ];
   },

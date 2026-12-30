@@ -84,7 +84,7 @@ export const loadProjectOverview = async (context: CommandContext): Promise<Bell
   const { lockfile, project } = files.value;
   const graph: BellResult<Pick<TreeResult, 'packages'>> = lockfile === null
     ? { success: true, value: { packages: [] } }
-    : await treeCommand.run({ options: { depth: null, dot: false }, positionals: [] }, context);
+    : await treeCommand.run({ options: { depth: null, dot: false, invert: false }, positionals: [] }, context);
 
   if (!graph.success)
   {
