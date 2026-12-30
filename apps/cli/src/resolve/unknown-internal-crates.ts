@@ -1,4 +1,4 @@
-import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName } from '@rattlebell/contract/names';
 import type { ProjectCrates, ProofCrate, RejectedSourceError } from '@rattlebell/proof-system/proof-system';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -10,15 +10,11 @@ import {
   INTERNAL_CRATES_FOLDER_NAME,
 } from '@rattlebell/proof-system/source-folders';
 
-const findCrateWithInternal = (
-  project: ProjectCrates,
-  packageName: PackageName,
-  name: InternalCrateName,
-): ProofCrate | null =>
+const findCrateWithInternal = (project: ProjectCrates, name: InternalCrateName): ProofCrate | null =>
 {
   const packageCrate = project.crates.find((crate) =>
   {
-    return crate.name === packageName && crate.internalCrates.found.some((entry) => entry.name === name);
+    return crate.internalCrates.found.some((entry) => entry.name === name);
   });
 
   return packageCrate ?? null;
@@ -38,7 +34,7 @@ const explainUnknownCrate = (params: {
     return `The crate ${params.name} is internal to ${packageText}: only that package can use it, and any other one uses what the main crate ${packageName} offers.`;
   }
 
-  const packageCrate = findCrateWithInternal(params.project, packageName, params.name);
+  const packageCrate = findCrateWithInternal(params.project, params.name);
 
   if (packageCrate === null)
   {
