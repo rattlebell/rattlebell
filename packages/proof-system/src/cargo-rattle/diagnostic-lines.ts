@@ -10,7 +10,7 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { z } from 'zod';
 
-import { findAnsweringCrateName, findAnsweringCrateNameOfFile, findSourcePlace } from './tool-project.ts';
+import { findAnsweringPackageName, findAnsweringPackageNameOfFile, findSourcePlace } from './tool-project.ts';
 
 // What the output of prove, of check, and of contracts share: one JSON object per line, each with its reason and the
 // version of the form, and a last line that says how the command ended.
@@ -48,6 +48,10 @@ export const buildUnreadableCause = (cause: string): string =>
 
 // Starts an error that the tool or the compiler prints for a person.
 export const ERROR_LINE_PREFIX = 'error: ';
+
+// The compiler names the code of an error that has one, such as `error[moved-value]: `.
+export const errorPrefixPattern = /error(?:\[[^\]]+\])?: /u;
+export const errorLineExpression = new RegExp(`^${errorPrefixPattern.source}(.*)$`, 'su');
 
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
@@ -331,42 +335,52 @@ const readErrorGround = (message: string): ToolErrorGround =>
   return compilerLimitPattern.test(message) ? 'compiler-limit' : 'sources';
 };
 
-// The crate of the project that answers for a crate the tool names; else the cause for which the output cannot be read.
-export const readCrateName = (toolProject: ToolProject, toolCrateName: string): Result<PackageName, string> =>
+// The package of the project that answers for a crate the tool names; else the cause for which the output cannot be read.
+export const readPackageName = (toolProject: ToolProject, toolCrateName: string): Result<PackageName, string> =>
 {
-  const crateName = findAnsweringCrateName(toolProject, toolCrateName);
+  const packageName = findAnsweringPackageName(toolProject, toolCrateName);
 
-  if (crateName === null)
+  if (packageName === null)
   {
     return { success: false, error: `it names the crate ${toolCrateName}, which is none of the project` };
   }
 
-  return { success: true, value: crateName };
+  return { success: true, value: packageName };
+};
+
+const placeLinePattern = /^ +--> (.+):(\d+):(\d+)$/u;
+
+// The place of an error or a lint, which the compiler prints for a person on a line of its own.
+export const readPlaceLine = (line: string): ToolPlace | null =>
+{
+  const [, file, lineText, columnText] = placeLinePattern.exec(line) ?? [];
+
+  return file === undefined ? null : { file: file, line: Number(lineText), column: Number(columnText) };
 };
 
 type PlacedMessage = ToolPlace & { message: string; };
 
 const buildSourceError = (
   toolProject: ToolProject,
-  crateName: PackageName,
+  packageName: PackageName,
   placedMessage: PlacedMessage,
 ): ToolSourceError =>
 {
-  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName, toolPlace: placedMessage });
+  const place = findSourcePlace({ toolProject: toolProject, packageName: packageName, toolPlace: placedMessage });
 
   return {
     ground: readErrorGround(placedMessage.message),
-    error: { crateName: crateName, message: placedMessage.message, place: place },
+    error: { crateName: packageName, message: placedMessage.message, place: place },
   };
 };
 
-// An error for which the tool names no crate: of the crate that holds its file, else of the root.
+// An error for which the tool names no crate: of the package that holds its file, else of the root.
 export const locateSourceError = (toolProject: ToolProject, placedMessage: PlacedMessage): ToolSourceError =>
 {
   const { file } = placedMessage;
-  const crateNameOfFile = file === null ? null : findAnsweringCrateNameOfFile(toolProject, file);
+  const packageNameOfFile = file === null ? null : findAnsweringPackageNameOfFile(toolProject, file);
 
-  return buildSourceError(toolProject, crateNameOfFile ?? toolProject.rootCrate.name, placedMessage);
+  return buildSourceError(toolProject, packageNameOfFile ?? toolProject.rootPackage.name, placedMessage);
 };
 
 export const readSourceError = (
@@ -379,11 +393,11 @@ export const readSourceError = (
     return { success: true, value: locateSourceError(toolProject, line) };
   }
 
-  const crateName = readCrateName(toolProject, line.crate);
+  const packageName = readPackageName(toolProject, line.crate);
 
-  return crateName.success
-    ? { success: true, value: buildSourceError(toolProject, crateName.value, line) }
-    : crateName;
+  return packageName.success
+    ? { success: true, value: buildSourceError(toolProject, packageName.value, line) }
+    : packageName;
 };
 
 // The errors of a command that only collects them; a warning decides nothing.

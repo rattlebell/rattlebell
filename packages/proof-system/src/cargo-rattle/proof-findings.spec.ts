@@ -16,7 +16,7 @@ const place = { path: 'src/lib.rt', line: 4, column: 5 };
 const buildFindings = (entries: CrateFinding[], goalCount: number): ProveFindings =>
 {
   return {
-    crates: new Map([[baseName, { entries: entries, goalCount: goalCount }]]),
+    findingsByPackage: new Map([[baseName, { entries: entries, goalCount: goalCount }]]),
     errorLineCount: 0,
   };
 };
@@ -70,7 +70,7 @@ describe('buildRefusedFindings', () =>
 
   it.each([
     { title: 'the tool found more errors than it lists', goalCount: 0, errorsFound: 140 },
-    { title: 'a crate has more goals than the report keeps', goalCount: KEPT_GOAL_MAX_COUNT + 1, errorsFound: null },
+    { title: 'a package has more goals than the report keeps', goalCount: KEPT_GOAL_MAX_COUNT + 1, errorsFound: null },
   ])('says that some are missing where $title', (testCase) =>
   {
     const end = { ...refusedEnd, errors_found: testCase.errorsFound };

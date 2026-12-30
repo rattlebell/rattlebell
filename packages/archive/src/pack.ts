@@ -7,7 +7,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import { logicFolderNames, PROGRAMS_FOLDER_NAME } from '@rattlebell/contract/source-folders';
+import { logicFolderNames, packageCratesFolderNames } from '@rattlebell/contract/source-folders';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
@@ -105,7 +105,8 @@ const findProofPathError = (entryPath: string): BellError | null =>
   }
 
   const parts = entryPath.split('/');
-  const [folder = '', ...names] = parts[0] === PROGRAMS_FOLDER_NAME ? parts.slice(2) : parts;
+  const isInCrateFolder = packageCratesFolderNames.some((folderName) => folderName === parts[0]);
+  const [folder = '', ...names] = isInCrateFolder ? parts.slice(2) : parts;
 
   if (!logicFolderNames.includes(folder) || !names.some((name) => name.startsWith('-') || name.startsWith('@')))
   {

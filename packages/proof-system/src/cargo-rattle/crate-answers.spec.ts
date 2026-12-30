@@ -3,7 +3,7 @@ import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
-import type { CrateFinding, CrateFindingGoal, CrateFindings, ProveEnd } from './prove-report.ts';
+import type { CrateFinding, CrateFindingGoal, PackageFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
 import type { UnsupportedSettingName } from './tool-project.ts';
 
@@ -25,6 +25,7 @@ import {
   specErrorLine,
   specProgramProject,
   specProject,
+  specProjectWithInternalCrates,
   specProjectWithPrograms,
   specProvedEnd,
 } from './spec-project.fixtures.ts';
@@ -65,19 +66,19 @@ const wholeRecord = buildSpecRecord({ proof_root: [...packageNames, 'proof_root'
 const buildSpecRun = (params: {
   processEnd?: ToolRunEnd;
   end?: Partial<ProveEnd> | null;
-  findings?: Record<string, Partial<CrateFindings>>;
+  findings?: Record<string, Partial<PackageFindings>>;
   check?: CheckRun;
   record?: FinishedProof['record'];
   unreadableCause?: string;
 }): FinishedProof =>
 {
-  const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
+  const foundPackages = Object.entries(params.findings ?? {}).map(([name, findings]) =>
   {
-    const crateFindings: CrateFindings = { entries: [], goalCount: 0, ...findings };
+    const packageFindings: PackageFindings = { entries: [], goalCount: 0, ...findings };
 
-    return [packageNameSchema.parse(name), crateFindings] as const;
+    return [packageNameSchema.parse(name), packageFindings] as const;
   });
-  const foundGoalCount = foundCrates.reduce((sum, [, crateFindings]) => sum + crateFindings.goalCount, 0);
+  const foundGoalCount = foundPackages.reduce((sum, [, packageFindings]) => sum + packageFindings.goalCount, 0);
   const end = params.end === null ? null : { ...specProvedEnd, goals: foundGoalCount, ...params.end };
 
   return {
@@ -85,7 +86,7 @@ const buildSpecRun = (params: {
     end: params.processEnd ?? { kind: 'exited', exitCode: end?.exit_status ?? 0 },
     report: {
       findings: {
-        crates: new Map(foundCrates),
+        findingsByPackage: new Map(foundPackages),
         errorLineCount: 0,
       },
       end: end,
@@ -663,10 +664,129 @@ describe('readProofAnswers', () =>
   });
 });
 
+describe('readProofAnswers, for packages with internal crates', () =>
+{
+  const internalToolProject = buildProofToolProject(specProjectWithInternalCrates);
+  const programCrateNames = [
+    'acme__base___table',
+    'acme__base',
+    'acme__top___codec',
+    'acme__top',
+    'acme__top___frame',
+  ];
+  const generatedCrateNames = [
+    'acme__base___table',
+    'acme__base',
+    'acme__top___codec',
+    'acme__top',
+    'acme__top___spare',
+    'proof_root',
+  ];
+  const internalRecord = buildSpecRecord({
+    serve: [...programCrateNames, 'serve'],
+    program: [...programCrateNames, 'program'],
+    proof_root: generatedCrateNames,
+  });
+
+  const readInternalAnswers = (params: Parameters<typeof buildSpecRun>[0]): CheckAnswer[] =>
+  {
+    return readSpecAnswers({
+      ...buildSpecRun({ record: internalRecord, ...params }),
+      toolProject: internalToolProject,
+    });
+  };
+
+  it('accepts each package where the record names every one of its crates', () =>
+  {
+    expect(readInternalAnswers({}).map((answer) => answer.state)).toEqual(['accepted', 'accepted']);
+  });
+
+  it('names a function an internal crate assumes for its package and those above it', () =>
+  {
+    const answers = readInternalAnswers({
+      end: { assumed: ['acme__base___table::getpid', 'acme__top___spare::exit'] },
+    });
+
+    expect(answers).toMatchObject([
+      { cause: { assumed: { functionNames: ['acme__base___table::getpid'] } } },
+      { cause: { assumed: { functionNames: ['acme__base___table::getpid', 'acme__top___spare::exit'] } } },
+    ]);
+  });
+
+  it.each([
+    {
+      title: 'an internal crate below a program',
+      record: buildSpecRecord({
+        serve: [...programCrateNames, 'serve'],
+        program: [...programCrateNames.filter((name) => name !== 'acme__top___frame'), 'program'],
+        proof_root: generatedCrateNames,
+      }),
+      message: 'cargo-rattle says proved, but the record of the proof lacks acme__top___frame',
+    },
+    {
+      title: 'an internal crate that no program of the package reaches',
+      record: buildSpecRecord({
+        serve: [...programCrateNames, 'serve'],
+        program: [...programCrateNames, 'program'],
+        proof_root: generatedCrateNames.filter((name) => name !== 'acme__top___spare'),
+      }),
+      message: 'cargo-rattle says proved, but the record of the proof lacks acme__top___spare',
+    },
+  ])('accepts nothing where the record lacks $title', ({ record, message }) =>
+  {
+    const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: message } };
+
+    expect(readInternalAnswers({ record: record })).toEqual([answer, answer]);
+  });
+
+  it('refuses the package of an internal crate with an open goal, and names that package to the one above', () =>
+  {
+    const goalLine = {
+      reason: 'goal',
+      crate: 'acme__base___table',
+      declaration: 'volume',
+      name: 'returns',
+      message: '⟦result ≡ 2⟧',
+      file: 'acme__base___table/src/lib.rt',
+      line: 4,
+      column: 5,
+    };
+    const run = buildSpecToolRun({
+      reader: buildProveReportReader(internalToolProject),
+      lines: [goalLine, { ...specProvedEnd, ...refusedEnd, goals: 1 }],
+      end: null,
+    });
+
+    expect(readSpecAnswers({ ...buildSpecRun({}), ...run, toolProject: internalToolProject })).toMatchObject([
+      {
+        state: 'refused',
+        cause: { kind: 'goals-unproved', goals: [{ place: { path: 'crates/table/src/lib.rt' } }], goalCount: 1 },
+      },
+      { state: 'refused', cause: { kind: 'dependency-refused', name: 'acme__base' } },
+    ]);
+  });
+});
+
 describe('findUnsupportedCrateAnswers', () =>
 {
   it('answers none for a project whose crates declare no setting', () =>
   {
     expect(findUnsupportedCrateAnswers(specProject.crates)).toBeNull();
+  });
+
+  it.each([
+    { title: 'an unproved module', fields: { unprovedModules: ['io'] }, setting: 'unproved' },
+    { title: 'an axiom', fields: { axioms: ['clock'] }, setting: 'axioms' },
+  ])('answers $title of a package with internal crates for the package, and names it above', ({ fields, setting }) =>
+  {
+    const crates = specProjectWithInternalCrates.crates.map((crate) =>
+    {
+      return crate.name === 'acme__base' ? { ...crate, ...fields } : crate;
+    });
+
+    expect(findUnsupportedCrateAnswers(crates)).toMatchObject([
+      { name: 'acme__base', answer: { cause: { kind: 'setting-unsupported', settings: [setting] } } },
+      { name: 'acme__top', answer: { cause: { kind: 'dependency-uncheckable', name: 'acme__base' } } },
+    ]);
   });
 });

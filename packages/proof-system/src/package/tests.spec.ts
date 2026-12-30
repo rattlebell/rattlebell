@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadPackageTestFiles } from './package-tests.ts';
-import { createSpecPackage } from './spec-package.fixtures.ts';
+import { createSpecPackage } from '../spec-package.fixtures.ts';
+import { findTestFolderFilePaths, loadPackageTestFiles, loadPackageTestNames } from './tests.ts';
 
 describe('loadPackageTestFiles', () =>
 {
@@ -21,11 +21,19 @@ describe('loadPackageTestFiles', () =>
       'tests/goals.antt',
       'tests/.draft.rt',
       'tests/.drafts/main.rt',
+      'tests/fixture/rattlebell.json',
+      'tests/fixture/main.rt',
       'bins/serve/src/main.rt',
       'bins/serve/tests/serve.rt',
+      'crates/codec/src/tests/frame.rt',
+      'crates/wire/rattlebell.json',
+      'crates/wire/tests/frame.rt',
     ]);
 
-    expect(await loadPackageTestFiles(folderPath)).toEqual({ found: ['Upper-Case', 'large', 'volume'], faults: [] });
+    const testNames = ['Upper-Case', 'large', 'volume'];
+
+    expect(await loadPackageTestFiles(folderPath)).toEqual({ found: testNames, faults: [] });
+    expect(await loadPackageTestNames(folderPath)).toEqual(testNames);
   });
 
   it('finds none in a package without the folder', async () =>
@@ -54,6 +62,12 @@ describe('loadPackageTestFiles', () =>
       title: 'a folder with two root files',
       paths: ['tests/large/main.rt', 'tests/large/main.rs'],
       fault: 'the folder "tests/large" holds main.rt and main.rs, and a test program has one root file',
+    },
+    {
+      title: 'the folder in an internal crate',
+      paths: ['crates/codec/tests/frame.rt'],
+      fault:
+        'no test run takes the folder "crates/codec/tests", since the test files of a package stand in its own folder tests',
     },
   ])('names $title as a fault', async (testCase) =>
   {
@@ -113,5 +127,29 @@ describe('loadPackageTestFiles', () =>
     await symlink(outsideFolderPath, join(folderPath, 'tests', 'cases', '.drafts', 'link'));
 
     expect(await loadPackageTestFiles(folderPath)).toEqual({ found: [], faults: [] });
+  });
+});
+
+describe('findTestFolderFilePaths', () =>
+{
+  it.each([
+    {
+      title: 'a folder below tests/',
+      files: ['tests/volume.rt', 'tests/fixture/rattlebell.json', 'tests/fixture/main.rt', 'tests/fixture/src/main.rt'],
+      testNames: ['volume'],
+      filePaths: ['tests/fixture/rattlebell.json', 'tests/fixture/src/main.rt', 'tests/volume.rt'],
+    },
+    {
+      title: 'tests/ itself',
+      files: ['tests/rattlebell.json', 'tests/volume.rt', 'tests/pitch.rs', 'tests/large/main.rs', 'tests/large/a.rt'],
+      testNames: [],
+      filePaths: ['tests/large/a.rt', 'tests/rattlebell.json'],
+    },
+  ])('finds no test program of $title where it is a package of its own', async ({ files, testNames, filePaths }) =>
+  {
+    const folderPath = await createSpecPackage(files);
+
+    expect(await loadPackageTestFiles(folderPath)).toEqual({ found: testNames, faults: [] });
+    expect((await findTestFolderFilePaths(folderPath)).toSorted()).toEqual(filePaths);
   });
 });

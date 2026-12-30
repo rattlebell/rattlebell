@@ -133,22 +133,25 @@ describe('packPackageFolder', () =>
     },
   );
 
-  it.each(['proofs/-x.antt', 'lemmas/@local/X.antt', 'specs/a/-b/L.antt', 'bins/serve/proofs/@Lib.antt'])(
-    'names a proof file that the compiler cannot take as an argument, %s',
-    async (entryPath) =>
-    {
-      await writeFolderFiles(folderPath, {
-        'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
-        'src/lib.rt': 'lib',
-        [entryPath]: 'a proof',
-      });
+  it.each([
+    'proofs/-x.antt',
+    'lemmas/@local/X.antt',
+    'specs/a/-b/L.antt',
+    'bins/serve/proofs/@Lib.antt',
+    'crates/codec/lemmas/-x.antt',
+  ])('names a proof file that the compiler cannot take as an argument, %s', async (entryPath) =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'src/lib.rt': 'lib',
+      [entryPath]: 'a proof',
+    });
 
-      const packed = await packPackageFolder(folderPath);
+    const packed = await packPackageFolder(folderPath);
 
-      expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
-      expect(packed.success ? null : packed.error.message).toContain(entryPath);
-    },
-  );
+    expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+    expect(packed.success ? null : packed.error.message).toContain(entryPath);
+  });
 
   it.each(['acme__aux', 'com10', 'auxiliary'])('keeps %s and names outside the logic of a crate', async (name) =>
   {

@@ -7,8 +7,8 @@ import { dirname, join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { loadFolderEntries } from './package-entries.ts';
-import { PROGRAMS_FOLDER_NAME, sourceFolderNames } from './source-folders.ts';
+import { packageCratesFolderNames, sourceFolderNames } from '../source-folders.ts';
+import { loadOwnFolders } from './entries.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
 // throws an error of the file system as it is.
@@ -101,8 +101,8 @@ export const findFolderLinkPaths = async (folderPath: string, folderNames: strin
   });
 };
 
-// The files of any kind in the folders of one package, or of one program below bins/, that hold its sources, each
-// relative to that package or program. A folder with a rattlebell.json of its own stays in, although a pack leaves it
+// The files of any kind in the folders of one package, or of one crate below its bins/ or crates/, that hold its sources,
+// each relative to that package or crate. A folder with a rattlebell.json of its own stays in, although a pack leaves it
 // out: an archive can hold one all the same, and a contract left out here would read as proved.
 export const findSourceFolderFilePaths = async (folderPath: string): Promise<string[]> =>
 {
@@ -127,21 +127,33 @@ const findPackageSource = (filePath: string): PackageSource | null =>
   return language === null ? null : { path: filePath, language: language };
 };
 
-// The files of any kind in the source folders of a package and of its programs, in the order of their paths, each relative
-// to the package.
+// The folders below bins/ and crates/ of the package, each relative to it, also one no build takes as a crate. One with a
+// rattlebell.json of its own is left out: it is another package, and the platform refuses an archive with one there.
+const findCrateFolderPaths = async (packageFolderPath: string): Promise<string[]> =>
+{
+  const cratePaths: string[] = [];
+
+  for (const folderName of packageCratesFolderNames)
+  {
+    const folders = await loadOwnFolders(packageFolderPath, folderName);
+
+    cratePaths.push(...folders.map((folder) => folder.path));
+  }
+
+  return cratePaths;
+};
+
+// The files of any kind in the source folders of a package, of its programs, and of its internal crates, in the order of
+// their paths, each relative to the package.
 export const findPackageFilePaths = async (packageFolderPath: string): Promise<string[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
-  const programEntries = await loadFolderEntries(packageFolderPath, PROGRAMS_FOLDER_NAME);
-  // Each folder counts, also one no build takes as a program.
-  const programFolders = programEntries === 'linked' ? [] : programEntries.filter((entry) => entry.isDirectory());
 
-  for (const programFolder of programFolders)
+  for (const crateFolderPath of await findCrateFolderPaths(packageFolderPath))
   {
-    const programFolderPath = `${PROGRAMS_FOLDER_NAME}/${programFolder.name}`;
-    const programFilePaths = await findSourceFolderFilePaths(join(packageFolderPath, programFolderPath));
+    const crateFilePaths = await findSourceFolderFilePaths(join(packageFolderPath, crateFolderPath));
 
-    filePaths.push(...programFilePaths.map((filePath) => `${programFolderPath}/${filePath}`));
+    filePaths.push(...crateFilePaths.map((filePath) => `${crateFolderPath}/${filePath}`));
   }
 
   return filePaths.toSorted(compareCodeUnits);
