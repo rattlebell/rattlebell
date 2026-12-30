@@ -543,8 +543,14 @@ export const commandCatalogue = {
     group: 'packages',
     alias: null,
     summary: 'Show what the project or a package offers: each function with its contract and its documentation.',
-    usage: 'bell docs [<name>[@<version>]] [<path>] [--format <format>] [--overwrite]',
+    usage: 'bell docs [<name>[@<version>]] [<path>] [--list | --format <format> [--overwrite]]',
     options: {
+      list: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Show the paths of modules, types, traits and functions alone. Give a path to bell docs to read its declarations and contracts.',
+      },
       format: {
         type: 'string',
         default: null,

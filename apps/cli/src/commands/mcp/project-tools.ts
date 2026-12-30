@@ -2,11 +2,9 @@ import { z } from 'zod';
 
 import type { OfferedType, PublishedFunction } from '@rattlebell/contract/contracts-document';
 
-import type { DocsResult } from '../docs.ts';
+import type { DocsPageSource } from '../../resolve/docs/page.ts';
 
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
-
-import { docsCommand } from '../docs.ts';
+import { loadDocsSource } from '../docs.ts';
 import { ENTRIES_MAX_COUNT } from './answer.ts';
 import { loadNamedPackage } from './named-package.ts';
 import { loadProjectOverview } from './project-overview.ts';
@@ -15,8 +13,8 @@ import { defineTool } from './tool.ts';
 type Declaration = (PublishedFunction & { kind: 'function'; }) | OfferedType;
 
 type ContractsAnswer =
-  & Pick<DocsResult, 'origin' | 'path'>
-  & Pick<DocsResult['document'], 'name' | 'version' | 'compiler'>
+  & Pick<DocsPageSource, 'origin' | 'path'>
+  & Pick<DocsPageSource['document'], 'name' | 'version' | 'compiler'>
   & {
     // The functions, then the types.
     declarations: Declaration[];
@@ -93,11 +91,9 @@ export const getContractsTool = defineTool({
       return named;
     }
 
-    // Always with the name: bell docs reads a path without a separator that stands alone as a package.
-    const packageText = formatPackageDisplayName(named.value);
-    const shown = await docsCommand.run({
-      options: { format: null, overwrite: false },
-      positionals: input.path === undefined ? [packageText] : [packageText, input.path],
+    const shown = await loadDocsSource({
+      package: { name: named.value, version: null },
+      path: input.path ?? null,
     }, context);
 
     if (!shown.success)

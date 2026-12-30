@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { contractsDocumentSchema } from '@rattlebell/contract/contracts-document';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
-import { narrowDocument } from './narrow-document.ts';
+import { listDocumentPaths, narrowDocument } from './narrow-document.ts';
 
 const { shapes, base64, hex } = recordedDocuments;
 
@@ -30,6 +30,62 @@ const foreignTypeDocument = contractsDocumentSchema.parse({
     name: 'count',
     owner: { kind: 'impl', type: 'alloc::vec::Vec<T>', trait: 'acme__shapes::sides::Sides' },
   }],
+});
+
+describe('listDocumentPaths', () =>
+{
+  it('lists every kind and uses the path of a method as a person names it', () =>
+  {
+    const entries = listDocumentPaths(shapes);
+
+    expect(entries).toContainEqual({ kind: 'module', path: 'acme__shapes' });
+    expect(entries).toContainEqual({ kind: 'type', path: 'acme__shapes::Square' });
+    expect(entries).toContainEqual({ kind: 'trait', path: 'acme__shapes::Shape' });
+    expect(entries).toContainEqual({ kind: 'function', path: 'acme__shapes::Square::width' });
+    expect(entries).toContainEqual({ kind: 'function', path: 'acme__shapes::Grid::row_width' });
+    expect(listDocumentPaths(foreignTypeDocument)).toContainEqual({
+      kind: 'function',
+      path: 'alloc::vec::Vec::count',
+    });
+  });
+
+  it('lists one path for matching methods of two traits and selects both with it', () =>
+  {
+    const document = contractsDocumentSchema.parse({
+      ...shapes,
+      types: [],
+      functions: ['Shape', 'SizedShape'].map((name) =>
+      {
+        return {
+          ...squareWidth,
+          path: `<acme__shapes::Square as acme__shapes::${name}>::width`,
+          compilerPath: `acme__shapes::impl-${name}-for-Square::width`,
+          owner: { kind: 'impl', type: 'acme__shapes::Square', trait: `acme__shapes::${name}` },
+        };
+      }),
+    });
+    const path = 'acme__shapes::Square::width';
+
+    expect(listDocumentPaths(document).filter((entry) => entry.kind === 'function')).toEqual([
+      { kind: 'function', path: path },
+    ]);
+    expect(listNarrowedPaths(document, path)).toHaveLength(2);
+  });
+
+  it('lists each path once per kind and accepts every listed path as a filter', () =>
+  {
+    for (const document of [...Object.values(recordedDocuments), foreignTypeDocument])
+    {
+      const entries = listDocumentPaths(document);
+
+      expect(new Set(entries.map(({ kind, path }) => `${kind} ${path}`)).size).toBe(entries.length);
+
+      for (const { path } of entries)
+      {
+        expect(listNarrowedPaths(document, path), path).not.toBeNull();
+      }
+    }
+  });
 });
 
 describe('narrowDocument', () =>

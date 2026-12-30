@@ -12,8 +12,8 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
-import type { DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
-import type { DocsSubjectInstalled, DocsSubjectPublished } from '../resolve/docs/subject.ts';
+import type { DocsListing, DocsPage, DocsPageSource } from '../resolve/docs/page.ts';
+import type { DocsArguments, DocsSubjectInstalled, DocsSubjectPublished } from '../resolve/docs/subject.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
@@ -21,12 +21,12 @@ import { refuseArguments } from '../command.ts';
 import { saveNewFile } from '../lib/new-file.ts';
 import { findNearestProjectFiles } from '../lib/project-files.ts';
 import { buildStatus } from '../output/blocks.ts';
-import { listDocsBlocks } from '../output/docs/blocks.ts';
+import { listDocsBlocks, listDocsPathBlocks } from '../output/docs/blocks.ts';
 import { formatDocsHtml } from '../output/docs/html.ts';
 import { formatDocsMarkdown } from '../output/docs/markdown.ts';
 import { narrowDocument } from '../resolve/docs/narrow-document.ts';
 import { findNewestReadableVersion } from '../resolve/docs/newest-version.ts';
-import { buildDocsPage } from '../resolve/docs/page.ts';
+import { buildDocsListing, buildDocsPage } from '../resolve/docs/page.ts';
 import { findDocsSubject, parseDocsArguments } from '../resolve/docs/subject.ts';
 import { buildNamedVersionFixes } from '../resolve/version-fixes.ts';
 import { loadProjectContracts, loadServedContracts, loadVersionContracts } from '../toolchain/contracts-documents.ts';
@@ -35,7 +35,7 @@ import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 const COMMAND_TEXT = 'bell docs';
 
-export type DocsResult = DocsPageSource & {
+type DocsResult = DocsPageSource & {
   // The absolute path of the file --format wrote; null without it.
   file: string | null;
 };
@@ -46,8 +46,15 @@ const docsFiles: Record<DocsFormat, { extension: string; formatPage: (page: Docs
 };
 
 // null for a call that writes no file.
-const parseDocsFormat = (options: { format: string | null; overwrite: boolean; }): BellResult<DocsFormat | null> =>
+const parseDocsFormat = (
+  options: { list: boolean; format: string | null; overwrite: boolean; },
+): BellResult<DocsFormat | null> =>
 {
+  if (options.list && (options.format !== null || options.overwrite))
+  {
+    return refuseArguments('docs', 'A list writes no file, so leave out --format and --overwrite with --list.');
+  }
+
   if (options.format === null)
   {
     return options.overwrite
@@ -198,7 +205,30 @@ const narrowToPath = (document: ContractsDocument, path: string): BellResult<Con
   };
 };
 
-export const docsCommand: Command<'docs', DocsResult> = {
+// The same document and path selection for the terminal, a file and get_contracts.
+export const loadDocsSource = async (
+  args: DocsArguments,
+  context: CommandContext,
+): Promise<BellResult<DocsPageSource>> =>
+{
+  const loaded = await loadSubjectContracts(args.package, context);
+
+  if (!loaded.success)
+  {
+    return loaded;
+  }
+
+  const { origin, document } = loaded.value;
+  const selected: BellResult<ContractsDocument> = args.path === null
+    ? { success: true, value: document }
+    : narrowToPath(document, args.path);
+
+  return selected.success
+    ? { success: true, value: { origin: origin, path: args.path, document: selected.value } }
+    : selected;
+};
+
+export const docsCommand: Command<'docs', DocsResult | DocsListing> = {
   run: async (input, context) =>
   {
     const docsArguments = parseDocsArguments(input.positionals);
@@ -215,25 +245,19 @@ export const docsCommand: Command<'docs', DocsResult> = {
       return format;
     }
 
-    const { path } = docsArguments.value;
-    const loaded = await loadSubjectContracts(docsArguments.value.package, context);
+    const loaded = await loadDocsSource(docsArguments.value, context);
 
     if (!loaded.success)
     {
       return loaded;
     }
 
-    const { origin } = loaded.value;
-    const document: BellResult<ContractsDocument> = path === null
-      ? { success: true, value: loaded.value.document }
-      : narrowToPath(loaded.value.document, path);
-
-    if (!document.success)
+    if (input.options.list)
     {
-      return document;
+      return { success: true, value: buildDocsListing(loaded.value) };
     }
 
-    const contracts = { origin: origin, path: path, document: document.value };
+    const contracts = loaded.value;
 
     if (format.value === null)
     {
@@ -241,7 +265,7 @@ export const docsCommand: Command<'docs', DocsResult> = {
     }
 
     const { extension, formatPage } = docsFiles[format.value];
-    const filePath = join(context.cwd, `${document.value.name}-${document.value.version}.${extension}`);
+    const filePath = join(context.cwd, `${contracts.document.name}-${contracts.document.version}.${extension}`);
     const saved = await saveNewFile({
       filePath: filePath,
       content: formatPage(buildDocsPage(contracts)),
@@ -258,6 +282,11 @@ export const docsCommand: Command<'docs', DocsResult> = {
   },
   blocks: (result) =>
   {
+    if ('entries' in result)
+    {
+      return listDocsPathBlocks(result);
+    }
+
     return result.file === null
       ? listDocsBlocks(buildDocsPage(result))
       : [buildStatus({ state: 'done', title: `Wrote ${basename(result.file)}`, lines: [result.file] })];
