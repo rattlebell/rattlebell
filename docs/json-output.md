@@ -905,6 +905,8 @@ The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-do
 
 With `--target`, the result names the `target` and checks the `compiler` for it. It omits `nativePrograms` and `keptPrograms`. A successful Mac check has the route `native`. The compiler check can fail even when the requested files are present.
 
+With [`--target aarch64-darwin --compiler <folder>`](/docs/building#with-a-compiler-from-a-folder), `compiler` still reports on the host. A separate `localCompiler` has `state` set to `ok` with the absolute `folderPath` and the `compiler` identity declared by the folder, or `problem` with an `error`. The identity comes from `VERSION` and has no registry verification. A problem with either the host or the folder gives exit status 1. Adding `--project` checks the store for package files alone.
+
 With [`--project --packages-only`](/docs/offline#prepare-an-offline-install), `isHealthy` depends on the project alone. The result omits `compiler`, `nativePrograms` and `keptPrograms`. When the project can be read, `project.isPackagesOnly` is `true`, `lockedToolchain` describes the lockfile, and only package documents and tarballs can appear in `missing`.
 
 With [`--project`](/docs/offline#check-what-is-missing), a separate part, `project`, checks for the files that `bell fetch` brings. If the check fails, the part holds `state` set to `problem` and an `error`. Otherwise it holds the following fields.

@@ -260,6 +260,8 @@ bell doctor --target x86_64-linux
 
 The Mac target checks Apple silicon, an arm64 Node.js, macOS 15 or later and Python 3.11 or later. It never contacts Docker. The Linux target checks the usual native or Docker route. Neither command starts a compiler. Add [`--project`](/docs/offline#check-what-is-missing) to check the files for that target too.
 
+If you have an [unpacked Mac compiler](/docs/building#with-a-compiler-from-a-folder), add `--compiler <folder>` to `bell doctor --target aarch64-darwin`. It checks the folder without starting any of its programs. With `--project`, the store check then covers only the files for a frozen offline install.
+
 For release availability on a Mac, run `bell toolchain ls` online. On a machine with another processor, the first build tests whether Docker runs x86-64 programs. Errors that stop all commands, such as a broken credentials file, stop this one too.
 
 Next, create your first project as [Getting started](/docs/getting-started) shows.

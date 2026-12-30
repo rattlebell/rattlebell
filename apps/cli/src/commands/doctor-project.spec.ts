@@ -14,6 +14,7 @@ import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.t
 import { specListedRelease, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
 import {
   createSpecCheckout,
   createSpecMachine,
@@ -40,7 +41,13 @@ const examineProject = async (
   const result = getSpecValue(
     await doctor.run(
       {
-        options: { 'project': true, 'packages-only': false, 'build-only': isBuildOnly, target: target },
+        options: {
+          'compiler': null,
+          'project': true,
+          'packages-only': false,
+          'build-only': isBuildOnly,
+          target: target,
+        },
         positionals: [],
       },
       context,
@@ -254,7 +261,10 @@ describe('bell doctor --project', () =>
   {
     const { machine } = await createSpecCheckout();
     const result = await doctor.run(
-      { options: { 'project': false, 'packages-only': false, 'build-only': true, 'target': null }, positionals: [] },
+      {
+        options: { 'compiler': null, 'project': false, 'packages-only': false, 'build-only': true, 'target': null },
+        positionals: [],
+      },
       machine.buildContext({ isOffline: false }),
     );
 
@@ -292,7 +302,7 @@ describe('bell doctor --project', () =>
   {
     const { machine } = await createSpecCheckout({ host: SPEC_CONTAINER_HOST, env: { PATH: '/nowhere' } });
     const options = { 'packages-only': true, 'build-only': false, 'target': null };
-    const input = { options: { ...options, project: true }, positionals: [] };
+    const input = { options: { ...options, project: true, compiler: null }, positionals: [] };
     const cold = getSpecValue(await doctor.run(input, machine.buildContext({ isOffline: false })));
 
     expect(cold.isHealthy).toBe(false);
@@ -336,12 +346,62 @@ describe('bell doctor --project', () =>
     {
       const { machine } = await createSpecCheckout({ host: SPEC_CONTAINER_HOST });
       const result = await doctor.run(
-        { options: { 'packages-only': true, 'build-only': build, target: target, project: project }, positionals: [] },
+        {
+          options: { 'packages-only': true, 'build-only': build, target: target, project: project, compiler: null },
+          positionals: [],
+        },
         machine.buildContext({ isOffline: false }),
       );
 
       expect(result).toMatchObject({ success: false, error: { code: 'invalid-request' } });
       expect(fakeRegistry.requests).toEqual([]);
+    },
+  );
+
+  it.each([true, false])(
+    'checks a local Mac compiler and just the offline packages with a project pin of %s',
+    async (pinned) =>
+    {
+      const { machine, folderPath } = await createSpecCheckout({
+        host: SPEC_MAC_HOST,
+        manifest: pinned ? specLockedAppManifest : { ...specLockedAppManifest, rattle: null },
+      });
+      const folder = await createSpecLocalCompiler();
+      const before = await readFile(join(folderPath, 'rattlebell.lock'));
+      const options = {
+        'target': 'aarch64-darwin',
+        'compiler': folder,
+        'project': true,
+        'build-only': false,
+        'packages-only': false,
+      };
+      const input = { options: options, positionals: [] };
+      const cold = getSpecValue(await doctor.run(input, machine.buildContext({ isOffline: false })));
+
+      expect(cold.isHealthy).toBe(false);
+      expect(cold.localCompiler).toMatchObject({ state: 'ok', folderPath: folder });
+      expect(cold.project).toMatchObject({
+        state: 'problem',
+        isPackagesOnly: true,
+        fetchCommand: 'bell fetch --no-offline --packages-only --registry https://r.test',
+        missing: [{ kind: 'document' }, { kind: 'document' }, { kind: 'tarball' }, { kind: 'tarball' }],
+      });
+      expect(fakeRegistry.requests).toEqual([]);
+
+      getSpecValue(
+        await fetchCommand.run(
+          { options: { 'packages-only': true, 'build-only': false, 'target': null }, positionals: [] },
+          machine.buildContext({ isOffline: false }),
+        ),
+      );
+      fakeRegistry.requests.splice(0);
+
+      const ready = getSpecValue(await doctor.run(input, machine.buildContext({ isOffline: true })));
+      expect(ready.project).toMatchObject({ state: 'ok', missing: [], fetchCommand: null });
+      expect(ready.isHealthy).toBe(true);
+      expect(doctor.exitStatus?.(ready)).toBe(0);
+      expect(fakeRegistry.requests).toEqual([]);
+      expect(await readFile(join(folderPath, 'rattlebell.lock'))).toEqual(before);
     },
   );
 

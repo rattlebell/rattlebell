@@ -221,6 +221,7 @@ What differs from a build without the option:
 If the registry has no toolchain for your Mac, you can use an unpacked `rattle-aarch64-macos` compiler from the Rattle Foundation. The `antt-aarch64-macos` archive contains only the proof checker.
 
 ```sh
+bell doctor --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 bell install
 bell build --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 bell run --target aarch64-darwin --compiler ~/rattle-aarch64-macos
@@ -230,7 +231,11 @@ A relative path starts in the folder where you run the command. The project stil
 
 **Use a compiler you trust.** The compiler and its driver run with your user rights. Check the archive against the digest from the source you trust before unpacking it. `bell` checks the layout, reads the version and commit from `VERSION`, and reports the folder it used. It cannot verify those claims against a registry record. A preview compiler may build a program that fails at startup.
 
-Only `bell build` and `bell run` with `--target aarch64-darwin` accept this option. It has no effect on the compiler that proves a project.
+The first command checks the host and the folder separately. It reads the layout, the program header and `VERSION` without starting the compiler. A successful folder check does not tell you whether the compiler will run or where it came from.
+
+Add `--project` to check the package files for an offline install too. With a local compiler, this needs only [package documents and tarballs](/docs/offline#prepare-an-offline-install). It requires neither a locked Mac build nor the registry's toolchain list.
+
+Only `bell doctor`, `bell build` and `bell run` with `--target aarch64-darwin` accept `--compiler`. It has no effect on the compiler that proves a project.
 
 ## Nothing of a package runs
 
