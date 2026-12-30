@@ -17,7 +17,7 @@ import { parseArgumentPackageName } from '../../lib/package-arguments.ts';
 import { addCommand } from '../add.ts';
 import { auditCommand } from '../audit.ts';
 import { capabilitiesCommand } from '../capabilities.ts';
-import { whyCommand } from '../why.ts';
+import { WHY_LIMIT_MAX, whyCommand } from '../why.ts';
 import { ENTRIES_MAX_COUNT } from './answer.ts';
 import { loadNamedPackage } from './named-package.ts';
 import { defineTool } from './tool.ts';
@@ -49,10 +49,13 @@ export const whyPackageTool = defineTool({
   input: {
     package: z.string().describe('A package of the lockfile, such as @acme/http, without a version.'),
     shortest: z.boolean().optional().describe('Return only the first shortest chain, as bell audit does.'),
+    limit: z.int().min(1).max(WHY_LIMIT_MAX).optional().describe(
+      'Stop after this many chains before pagination. hasMore says whether another chain exists. Leave out shortest.',
+    ),
   },
   takesTurn: false,
   plan: {
-    trustedKeys: ['projectName', 'name', 'locked', 'list', 'isUnsafe', 'shortestOnly'],
+    trustedKeys: ['projectName', 'name', 'locked', 'list', 'isUnsafe', 'shortestOnly', 'limit', 'hasMore'],
     list: {
       key: 'chains',
       trustedKeys: ['links'],
@@ -64,7 +67,7 @@ export const whyPackageTool = defineTool({
   run: async (input, context) =>
   {
     const explained = await whyCommand.run({
-      options: { shortest: input.shortest ?? false },
+      options: { shortest: input.shortest ?? false, limit: input.limit?.toString() ?? null },
       positionals: [input.package],
     }, context);
 

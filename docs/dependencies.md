@@ -59,6 +59,8 @@ my_app → serde 1.2.3 → itoa 0.4.0
 my_app → @acme/strings 2.1.0 → serde 1.2.3 → itoa 0.4.0
 ```
 
+To see a few explanations in the usual order, run `bell why itoa --limit 3`. It stops when it knows whether a fourth chain exists. Use this on projects where shared dependencies create many ways to reach the same package.
+
 For just one explanation, run `bell why itoa --shortest`. It follows a shortest chain without listing all the others, which can save time when many packages share dependencies. Where several chains are equally short, it takes the first by package name, the same one as `bell audit`.
 
 It reads only `rattlebell.json` and [rattlebell.lock](/docs/lockfile) and sends no request to the registry, so run `bell install` first. A name the lockfile does not hold fails with the error `not-in-graph`. With `--json`, the result holds the chains as data, each from a direct dependency of the project to the package, with the locked entry of each package.

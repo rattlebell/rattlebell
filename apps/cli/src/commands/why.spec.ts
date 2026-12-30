@@ -71,11 +71,15 @@ const arrangeInstalledProject = (): void =>
   arrangeProjectFiles({ project: project, lockfile: lockfile });
 };
 
-const runWhy = (positionals: string[], shortest = false): ReturnType<typeof whyCommand.run> =>
+const runWhy = (
+  positionals: string[],
+  shortest = false,
+  limit: string | null = null,
+): ReturnType<typeof whyCommand.run> =>
 {
   const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-  return whyCommand.run({ options: { shortest: shortest }, positionals: positionals }, spec.context);
+  return whyCommand.run({ options: { shortest: shortest, limit: limit }, positionals: positionals }, spec.context);
 };
 
 const runWhyChainNames = async (positionals: string[]): Promise<string[][]> =>
@@ -97,7 +101,10 @@ describe('bell why', () =>
     arrangeInstalledProject();
     const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
-    const outcome = await whyCommand.run({ options: { shortest: false }, positionals: ['serde'] }, spec.context);
+    const outcome = await whyCommand.run(
+      { options: { shortest: false, limit: null }, positionals: ['serde'] },
+      spec.context,
+    );
 
     expect(outcome).toEqual({
       success: true,
@@ -130,6 +137,101 @@ describe('bell why', () =>
     ]);
   });
 
+  it.each([1, 2, 3, 5, 6])('returns the first %i chains in the usual order and flags omitted chains', async (limit) =>
+  {
+    arrangeInstalledProject();
+    const all = getSpecValue(await runWhy(['itoa']));
+    const result = getSpecValue(await runWhy(['itoa'], false, String(limit)));
+
+    expect(result).toEqual({
+      ...all,
+      limit: limit,
+      hasMore: limit < all.chains.length,
+      chains: all.chains.slice(0, limit),
+    });
+    expect(loadInstalledProjectFiles).toHaveBeenLastCalledWith('/project/src', `bell why itoa --limit ${limit}`);
+
+    const { person, plain } = drawSpecResult(whyCommand, result);
+
+    for (const text of [person, plain])
+    {
+      expect(text.includes('More chains')).toBe(limit < all.chains.length);
+    }
+  });
+
+  it('keeps the limit for unreached entries and the retry command of a missing package', async () =>
+  {
+    arrangeInstalledProject();
+
+    expect(getSpecValue(await runWhy(['stale'], false, '2'))).toMatchObject({ chains: [], limit: 2, hasMore: false });
+    expect(getSpecError(await runWhy(['missing'], false, '2')).fix).toContain('bell why missing --limit 2');
+  });
+
+  it.each(['', '-2', '1.5', '0', 'NaN', '1000001'])(
+    'rejects a limit of "%s" before reading the lockfile',
+    async (limit) =>
+    {
+      expect(getSpecError(await runWhy(['itoa'], false, limit)).code).toBe('invalid-request');
+      expect(loadInstalledProjectFiles).not.toHaveBeenCalled();
+    },
+  );
+
+  it('takes either --limit or --shortest', async () =>
+  {
+    expect(getSpecError(await runWhy(['itoa'], true, '3')).message).toContain('--shortest');
+    expect(loadInstalledProjectFiles).not.toHaveBeenCalled();
+  });
+
+  it('counts repeated edges in the same order as the full answer', async () =>
+  {
+    const packages = {
+      start: buildLockedRegistryPackage('1.0.0', ['middle', 'middle']),
+      middle: buildLockedRegistryPackage('1.0.0', ['right', 'left']),
+      left: buildLockedRegistryPackage('1.0.0', ['leaf']),
+      right: buildLockedRegistryPackage('1.0.0', ['leaf']),
+      leaf: buildLockedRegistryPackage('1.0.0', []),
+    };
+    arrangeProjectFiles({
+      project: buildProject({ start: '^1.0.0' }),
+      lockfile: lockfileFormat2Schema.parse({ formatVersion: 2, packages: packages }),
+    });
+
+    const all = getSpecValue(await runWhy(['leaf']));
+    const limited = getSpecValue(await runWhy(['leaf'], false, '2'));
+
+    expect(limited.chains).toEqual(all.chains.slice(0, 2));
+    expect(limited.hasMore).toBe(true);
+  });
+
+  it('stops after the first few of many equally short chains', async () =>
+  {
+    const packages: Record<string, unknown> = { leaf: buildLockedRegistryPackage('1.0.0', []) };
+    const levels = 12;
+
+    for (let index = 0; index < levels; index++)
+    {
+      const next = index + 1;
+      const children = next === levels ? ['leaf'] : [`right${next}`, `left${next}`];
+      packages[`left${index}`] = buildLockedRegistryPackage('1.0.0', children);
+      packages[`right${index}`] = buildLockedRegistryPackage('1.0.0', children);
+    }
+
+    arrangeProjectFiles({
+      project: buildProject({ right0: '^1.0.0', left0: '^1.0.0' }),
+      lockfile: lockfileFormat2Schema.parse({ formatVersion: 2, packages: packages }),
+    });
+
+    const result = getSpecValue(await runWhy(['leaf'], false, '3'));
+
+    expect(result.hasMore).toBe(true);
+    expect(result.chains.map((chain) => chain.slice(-3).map((link) => link.name))).toEqual([
+      ['left10', 'left11', 'leaf'],
+      ['left10', 'right11', 'leaf'],
+      ['right10', 'left11', 'leaf'],
+    ]);
+    expect(result.chains.slice(0, 1)).toEqual(getSpecValue(await runWhy(['leaf'], true)).chains);
+  });
+
   it('finds and draws both branches after a long shared chain', async () =>
   {
     const names = Array.from({ length: 5000 }, (_, index) => `part${index}`);
@@ -154,6 +256,10 @@ describe('bell why', () =>
     const expected = ['left', 'right'].map((branch) => [...names, branch, 'leaf']);
 
     expect(result.chains.map((chain) => chain.map((link) => link.name))).toEqual(expected);
+    const limited = getSpecValue(await runWhy(['leaf'], false, '1'));
+
+    expect(limited.hasMore).toBe(true);
+    expect(limited.chains.map((chain) => chain.map((link) => link.name))).toEqual(expected.slice(0, 1));
     const paths = expected.map((chain) => chain.map((name) => `${name} 1.0.0`).join(' → '));
     expect(drawSpecPlain((reader) => whyCommand.blocks(result, reader))).toBe(
       `leaf 1.0.0 is in the graph of app through 2 chains\napp → ${paths.join('\napp → ')}\n`,
@@ -209,6 +315,33 @@ app → json 1.0.0 → itoa 0.4.0
     expect(await runWhyChainNames(['leaf'])).toEqual([['left', 'right', 'leaf']]);
     expect(getSpecValue(await runWhy(['leaf'], true)).chains).toEqual(getSpecValue(await runWhy(['leaf'])).chains);
     expect(await runWhyChainNames(['left'])).toEqual([['left']]);
+    const limited = getSpecValue(await runWhy(['leaf'], false, '1'));
+
+    expect(limited.chains).toEqual(getSpecValue(await runWhy(['leaf'])).chains);
+    expect(limited.hasMore).toBe(false);
+  });
+
+  it('finds a longer suffix when the shortest way to the target would revisit a package', async () =>
+  {
+    const packages = {
+      first: buildLockedRegistryPackage('1.0.0', ['leaf', 'middle']),
+      middle: buildLockedRegistryPackage('1.0.0', ['first', 'second']),
+      second: buildLockedRegistryPackage('1.0.0', ['middle', 'third']),
+      third: buildLockedRegistryPackage('1.0.0', ['last']),
+      last: buildLockedRegistryPackage('1.0.0', ['leaf']),
+      leaf: buildLockedRegistryPackage('1.0.0', []),
+    };
+    arrangeProjectFiles({
+      project: buildProject({ first: '^1.0.0' }),
+      lockfile: lockfileFormat2Schema.parse({ formatVersion: 2, packages: packages }),
+    });
+
+    const limited = getSpecValue(await runWhy(['leaf'], false, '2'));
+    expect(limited.chains.map((chain) => chain.map((link) => link.name))).toEqual([
+      ['first', 'leaf'],
+      ['first', 'middle', 'second', 'third', 'last', 'leaf'],
+    ]);
+    expect(limited.hasMore).toBe(false);
   });
 
   it('skips a direct dependency the lockfile holds no entry for', async () =>

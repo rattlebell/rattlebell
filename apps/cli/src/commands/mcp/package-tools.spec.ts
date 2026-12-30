@@ -64,6 +64,22 @@ describe('why_package', () =>
     expect(fakeRegistry.requests).toHaveLength(before);
   });
 
+  it('limits the number of chains separately from answer pagination', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+    const before = fakeRegistry.requests.length;
+    const answer = await runSpecTool({
+      machine: machine,
+      tool: whyPackageTool,
+      input: { package: 'geometry', limit: 1 },
+    });
+
+    expect(answer.document).toMatchObject({
+      result: { limit: 1, hasMore: false, chains: [{ links: [{ name: 'geometry' }] }] },
+    });
+    expect(fakeRegistry.requests).toHaveLength(before);
+  });
+
   it('answers not-in-graph for any other package', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
