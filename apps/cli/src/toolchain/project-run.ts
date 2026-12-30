@@ -69,7 +69,6 @@ import {
   installProofToolchain,
   toLockedRelease,
 } from './project-toolchain.ts';
-import { firstStrengthCompilerVersion, firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
@@ -455,7 +454,7 @@ const prepareRun = async <TToolchain extends UnpackedToolchain>(
     return { success: false, error: placeFault };
   }
 
-  const proofSystem = params.context.buildProofSystem({ route: params.route, commandText: params.commandText });
+  const proofSystem = await params.context.buildProofSystem({ route: params.route, commandText: params.commandText });
 
   return {
     success: true,
@@ -759,6 +758,8 @@ export const openBuildRun = async (params: TargetedRunParams): Promise<BellResul
 // As openBuildRun, since tests need no proof kit, with a compiler that can run them.
 export const openTestRun = async (params: RunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
+  const { firstTestingCompilerVersion } = await import('./proof-system.ts');
+
   return openRun({
     ...params,
     target: PROVING_COMPILER_TARGET,
@@ -953,6 +954,8 @@ export const openProofRun = async (params: RunParams): Promise<BellResult<Opened
 
 export const openStrengthRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
+  const { firstStrengthCompilerVersion } = await import('./proof-system.ts');
+
   return openRun({ ...params, ...proofSteps, firstCompilerVersion: firstStrengthCompilerVersion });
 };
 

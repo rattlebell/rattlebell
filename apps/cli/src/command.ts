@@ -154,7 +154,7 @@ export type CommandContext = {
   // Where the links of kept programs go, an absolute path.
   commandFolderPath: string;
   // The proof system as it runs on the route; commandText is the command an error of the route runs again.
-  buildProofSystem: (params: { route: CompilerRoute; commandText: CompilerCommandText; }) => ProofSystem;
+  buildProofSystem: (params: { route: CompilerRoute; commandText: CompilerCommandText; }) => Promise<ProofSystem>;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.
   host: {
     platform: string;

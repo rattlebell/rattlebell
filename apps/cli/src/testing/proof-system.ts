@@ -254,7 +254,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     {
       starts.push(start);
 
-      return proofSystem;
+      return Promise.resolve(proofSystem);
     },
     starts: starts,
     proofRuns: proofRuns,

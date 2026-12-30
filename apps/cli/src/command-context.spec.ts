@@ -73,7 +73,13 @@ it('loads the project schemas, stores and registry client only when a command ne
 
   // A command that uses both project files. Leave out the name so it stops before reading the current folder.
   expect((await runSpecBell({ ...params, argv: ['why', '--offline'] })).exitStatus).toBe(1);
-  expect(loaded).toEqual(
-    new Set(['registry client', 'compiler store', 'proof system', 'lockfile schema', 'manifest schema']),
-  );
+  expect(loaded).toEqual(new Set(['registry client', 'compiler store', 'lockfile schema', 'manifest schema']));
+
+  // Listing programs shares the run command with builds, but needs no compiler.
+  expect((await runSpecBell({ ...params, argv: ['run', '--list', '--offline'] })).exitStatus).toBe(1);
+  expect(loaded.has('proof system')).toBe(false);
+
+  // The oldest compiler that runs tests is a property of the proof system.
+  expect((await runSpecBell({ ...params, argv: ['test', '--offline'] })).exitStatus).toBe(1);
+  expect(loaded.has('proof system')).toBe(true);
 });

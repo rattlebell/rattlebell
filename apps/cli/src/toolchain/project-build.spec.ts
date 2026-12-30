@@ -44,7 +44,7 @@ const loadSpecBuildError = async (answer: BellResult<BuildOutcome>): Promise<Bel
   const { compiler } = specLockedRelease;
 
   const built = await buildPrograms({
-    proofSystem: specProofSystem.buildProofSystem({
+    proofSystem: await specProofSystem.buildProofSystem({
       route: { kind: 'native', pythonPath: '/usr/bin/python3' },
       commandText: 'bell run',
     }),
