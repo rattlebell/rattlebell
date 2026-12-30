@@ -92,6 +92,8 @@ export type PassedOverPackage = {
 export type Resolution = {
   // Without the toolchain, which the caller settled before.
   lockfile: LockfileFormat2;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
   // By name; a name that passed over no version stands not in it.
   passedOver: PassedOverPackage[];
   // null when the minimum release age kept no newer proved version out, or when no graph with one was found.
@@ -170,6 +172,8 @@ type Decision = {
 type VersionSearchResolved = {
   kind: 'resolved';
   decisions: Map<PackageName, Decision>;
+  // Every range on a package of the graph.
+  requirements: RangeRequirement[];
   // By name; a name that passed over no version stands not in it.
   passedOver: PassedOverPackage[];
 };
@@ -1056,6 +1060,7 @@ const searchVersions = async (context: SearchContext, readAhead = false): Promis
   return {
     kind: 'resolved',
     decisions: outcome.decisions,
+    requirements: outcome.requirements,
     passedOver: listPassedOverPackages({
       context: context,
       decisions: outcome.decisions,
@@ -1429,6 +1434,7 @@ export const resolveDependencies = async (params: ResolutionInputs): Promise<Bel
         success: true,
         value: {
           lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: search.decisions }),
+          requirements: search.requirements,
           passedOver: search.passedOver,
           releaseAgeHold: await loadReleaseAgeHold(context, search.decisions),
         },

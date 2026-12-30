@@ -383,7 +383,7 @@ const addFailedProofDependency = async (params: {
         };
       }
 
-      return resolveInstall(released, young);
+      return resolveInstall({ released: released, young: young });
     },
   });
 
@@ -439,7 +439,7 @@ const addPathDependency = async (context: CommandContext, folder: string): Promi
 
       return { ...cleared, dependencies: { ...cleared.dependencies, [name]: dependency } };
     },
-    planInstall: (_, resolveInstall) => resolveInstall(new Set(), { kind: 'wait' }),
+    planInstall: (_, resolveInstall) => resolveInstall({ released: new Set(), young: { kind: 'wait' } }),
   });
 
   if (!installed.success)
@@ -570,7 +570,7 @@ export const addCommand: Command<'add', AddResult> = {
       },
       planInstall: async (_, resolveInstall) =>
       {
-        const plan = await resolveInstall(released, young);
+        const plan = await resolveInstall({ released: released, young: young });
 
         if (!plan.success)
         {

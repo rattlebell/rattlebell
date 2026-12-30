@@ -13,7 +13,7 @@ export type LoadedContracts = {
 // not-found: it does not know the version, or serves no contracts at all.
 export type UnservedContractsCause = 'offline' | 'pending' | 'none' | 'not-found';
 
-type ServedContractsServed = {
+export type ServedContractsServed = {
   kind: 'served';
   contracts: LoadedContracts;
 };

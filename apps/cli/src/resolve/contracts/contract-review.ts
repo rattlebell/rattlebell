@@ -1,10 +1,15 @@
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
 
-import type { UnservedContractsCause } from '../loaded-contracts.ts';
+import type { ServedContracts, ServedContractsServed, UnservedContractsCause } from '../loaded-contracts.ts';
 import type { PackageComparisonCompared, PackageComparisonNotCompared } from './versions-comparison.ts';
+
+import { DIFF_COMMAND_TEXT, formatDiffCommand } from './diff-command.ts';
+import { compareLoadedContracts } from './versions-comparison.ts';
 
 type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
   // The version without contracts, the earlier one where both lack them.
@@ -15,11 +20,16 @@ type ReviewComparisonNotCompared = PackageComparisonNotCompared & {
   fix: string;
 };
 
-// A registry package that goes from one version to another.
-export type ReviewedPackage = {
+export type PackageMove = {
   name: PackageName;
   previousVersion: Version;
   version: Version;
+};
+
+// A registry package that goes from one version to another.
+export type ReviewedPackage = PackageMove & {
+  // Shows every change, and builds what the registry lacks. A result holds no registry, which the call can need.
+  diffCommand: string;
   comparison: PackageComparisonCompared | ReviewComparisonNotCompared;
 };
 
@@ -38,4 +48,134 @@ export const isWeakerMove = ({ comparison }: ReviewedPackage): boolean =>
     case 'not-compared':
       return true;
   }
+};
+
+// Whether no version of the package can be compared, since the one it leaves has no contracts.
+export const isPreviousVersionMissing = ({ comparison, previousVersion }: ReviewedPackage): boolean =>
+{
+  return comparison.kind === 'not-compared' && comparison.missingVersion === previousVersion;
+};
+
+const formatUnservedReason = (
+  cause: Exclude<UnservedContractsCause, 'offline'>,
+  versionText: string,
+): string =>
+{
+  switch (cause)
+  {
+    case 'pending':
+      return `The registry has not made the contracts of ${versionText} yet.`;
+    case 'none':
+      return `The registry holds no contracts of ${versionText}.`;
+    case 'not-found':
+      return `The registry knows no contracts of ${versionText}.`;
+  }
+};
+
+const buildNotServedComparison = (params: {
+  name: PackageName;
+  missingVersion: Version;
+  cause: UnservedContractsCause;
+  diffCommand: string;
+}): ReviewComparisonNotCompared =>
+{
+  // One text for every package, so a report names it once.
+  if (params.cause === 'offline')
+  {
+    return {
+      kind: 'not-compared',
+      missingVersion: params.missingVersion,
+      cause: params.cause,
+      reason: 'This run is offline, so nobody asked the registry for the contracts.',
+      fix:
+        `Once the network is there, compare the two versions of each package with \`${DIFF_COMMAND_TEXT} <name>@<version> <name>@<version>\`.`,
+    };
+  }
+
+  return {
+    kind: 'not-compared',
+    missingVersion: params.missingVersion,
+    cause: params.cause,
+    reason: formatUnservedReason(params.cause, formatPackageVersionDisplayName(params.name, params.missingVersion)),
+    fix: `Run \`${params.diffCommand}\`, which builds the contracts the registry lacks.`,
+  };
+};
+
+const readSide = (params: {
+  name: PackageName;
+  version: Version;
+  answer: BellResult<ServedContracts>;
+  diffCommand: string;
+}): ServedContractsServed | ReviewComparisonNotCompared =>
+{
+  if (!params.answer.success)
+  {
+    return {
+      kind: 'not-compared',
+      missingVersion: params.version,
+      cause: 'request-failed',
+      reason: params.answer.error.message,
+      fix: params.answer.error.fix,
+    };
+  }
+
+  switch (params.answer.value.kind)
+  {
+    case 'served':
+      return params.answer.value;
+    case 'not-served':
+      return buildNotServedComparison({
+        name: params.name,
+        missingVersion: params.version,
+        cause: params.answer.value.cause,
+        diffCommand: params.diffCommand,
+      });
+  }
+};
+
+const compareSides = (
+  before: ServedContractsServed | ReviewComparisonNotCompared,
+  after: ServedContractsServed | ReviewComparisonNotCompared,
+): ReviewedPackage['comparison'] =>
+{
+  if (before.kind === 'not-compared')
+  {
+    return before;
+  }
+
+  if (after.kind === 'not-compared')
+  {
+    return after;
+  }
+
+  return { kind: 'compared', ...compareLoadedContracts(before.contracts, after.contracts) };
+};
+
+export const reviewPackageMove = (params: {
+  move: PackageMove;
+  // What the registry said of each of the two versions.
+  before: BellResult<ServedContracts>;
+  after: BellResult<ServedContracts>;
+  // The value of --registry a call needs, null for none.
+  registry: string | null;
+}): ReviewedPackage =>
+{
+  const { name, previousVersion, version } = params.move;
+  const diffCommand = formatDiffCommand({
+    name: name,
+    before: previousVersion,
+    after: version,
+    registry: params.registry,
+  });
+
+  return {
+    name: name,
+    previousVersion: previousVersion,
+    version: version,
+    diffCommand: diffCommand,
+    comparison: compareSides(
+      readSide({ name: name, version: previousVersion, answer: params.before, diffCommand: diffCommand }),
+      readSide({ name: name, version: version, answer: params.after, diffCommand: diffCommand }),
+    ),
+  };
 };

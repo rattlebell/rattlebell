@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+
+import type { HiddenVersions } from '../resolve/hidden-versions.ts';
+import type { ReviewedInstallPlan } from './plan-without-weaker-contracts.ts';
+
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+
+import { buildSpecLostClause, buildSpecReviewedPackage } from '../resolve/contracts/contract-review.fixtures.ts';
+import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
+import { buildSpecContractsDocument, serveSpecContracts } from '../testing/contracts.ts';
+import {
+  buildLockedRegistryPackage,
+  buildSpecLockfile,
+  buildSpecManifest,
+  buildSpecPackageDocument,
+  toSpecName,
+} from '../testing/dependency-commands.ts';
+import { buildSpecDocumentLoader, specDocumentError } from '../testing/resolver-world.ts';
+import { createServedContractsReader } from '../toolchain/served-contracts.ts';
+import { planWithoutWeakerContracts } from './plan-without-weaker-contracts.ts';
+
+const lockedJson = { name: 'json', version: '1.0.0' };
+
+const weakerPlan: ReviewedInstallPlan = {
+  manifest: buildSpecManifest({ json: '^1.0.0' }),
+  lockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
+  requirements: [],
+  passedOver: [],
+  releaseAgeHold: null,
+  contracts: {
+    packages: [
+      buildSpecReviewedPackage(
+        { name: 'json', previousVersion: '1.0.0', version: '1.2.0' },
+        [buildSpecLostClause('json::parse')],
+      ),
+    ],
+  },
+};
+
+// The first plan takes json 1.2.0, which weakens; the next one fails with the error.
+const planWithFailingRound = (
+  error: BellError,
+): { planned: ReturnType<typeof planWithoutWeakerContracts>; rounds: HiddenVersions[]; } =>
+{
+  const { context } = buildFakeRegistrySpecContext({});
+  const rounds: HiddenVersions[] = [];
+  const planned = planWithoutWeakerContracts({
+    source: { reader: createServedContractsReader(context), registry: null },
+    loadDocument: buildSpecDocumentLoader([buildSpecPackageDocument('json', ['1.0.0', '1.1.0', '1.2.0'])]),
+    now: context.now(),
+    previousLockfile: buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') }),
+    loadReviewedPlan: (hiddenVersions): Promise<BellResult<ReviewedInstallPlan>> =>
+    {
+      rounds.push(hiddenVersions);
+
+      return Promise.resolve(
+        rounds.length === 1 ? { success: true, value: weakerPlan } : { success: false, error: error },
+      );
+    },
+    updateOptions: {},
+    unrestrictedCommand: 'bell update',
+  });
+
+  return { planned: planned, rounds: rounds };
+};
+
+describe('planWithoutWeakerContracts', () =>
+{
+  beforeEach(() =>
+  {
+    fakeRegistry.reset();
+    serveSpecContracts(lockedJson, buildSpecContractsDocument(lockedJson));
+    serveSpecContracts({ name: 'json', version: '1.1.0' }, null);
+  });
+
+  it('says after a search that gave up that a graph may still exist', async () =>
+  {
+    const { planned, rounds } = planWithFailingRound({
+      code: 'resolution-gave-up',
+      message: 'The search gave up.',
+      fix: 'Narrow a range.',
+    });
+
+    expect(await planned).toEqual({
+      success: false,
+      error: {
+        code: 'resolution-conflict',
+        message:
+          'With --no-weaker-contracts, the search for versions that fit together gave up, so a set of them may still exist. The option held back for their contracts: json 1.2.0, json 1.1.0.',
+        fix: 'Run `bell update` without the option, which takes the newest versions and warns of each weaker contract.',
+      },
+    });
+    expect(rounds).toEqual([new Map(), new Map([[toSpecName('json'), new Set(['1.2.0', '1.1.0'])]])]);
+  });
+
+  it.each<BellError>([
+    specDocumentError,
+    { code: 'integrity-mismatch', message: 'The archive differs.', fix: 'Report it.' },
+  ])('passes on $code as it stands', async (error) =>
+  {
+    expect(await planWithFailingRound(error).planned).toEqual({ success: false, error: error });
+  });
+});
