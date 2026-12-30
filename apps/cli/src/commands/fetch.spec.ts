@@ -30,6 +30,7 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   createSpecCheckout,
   createSpecMachine,
+  lockSpecMacToolchain,
   serveSpecLockedApp,
   specLockedAppManifest,
 } from '../testing/locked-project.ts';
@@ -42,7 +43,6 @@ import {
 } from '../testing/served-answers.ts';
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { fetchCommand } from './fetch.ts';
-import { toolchainInstallCommand } from './toolchain.ts';
 
 const NOT_FOUND: BellError = { code: 'not-found', message: 'There is no package geometry.', fix: 'Check the name.' };
 
@@ -69,20 +69,6 @@ const runFetchOn = (
 ): Promise<BellResult<FetchResult>> =>
 {
   return runFetch(machine.buildContext({ isOffline: false }), isBuildOnly, target);
-};
-
-// Locks the toolchain for a Mac beside the one of the pin, as another machine did.
-const lockMacToolchain = async (folderPath: string): Promise<void> =>
-{
-  const otherMachine = await createSpecMachine({ cwd: folderPath });
-
-  getSpecValue(
-    await toolchainInstallCommand.run(
-      { options: { 'target': 'aarch64-darwin', 'proof-kit': false, 'frozen-lockfile': null }, positionals: [] },
-      otherMachine.buildContext({ isOffline: false }),
-    ),
-  );
-  fakeRegistry.requests.splice(0);
 };
 
 const archivePaths = [specListedRelease, specListedMacBuild].flatMap((toolchain) =>
@@ -119,7 +105,7 @@ describe('fetchCommand', () =>
       host: SPEC_CONTAINER_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
     const lockfile = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
     const manifest = await readFile(join(folderPath, 'rattlebell.json'), 'utf8');
     const before = await readdir(folderPath, { recursive: true });
@@ -168,7 +154,7 @@ describe('fetchCommand', () =>
   it('can stage the Mac build on Linux without downloading the Linux archives', async () =>
   {
     const { folderPath, machine } = await createSpecCheckout();
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     expect(getSpecValue(await runFetchOn(machine, false, 'aarch64-darwin'))).toMatchObject({
       toolchain: null,
@@ -192,7 +178,7 @@ describe('fetchCommand', () =>
       host: SPEC_MAC_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     expect(getSpecValue(await runFetchOn(machine, true, 'x86_64-linux'))).toMatchObject({
       target: 'x86_64-linux',
@@ -469,7 +455,7 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
       host: SPEC_MAC_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     const fetched = getSpecValue(await runFetchOn(machine, true));
 
@@ -490,7 +476,7 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
       host: SPEC_MAC_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     const fetched = getSpecValue(await runFetchOn(machine));
 
@@ -572,7 +558,7 @@ echo "x86.cpu_features.features[0x1].active[0x1]=0x218c0329"`);
   it('brings a Mac without Docker the toolchain for it, which needs no Docker', async () =>
   {
     const { folderPath, machine } = await createSpecCheckout({ host: SPEC_MAC_HOST, env: { PATH: '/nowhere' } });
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     expect(getSpecError(await runFetchOn(machine)).code).toBe('docker-not-found');
     expect(listArchiveRequests()).toEqual([buildCompilerArchivePath(getCompilerArchives(specListedMacBuild).build)]);
@@ -581,7 +567,7 @@ echo "x86.cpu_features.features[0x1].active[0x1]=0x218c0329"`);
   it('brings no toolchain for a Mac to another machine', async () =>
   {
     const { folderPath, machine } = await createSpecCheckout();
-    await lockMacToolchain(folderPath);
+    await lockSpecMacToolchain(folderPath);
 
     expect(getSpecValue(await runFetchOn(machine)).macToolchain).toBeNull();
     expect(listArchiveRequests()).toHaveLength(2);

@@ -249,6 +249,15 @@ To check the nearest project too, run [`bell doctor --project`](/docs/offline#ch
 
 If you only need to build and test, `bell doctor --project --build-only` checks the same files as [bell fetch --build-only](/docs/offline#prepare-for-offline-builds-and-tests).
 
+To check the requirements for one compiler, give its target. This leaves out the checks of published programs and global commands. You can run it outside a project.
+
+```sh
+bell doctor --target aarch64-darwin
+bell doctor --target x86_64-linux
+```
+
+The Mac target checks Apple silicon, an arm64 Node.js, macOS 15 or later and Python 3.11 or later. It never contacts Docker. The Linux target checks the usual native or Docker route. Neither command starts a compiler. Add [`--project`](/docs/offline#check-what-is-missing) to check the files for that target too.
+
 For release availability on a Mac, run `bell toolchain ls` online. On a machine with another processor, the first build tests whether Docker runs x86-64 programs. Errors that stop all commands, such as a broken credentials file, stop this one too.
 
 Next, create your first project as [Getting started](/docs/getting-started) shows.

@@ -21,6 +21,7 @@ import { listFolderEntries, loadRealPath } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
+import { parseFetchTarget } from '../resolve/build-target.ts';
 import { findMacHostFault, findNativeProgramMachine, formatPythonNotice, pythonToMacRoute } from '../toolchain/host.ts';
 import { loadCompilerRoute } from '../toolchain/project-run.ts';
 import { buildStorageBlocks, loadProjectStorage } from './doctor-project.ts';
@@ -87,51 +88,20 @@ type KeptProgramsReportRead = {
 
 type KeptProgramsReport = KeptProgramsReportRead | DoctorProblem;
 
-export type DoctorResult = {
+type DoctorScope =
+  | { target: CompilerTarget; nativePrograms?: never; keptPrograms?: never; }
+  | { target?: never; nativePrograms: NativeProgramsReport; keptPrograms: KeptProgramsReport; };
+
+export type DoctorResult = DoctorScope & {
   isHealthy: boolean;
   bellVersion: Version;
   machine: { platform: string; arch: string; };
   compiler: CompilerReport;
-  nativePrograms: NativeProgramsReport;
-  keptPrograms: KeptProgramsReport;
   project?: ProjectStorage | DoctorProblem;
 };
 
 // The major version of the kernel of macOS 15.
 const MAC_MIN_KERNEL_VERSION = 24;
-
-const loadCompilerReport = async (context: CommandContext): Promise<CompilerReport> =>
-{
-  const route = await loadCompilerRoute(
-    {
-      context: {
-        ...context,
-        // So nobody is asked to open Docker.
-        askPerson: null,
-        report: () =>
-        {
-          // The note of the report says what the route has to say.
-        },
-      },
-      commandText: 'bell build',
-      target: 'x86_64-linux',
-    },
-    context.cwd,
-  );
-
-  if (!route.success)
-  {
-    return { state: 'problem', error: route.error };
-  }
-
-  const pythonFault = route.value.kind === 'container' ? route.value.pythonFault : null;
-
-  return {
-    state: 'ok',
-    route: route.value.kind,
-    note: pythonFault === null ? null : formatPythonNotice(pythonFault, 'bell build'),
-  };
-};
 
 // Null also for a release nobody can read.
 const findMacReleaseFault = (systemRelease: string): BellError | null =>
@@ -148,6 +118,55 @@ const findMacReleaseFault = (systemRelease: string): BellError | null =>
     message:
       `The Rattle compiler for a Mac needs macOS 15 or later, and this Mac runs an older one, with Darwin ${systemRelease}.`,
     fix: 'Update macOS. Until then, `bell build` without --target builds for x86-64 Linux in Docker.',
+  };
+};
+
+const loadCompilerReport = async (
+  context: CommandContext,
+  systemRelease: string,
+  target: CompilerTarget | null,
+): Promise<CompilerReport> =>
+{
+  const commandText = target === 'aarch64-darwin' ? 'bell build --target aarch64-darwin' : 'bell build';
+
+  if (target === 'aarch64-darwin')
+  {
+    const fault = findMacHostFault(context.host, commandText) ?? findMacReleaseFault(systemRelease);
+
+    if (fault !== null)
+    {
+      return { state: 'problem', error: fault };
+    }
+  }
+
+  const route = await loadCompilerRoute(
+    {
+      context: {
+        ...context,
+        // So nobody is asked to open Docker.
+        askPerson: null,
+        report: () =>
+        {
+          // The note of the report says what the route has to say.
+        },
+      },
+      commandText: commandText,
+      target: target ?? 'x86_64-linux',
+    },
+    context.cwd,
+  );
+
+  if (!route.success)
+  {
+    return { state: 'problem', error: route.error };
+  }
+
+  const pythonFault = route.value.kind === 'container' ? route.value.pythonFault : null;
+
+  return {
+    state: 'ok',
+    route: route.value.kind,
+    note: pythonFault === null ? null : formatPythonNotice(pythonFault, 'bell build'),
   };
 };
 
@@ -320,6 +339,26 @@ const loadKeptProgramsReport = async (context: CommandContext): Promise<KeptProg
   };
 };
 
+// A target asks only about building for that platform. Published and globally kept programs have their own route.
+const loadDoctorScope = async (
+  context: CommandContext,
+  systemRelease: string,
+  target: CompilerTarget | null,
+): Promise<DoctorScope> =>
+{
+  if (target !== null)
+  {
+    return { target: target };
+  }
+
+  const [nativePrograms, keptPrograms] = await Promise.all([
+    loadNativeProgramsReport(context, systemRelease),
+    loadKeptProgramsReport(context),
+  ]);
+
+  return { nativePrograms: nativePrograms, keptPrograms: keptPrograms };
+};
+
 const buildProblemBlock = (title: string, error: BellError): Block =>
 {
   return buildStatus({
@@ -467,11 +506,13 @@ const buildKeptProgramsBlocks = (keptPrograms: KeptProgramsReport): Block[] =>
 const loadProjectReport = async (
   context: CommandContext,
   compiler: CompilerReport,
+  target: CompilerTarget | null,
   isBuildOnly: boolean,
 ): Promise<ProjectStorage | DoctorProblem> =>
 {
   const storage = await loadProjectStorage({
     context: context,
+    target: target,
     usesDocker: compiler.state === 'ok' && compiler.route === 'container',
     isBuildOnly: isBuildOnly,
   });
@@ -479,7 +520,7 @@ const loadProjectReport = async (
   return storage.success ? storage.value : { state: 'problem', error: storage.error };
 };
 
-const buildProjectBlocks = (project: DoctorResult['project']): Block[] =>
+const buildProjectBlocks = (project: DoctorResult['project'], target: CompilerTarget | undefined): Block[] =>
 {
   if (project === undefined)
   {
@@ -488,7 +529,7 @@ const buildProjectBlocks = (project: DoctorResult['project']): Block[] =>
 
   return 'error' in project
     ? [buildProblemBlock('The project could not be checked', project.error)]
-    : buildStorageBlocks(project);
+    : buildStorageBlocks(project, target);
 };
 
 // Takes the release of the system as node:os names it, such as 24.6.0 for the Darwin of macOS 15.6.
@@ -497,6 +538,13 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
   return {
     run: async (input, context) =>
     {
+      const target = parseFetchTarget(input.options.target);
+
+      if (!target.success)
+      {
+        return target;
+      }
+
       const isBuildOnly = input.options['build-only'];
 
       if (isBuildOnly && !input.options.project)
@@ -509,34 +557,39 @@ export const buildDoctorCommand = (systemRelease: string): Command<'doctor', Doc
 
       context.report({ kind: 'activity', label: 'Checking this machine', progress: null });
 
-      const [compiler, nativePrograms, keptPrograms] = await Promise.all([
-        loadCompilerReport(context),
-        loadNativeProgramsReport(context, systemRelease),
-        loadKeptProgramsReport(context),
+      const [compiler, scope] = await Promise.all([
+        loadCompilerReport(context, systemRelease, target.value),
+        loadDoctorScope(context, systemRelease, target.value),
       ]);
-      const project = input.options.project ? await loadProjectReport(context, compiler, isBuildOnly) : null;
+      const project = input.options.project
+        ? await loadProjectReport(context, compiler, target.value, isBuildOnly)
+        : null;
 
       return {
         success: true,
         value: {
-          isHealthy: [compiler, nativePrograms, keptPrograms, project].every((report) => report?.state !== 'problem'),
+          isHealthy: [compiler, scope.nativePrograms, scope.keptPrograms, project].every((report) =>
+            report?.state !== 'problem'
+          ),
           bellVersion: context.bellVersion,
           machine: { platform: context.host.platform, arch: context.host.arch },
           compiler: compiler,
-          nativePrograms: nativePrograms,
-          keptPrograms: keptPrograms,
+          ...scope,
           ...(project === null ? {} : { project: project }),
         },
       };
     },
     blocks: (result) =>
     {
+      const target = result.target === undefined ? '' : ` for ${result.target}`;
+
       return [
-        buildNote(`bell ${result.bellVersion} on ${result.machine.platform}/${result.machine.arch}`),
+        buildNote(`bell ${result.bellVersion} on ${result.machine.platform}/${result.machine.arch}${target}`),
         buildCompilerBlock(result.compiler),
-        buildNativeProgramsBlock(result.nativePrograms),
-        ...buildKeptProgramsBlocks(result.keptPrograms),
-        ...buildProjectBlocks(result.project),
+        ...(result.target === undefined
+          ? [buildNativeProgramsBlock(result.nativePrograms), ...buildKeptProgramsBlocks(result.keptPrograms)]
+          : []),
+        ...buildProjectBlocks(result.project, result.target),
       ];
     },
     exitStatus: (result) => result.isHealthy ? 0 : 1,

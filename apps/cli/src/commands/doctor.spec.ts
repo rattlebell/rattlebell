@@ -9,7 +9,12 @@ import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 import type { DoctorResult } from './doctor.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson, SPEC_MAC_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import {
+  buildSpecPerson,
+  SPEC_CONTAINER_HOST,
+  SPEC_MAC_HOST,
+  SPEC_SUPPORTED_HOST,
+} from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { createSpecDocker } from '../testing/docker.ts';
@@ -38,7 +43,7 @@ const examine = async (context: CommandContext, systemRelease = MACOS_15_RELEASE
 {
   const command = buildDoctorCommand(systemRelease);
   const result = getSpecValue(
-    await command.run({ options: { 'project': false, 'build-only': false }, positionals: [] }, context),
+    await command.run({ options: { 'project': false, 'build-only': false, 'target': null }, positionals: [] }, context),
   );
 
   expect(result).not.toHaveProperty('project');
@@ -160,7 +165,7 @@ describe('the compiler in bell doctor', () =>
 
     expect(result.compiler).toMatchObject({ state: 'problem', error: { code: 'docker-not-running' } });
     expect(plain).toContain('orb start');
-    expect(result.nativePrograms.state).toBe('ok');
+    expect(result.nativePrograms?.state).toBe('ok');
     expect(exitStatus).toBe(1);
     expect(person.questions).toEqual([]);
   });
@@ -185,6 +190,90 @@ describe('the compiler in bell doctor', () =>
 
     expect(result.compiler).toMatchObject({ state: 'problem', error: { code: 'host-unsupported' } });
     expect(result.nativePrograms).toMatchObject({ state: 'unsupported', fix: null });
+  });
+});
+
+describe('bell doctor --target', () =>
+{
+  const examineTarget = async (context: CommandContext, target: string, release = MACOS_15_RELEASE) =>
+  {
+    const command = buildDoctorCommand(release);
+    const result = getSpecValue(
+      await command.run({
+        options: { 'target': target, 'project': false, 'build-only': false },
+        positionals: [],
+      }, context),
+    );
+
+    return { result: result, status: command.exitStatus?.(result), ...drawSpecResult(command, result) };
+  };
+
+  it('checks a native Mac build without a project, Docker or a scan of kept programs', async () =>
+  {
+    const context = await setUpHost(SPEC_MAC_HOST, '/nowhere');
+    const { result, status, plain } = await examineTarget(context, 'aarch64-darwin');
+
+    expect(result).toMatchObject({
+      target: 'aarch64-darwin',
+      isHealthy: true,
+      compiler: { state: 'ok', route: 'native', note: null },
+    });
+    expect(result).not.toHaveProperty('nativePrograms');
+    expect(result).not.toHaveProperty('keptPrograms');
+    expect(result).not.toHaveProperty('project');
+    expect(status).toBe(0);
+    expect(plain).toContain('aarch64-darwin');
+    expect(plain).not.toContain('Docker');
+  });
+
+  it.each<{ host: Partial<CommandContext['host']>; release: string; message: string; }>([
+    { host: { arch: 'x64' }, release: MACOS_15_RELEASE, message: 'Node.js for arm64' },
+    { host: { platform: 'linux', arch: 'x64' }, release: '6.12.0', message: 'linux/x64' },
+    { host: {}, release: MACOS_14_RELEASE, message: 'needs macOS 15 or later' },
+    {
+      host: { loadPythonProbe: () => Promise.resolve({ kind: 'missing' }) },
+      release: MACOS_15_RELEASE,
+      message: 'python3',
+    },
+    {
+      host: { loadPythonProbe: () => Promise.resolve({ kind: 'too-old', versionText: '3.10.12' }) },
+      release: MACOS_15_RELEASE,
+      message: '3.10.12',
+    },
+  ])('reports a Mac prerequisite with $message', async ({ host, release, message }) =>
+  {
+    const context = await setUpHost({ ...SPEC_MAC_HOST, ...host }, '/nowhere');
+    const { result, status, plain } = await examineTarget(context, 'aarch64-darwin', release);
+
+    expect(result).toMatchObject({
+      target: 'aarch64-darwin',
+      isHealthy: false,
+      compiler: { state: 'problem', error: { code: 'host-unsupported' } },
+    });
+    expect(status).toBe(1);
+    expect(plain).toContain(message);
+    expect(plain).not.toContain('docker-not-found');
+  });
+
+  it('checks the Linux compiler in Docker without requiring a Python on the Mac', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const context = await setUpHost(SPEC_CONTAINER_HOST, docker.folderPath);
+    const { result, status } = await examineTarget(context, 'x86_64-linux');
+
+    expect(result).toMatchObject({ target: 'x86_64-linux', compiler: { state: 'ok', route: 'container' } });
+    expect(status).toBe(0);
+  });
+
+  it('rejects an unknown target before probing this machine', async () =>
+  {
+    const context = await setUpHost(SPEC_CONTAINER_HOST, '/nowhere');
+    const answer = await buildDoctorCommand(MACOS_15_RELEASE).run({
+      options: { 'target': 'unknown', 'project': false, 'build-only': false },
+      positionals: [],
+    }, context);
+
+    expect(answer).toMatchObject({ success: false, error: { code: 'invalid-request' } });
   });
 });
 
@@ -234,7 +323,7 @@ describe('a Mac in bell doctor', () =>
   {
     const { result, exitStatus, plain } = await examineMac({ arch: 'x64' }, MACOS_15_RELEASE);
 
-    expect(result.nativePrograms.state).toBe('unsupported');
+    expect(result.nativePrograms?.state).toBe('unsupported');
     expect(plain).toContain('This machine cannot run published programs natively');
     expect(plain).toContain('with a Node.js for arm64');
     expect(exitStatus).toBe(0);

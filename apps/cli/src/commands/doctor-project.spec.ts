@@ -17,6 +17,7 @@ import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   createSpecCheckout,
   createSpecMachine,
+  lockSpecMacToolchain,
   serveSpecLockedApp,
   specLockedAppManifest,
 } from '../testing/locked-project.ts';
@@ -25,15 +26,22 @@ import { buildSpecDocumentRoute, serveSpecToolchainList } from '../testing/serve
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { buildDoctorCommand } from './doctor.ts';
 import { fetchCommand } from './fetch.ts';
-import { toolchainInstallCommand } from './toolchain.ts';
 
 const doctor = buildDoctorCommand('24.0.0');
 
-const examineProject = async (machine: SpecMachine, isOffline = false, isBuildOnly = false) =>
+const examineProject = async (
+  machine: SpecMachine,
+  isOffline = false,
+  isBuildOnly = false,
+  target: string | null = null,
+) =>
 {
   const context = machine.buildContext({ isOffline: isOffline });
   const result = getSpecValue(
-    await doctor.run({ options: { 'project': true, 'build-only': isBuildOnly }, positionals: [] }, context),
+    await doctor.run(
+      { options: { 'project': true, 'build-only': isBuildOnly, target: target }, positionals: [] },
+      context,
+    ),
   );
 
   expect(fakeRegistry.requests).toEqual([]);
@@ -47,11 +55,11 @@ const examineProject = async (machine: SpecMachine, isOffline = false, isBuildOn
   };
 };
 
-const fetchOn = async (machine: SpecMachine, isBuildOnly = false) =>
+const fetchOn = async (machine: SpecMachine, isBuildOnly = false, target: string | null = null) =>
 {
   const fetched = getSpecValue(
     await fetchCommand.run(
-      { options: { 'build-only': isBuildOnly, target: null }, positionals: [] },
+      { options: { 'build-only': isBuildOnly, target: target }, positionals: [] },
       machine.buildContext({ isOffline: false }),
     ),
   );
@@ -243,7 +251,7 @@ describe('bell doctor --project', () =>
   {
     const { machine } = await createSpecCheckout();
     const result = await doctor.run(
-      { options: { 'project': false, 'build-only': true }, positionals: [] },
+      { options: { 'project': false, 'build-only': true, 'target': null }, positionals: [] },
       machine.buildContext({ isOffline: false }),
     );
 
@@ -277,6 +285,102 @@ describe('bell doctor --project', () =>
     expect((await examineProject(machine)).project).toMatchObject({ state: 'ok', missing: [] });
   });
 
+  it('checks the same Mac files as fetch and ignores a missing Linux image and proof kit', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockSpecMacToolchain(folderPath);
+    const before = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+    const target = 'aarch64-darwin';
+    const cold = await examineProject(machine, false, false, target);
+
+    expect(cold.exitStatus).toBe(1);
+    expect(cold.project).toMatchObject({
+      state: 'problem',
+      lockedToolchain: 'build',
+      fetchCommand: 'bell fetch --no-offline --target aarch64-darwin --registry https://r.test',
+      missing: [
+        { kind: 'document', name: 'geometry' },
+        { kind: 'document', name: 'shapes' },
+        { kind: 'tarball', name: 'geometry' },
+        { kind: 'tarball', name: 'shapes' },
+        { kind: 'toolchain-list' },
+        { kind: 'build', compiler: specLockedMacBuild.compiler },
+      ],
+    });
+    expect(await readdir(machine.homeFolderPath)).toEqual([]);
+
+    await fetchOn(machine, false, target);
+    const ready = await examineProject(machine, true, true, target);
+
+    expect(ready.result.isHealthy).toBe(true);
+    expect(ready.exitStatus).toBe(0);
+    expect(ready.project).toMatchObject({
+      state: 'ok',
+      lockedToolchain: 'build',
+      isBuildOnly: true,
+      missing: [],
+      fetchCommand: null,
+    });
+    expect(ready.plain).not.toContain('proof kit');
+    expect(ready.person).not.toContain('proof kit');
+    expect(await readdir(docker.folderPath)).not.toContain('calls');
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(before);
+  });
+
+  it('distinguishes a complete Mac store from a machine that cannot run the compiler', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout();
+    await lockSpecMacToolchain(folderPath);
+    await fetchOn(machine, false, 'aarch64-darwin');
+
+    const checked = await examineProject(machine, true, false, 'aarch64-darwin');
+
+    expect(checked.result.compiler).toMatchObject({ state: 'problem', error: { code: 'host-unsupported' } });
+    expect(checked.project).toMatchObject({ state: 'ok', lockedToolchain: 'build', missing: [], fetchCommand: null });
+    expect(checked.exitStatus).toBe(1);
+    expect(checked.plain).not.toContain('proof kit');
+  });
+
+  it('keeps the Mac target in the repair for a missing lock', async () =>
+  {
+    const { machine } = await createSpecCheckout({ host: SPEC_MAC_HOST });
+    const checked = await examineProject(machine, false, false, 'aarch64-darwin');
+
+    expect(checked.exitStatus).toBe(1);
+    expect(checked.project).toMatchObject({ state: 'problem', error: { code: 'toolchain-not-installed' } });
+    expect(checked.plain).toContain('bell toolchain install --target aarch64-darwin');
+  });
+
+  it('limits a Linux check to the Linux archive and image even on a Mac with both builds locked', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const { folderPath, machine } = await createSpecCheckout({
+      host: SPEC_MAC_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+    await lockSpecMacToolchain(folderPath);
+
+    const { project } = await examineProject(machine, true, true, 'x86_64-linux');
+
+    expect(project).toMatchObject({
+      lockedToolchain: 'proof-kit',
+      fetchCommand: 'bell fetch --no-offline --target x86_64-linux --build-only --registry https://r.test',
+    });
+    const missing = project !== undefined && 'missing' in project ? project.missing : [];
+    expect(missing.slice(5)).toEqual([
+      { kind: 'build', compiler: specLockedRelease.compiler },
+      { kind: 'image', reference: compilerImage.reference },
+    ]);
+    expect((await loadSpecDockerCalls(docker.callsPath)).map((call) => call.split(' ')[0])).toEqual([
+      'version',
+      'image',
+    ]);
+  });
+
   it('checks both locked targets and inspects the image on Apple silicon without pulling or running it', async () =>
   {
     const docker = await createSpecDocker('exit 1');
@@ -284,15 +388,7 @@ describe('bell doctor --project', () =>
       host: SPEC_MAC_HOST,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
     });
-    const otherMachine = await createSpecMachine({ cwd: folderPath });
-
-    getSpecValue(
-      await toolchainInstallCommand.run(
-        { options: { 'target': 'aarch64-darwin', 'proof-kit': false, 'frozen-lockfile': null }, positionals: [] },
-        otherMachine.buildContext({ isOffline: false }),
-      ),
-    );
-    fakeRegistry.requests.splice(0);
+    await lockSpecMacToolchain(folderPath);
 
     const { project } = await examineProject(machine);
     const missing = project !== undefined && 'missing' in project ? project.missing : [];

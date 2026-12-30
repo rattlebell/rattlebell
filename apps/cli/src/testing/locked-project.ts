@@ -11,6 +11,7 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecAcceptedCheck } from '@rattlebell/contract/package-document.fixtures';
 
 import { installCommand } from '../commands/install.ts';
+import { toolchainInstallCommand } from '../commands/toolchain.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from '../lib/compiler-store.ts';
 import { saveManifest } from '../lib/project.ts';
 import { openRegistryAccess } from '../lib/registry-access.ts';
@@ -115,6 +116,20 @@ export const createSpecMachine = async (params: {
       };
     },
   };
+};
+
+// Locks the toolchain for a Mac beside the one of the pin, as another machine did.
+export const lockSpecMacToolchain = async (folderPath: string): Promise<void> =>
+{
+  const otherMachine = await createSpecMachine({ cwd: folderPath });
+
+  getSpecValue(
+    await toolchainInstallCommand.run(
+      { options: { 'target': 'aarch64-darwin', 'proof-kit': false, 'frozen-lockfile': null }, positionals: [] },
+      otherMachine.buildContext({ isOffline: false }),
+    ),
+  );
+  fakeRegistry.requests.splice(0);
 };
 
 // A project nothing was installed in, with the root file its manifest names; answers its folder.

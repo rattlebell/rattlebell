@@ -901,11 +901,13 @@ The result of [bell doctor](/docs/install-the-cli#look-for-problems-with-bell-do
   - `pathFaults`: each kept command your `PATH` does not lead to, with its `name`, its `path`, and a `kind`: `folder-not-on-path`, `not-executable`, or `shadowed`, which also holds the `foundPath` of the command that runs in its place.
   - `unrecordedLinks`: the paths of the links `bell` made in the command folder that no readable record names.
 
-With [`--project`](/docs/offline#check-what-is-missing), a fourth part, `project`, checks for the files that `bell fetch` brings. If the check fails, the part holds `state` set to `problem` and an `error`. Otherwise it holds the following fields.
+With `--target`, the result names the `target` and checks the `compiler` for it. It omits `nativePrograms` and `keptPrograms`. A successful Mac check has the route `native`. The compiler check can fail even when the requested files are present.
+
+With [`--project`](/docs/offline#check-what-is-missing), a separate part, `project`, checks for the files that `bell fetch` brings. If the check fails, the part holds `state` set to `problem` and an `error`. Otherwise it holds the following fields.
 
 - `state` is `ok` for an empty `missing` list and `problem` otherwise.
 - `projectName` names the project and `registryPackages` counts the registry packages in its lockfile.
-- `lockedToolchain` is `none`, `build` or `proof-kit`. The last includes the build. With `--build-only`, the project report adds `isBuildOnly` set to `true`. It describes the same lockfile, skips the proof kit in `missing` and includes `--build-only` in any `fetchCommand`.
+- `lockedToolchain` is `none`, `build` or `proof-kit`. The last includes the build. With `--target aarch64-darwin`, the selected lock is `build` even if the Linux toolchain has a proof kit. With `--build-only`, the project report adds `isBuildOnly` set to `true`. It describes the same lockfile, skips the proof kit in `missing` and includes `--build-only` in any `fetchCommand`.
 - `asOf` is the time of the oldest saved answer read, or `null` if there was none.
 - Each entry of `missing` has a `kind`. A `document` has a package `name`, a `tarball` also has a `version`, and the `toolchain-list` has no other fields. A `build` or `proof-kit` names the `compiler`, including its target. An `image` gives the Docker image `reference`.
 - `fetchCommand` gives the command to run online for the missing files, or `null` when the list is empty.
