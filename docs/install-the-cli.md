@@ -216,7 +216,7 @@ In a project, `bell run` completes the scripts and programs of the project. A na
 
 After `bell tree` and `bell why`, Tab also offers indirect dependencies. It follows the dependencies of the project through `rattlebell.lock`, skipping entries that no dependency reaches. With a missing or invalid lockfile it offers just the direct names.
 
-After `bell run --bin` and `bell test --bin`, Tab offers the programs of the project. Choosing a dependency with `bell run --package` leaves those local names out. After `bell test --test`, Tab offers test names such as `volume` for `tests/volume.rt` or `tests/volume/main.rt`.
+After `bell build --bin`, `bell run --bin` and `bell test --bin`, Tab offers the programs of the project. Choosing a dependency with `bell run --package` leaves those local names out. After `bell test --test`, Tab offers test names such as `volume` for `tests/volume.rt` or `tests/volume/main.rt`.
 
 The shell asks `bell completion --list` for names, one per line. Besides `scripts`, `packages`, `dependencies`, `programs`, and `tests`, it takes `run` for scripts and programs together, or `run-programs` for programs a script does not hide. Each reads the nearest manifest. Only `dependencies` reads the lockfile. The lists of programs and tests read entries under `bins/` and `tests/`. These calls run no script and make no registry request. A missing or invalid manifest gives an empty list.
 

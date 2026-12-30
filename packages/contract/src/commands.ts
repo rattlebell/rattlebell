@@ -641,8 +641,14 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and its dependencies.',
-    usage: 'bell build [--release] [--target <target>] [--compiler <folder>]',
+    usage: 'bell build [--release] [--bin <program>] [--target <target>] [--compiler <folder>]',
     options: {
+      bin: {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description: 'Build only this program of the project and what it needs. Leave other program files alone.',
+      },
       release: {
         type: 'boolean',
         default: false,

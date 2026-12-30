@@ -16,7 +16,7 @@ Run it in a project after `bell install`. `bell build` compiles the project and 
 
 A library without a program leaves none: `bell build` then says that it compiled.
 
-A build also compiles every [internal crate](/docs/manifest#internal-crates) of the project, one that nothing uses included. An error in one belongs to its package, at a place such as `crates/codec/src/lib.rt:4:5`.
+A whole build also compiles every [internal crate](/docs/manifest#internal-crates) of the project, one that nothing uses included. An error in one belongs to its package, at a place such as `crates/codec/src/lib.rt:4:5`.
 
 For a program of the project, [bell run](/docs/running) builds in the same way and then starts it, on a machine that does not run it itself in Docker.
 
@@ -32,6 +32,17 @@ The compiler rejects the sources of the project:
 While the compiler works, `bell build` passes on what it prints, such as a warning, or a note on a function a release build did not optimize, but for the lines that only name its steps. `--verbose` shows those too, and a build that something outside the sources stopped prints them before its error. See [Commands](/docs/commands#output) for how a terminal shows it.
 
 A build ends with how many functions have a proof, a contract that no proof of this build covers, or no contract. `bell build` proves nothing, so its first count is 0, also after a `bell check` that accepted every package.
+
+## Build one program
+
+```sh
+bell build --bin serve
+bell build --release --bin serve
+```
+
+With `--bin`, `bell build` asks the compiler for one program and what it needs. It leaves the files of other programs as they are. Omit `--bin` for a check of the whole build, including other programs and unused internal crates. Both forms still need a valid project layout.
+
+Use [`bell run --list`](/docs/running#listing-scripts-and-programs) to see the names. The name after `--bin` selects a project program even when a script has the same name. To build the root program of `@acme/http`, use `bell build --bin http`. Its file keeps the full name `acme__http`. To start it, run `bell run --bin http`.
 
 ## A current install
 
