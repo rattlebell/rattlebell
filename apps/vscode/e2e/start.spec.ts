@@ -11,7 +11,12 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
+import {
+  buildSpecImportedToolchain,
+  SPEC_BUILD_ARCHIVE,
+  SPEC_COMPILER_INTEGRITY,
+  SPEC_PROOF_KIT_ARCHIVE,
+} from '@rattlebell/contract/listed-toolchains.fixtures';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
@@ -179,6 +184,7 @@ type EditorRun = {
   testRecord: string | null;
   explorerRecord: string | null;
   lintRecord: string | null;
+  proofRecord: string | null;
   treeRecord: string | null;
   whyRecord: string | null;
   // Of the program the workspace names.
@@ -274,6 +280,56 @@ const buildLintAnswers = (recordFolder: string, firstPath: string, secondPath: s
 fi`;
 };
 
+// The second project's dependency uses the same path as the first project. Only a project file gets a diagnostic.
+const buildProofAnswers = (recordFolder: string, firstPath: string): string =>
+{
+  const place = { path: 'crates/codec/src/lib.rt', line: 3, column: 5 };
+  const entry = { name: 'app', version: '1.0.0' };
+  const rejected = { state: 'refused', cause: { kind: 'source-rejected', message: 'not in scope', place: place } };
+  const accepted = {
+    state: 'accepted',
+    cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+  };
+  const provenance = {
+    proofSystem: { name: 'cargo-rattle', methodVersion: 3 },
+    compilerIntegrity: SPEC_COMPILER_INTEGRITY,
+    buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
+    proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
+    bellVersion: '0.15.0',
+  };
+  const check = (answer: unknown) =>
+  {
+    return JSON.stringify({
+      ok: true,
+      result: { compiler: specCompiler, provenance: provenance, packages: [{ ...entry, answer: answer }] },
+    });
+  };
+  const brokenBy = { values: [{ name: 'n', value: '0' }], caveat: null };
+  const goal = { functionName: 'width', place: place, message: 'lower bound', brokenBy: brokenBy };
+  const open = { state: 'refused', cause: { kind: 'goals-unproved', goals: [goal], goalCount: 1 } };
+  const geometry = { name: 'geometry', version: '1.0.0' };
+  const blocked = { state: 'refused', cause: { kind: 'dependency-refused', ...geometry } };
+  const prove = (packages: unknown[]) => JSON.stringify({ ok: true, result: { packages: packages } });
+
+  return `if [ "$1" = check ] || [ "$1" = prove ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/proofs.txt'
+  if [ "$1" = check ]; then
+    if [ "$PWD" = '${firstPath}' ]; then
+      echo '${check(rejected)}'
+      exit 2
+    fi
+    echo '${check(accepted)}'
+    exit 0
+  fi
+  if [ "$PWD" = '${firstPath}' ]; then
+    echo '${prove([{ ...entry, answer: open }])}'
+    exit 2
+  fi
+  echo '${prove([{ ...geometry, answer: rejected }, { ...entry, answer: blocked }])}'
+  exit 1
+fi`;
+};
+
 const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
 {
   const extension = await unpackExtension();
@@ -294,6 +350,7 @@ const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
     'bell',
     `${buildTestAnswers(recordFolder, workspacePath)}
 ${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
+${buildProofAnswers(recordFolder, workspacePath)}
 case "$PWD" in
 */paired/*)
   touch started
@@ -407,6 +464,7 @@ ${outputChunks.join('')}`);
     testRecord: await readFileText(join(recordFolder, 'test.txt')),
     explorerRecord: await readFileText(join(recordFolder, 'explorer.txt')),
     lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
+    proofRecord: await readFileText(join(recordFolder, 'proofs.txt')),
     treeRecord: await readFileText(join(recordFolder, 'tree.txt')),
     whyRecord: await readFileText(join(recordFolder, 'why.txt')),
     workspaceBellRecord: await readFileText(workspaceBellRecordPath),
@@ -511,6 +569,21 @@ ${run.workspacePath}|${call} --lib --exact -- tests::rounds
   expect(run.report.afterLintEdit).toEqual([warning]);
   expect(run.report.afterLintError).toEqual([warning]);
   expect(run.report.afterLintRefresh).toEqual([]);
+  const proofArgs = `--json --offline --registry ${run.registry.url}`;
+  expect(run.proofRecord).toBe(`${run.workspacePath}|check ${proofArgs}
+${run.secondProjectPath}|check ${proofArgs}
+${run.workspacePath}|prove ${proofArgs}
+${run.secondProjectPath}|prove ${proofArgs}
+`);
+  const source = { file: join(run.workspacePath, 'crates/codec/src/lib.rt'), severity: 0, line: 2, column: 4 };
+  expect(run.report.checkProblems).toEqual([{ ...source, code: 'source-rejected', message: 'not in scope' }]);
+  expect(run.report.proveProblems).toEqual([{
+    ...source,
+    code: 'open-goal',
+    message: 'Open goal in width\nlower bound\nThe proof cannot rule out n = 0.',
+  }]);
+  expect(run.report.checkAfterProve).toEqual([]);
+  expect(run.report.lintsAfterProof).toEqual(run.report.lintProblems);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     { folder: folder, name: 'bell check', group: null },
@@ -560,6 +633,9 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.report.isTrusted).toBe(false);
   expect(run.explorerRecord).toBeNull();
   expect(run.lintRecord).toBeNull();
+  expect(run.proofRecord).toBeNull();
+  expect(run.report.checkProblems).toEqual([]);
+  expect(run.report.proveProblems).toEqual([]);
   expect(run.report.lintProblems).toEqual([]);
   expect(run.testRecord).toBeNull();
   expect(run.report.installExitCodes).toEqual([]);

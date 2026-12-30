@@ -3,12 +3,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 import { expect, it } from 'vitest';
 
 import manifest from '../package.json' with { type: 'json' };
-import {
-  bellCommandKinds,
-  DISCOVER_TESTS_COMMAND,
-  LINT_PROJECTS_COMMAND,
-  PROJECT_TASK_TYPE,
-} from './core/bell-command.ts';
+import { bellCommandKinds, DISCOVER_TESTS_COMMAND, problemCommands, PROJECT_TASK_TYPE } from './core/bell-command.ts';
 import { projectTaskActions } from './core/project-task.ts';
 import { settingNames } from './core/setting-names.ts';
 
@@ -34,7 +29,11 @@ it('contributes each command the extension registers', () =>
 {
   expect(commands.map((entry) => entry.command).toSorted())
     .toEqual(
-      [...bellCommandKinds.map((kind) => `rattlebell.${kind}`), DISCOVER_TESTS_COMMAND, LINT_PROJECTS_COMMAND]
+      [
+        ...bellCommandKinds.map((kind) => `rattlebell.${kind}`),
+        DISCOVER_TESTS_COMMAND,
+        ...problemCommands.map(({ id }) => id),
+      ]
         .toSorted(),
     );
   expect(commands.every((entry) => entry.enablement === 'isWorkspaceTrusted')).toBe(true);

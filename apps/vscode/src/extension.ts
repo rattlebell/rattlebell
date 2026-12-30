@@ -2,23 +2,19 @@ import type { ExtensionContext, TextDocument } from 'vscode';
 
 import { commands, tasks, window, workspace } from 'vscode';
 
-import type { LintProblems } from './editor/lint-problems.ts';
+import type { ProblemCommand } from './core/bell-command.ts';
 import type { ManifestFeatures } from './editor/manifest-features.ts';
+import type { ProjectProblems } from './editor/project-problems.ts';
 import type { TestExplorer } from './editor/test-explorer.ts';
 
-import {
-  bellCommandKinds,
-  DISCOVER_TESTS_COMMAND,
-  LINT_PROJECTS_COMMAND,
-  PROJECT_TASK_TYPE,
-} from './core/bell-command.ts';
+import { bellCommandKinds, DISCOVER_TESTS_COMMAND, problemCommands, PROJECT_TASK_TYPE } from './core/bell-command.ts';
 import { isManifestDocument } from './editor/manifest-document.ts';
 
 export const activate = (context: ExtensionContext): void =>
 {
   let loading: Promise<ManifestFeatures> | null = null;
   let explorer: TestExplorer | undefined;
-  let problems: LintProblems | undefined;
+  const problems = new Map<ProblemCommand['collection'], ProjectProblems>();
   let isFailureReported = false;
 
   const startFeatures = async (): Promise<ManifestFeatures> =>
@@ -80,25 +76,30 @@ export const activate = (context: ExtensionContext): void =>
     }));
   }
 
-  context.subscriptions.push(commands.registerCommand(LINT_PROJECTS_COMMAND, async () =>
+  for (const { id, collection, command } of problemCommands)
   {
-    if (!workspace.isTrusted)
+    context.subscriptions.push(commands.registerCommand(id, async () =>
     {
-      void window.showErrorMessage('rattlebell lints projects only in a trusted workspace.');
+      if (!workspace.isTrusted)
+      {
+        void window.showErrorMessage(`rattlebell runs bell ${command} only in a trusted workspace.`);
 
-      return;
-    }
+        return;
+      }
 
-    const { startLintProblems } = await import('./editor/lint-problems.ts');
+      const { startProjectProblems } = await import('./editor/project-problems.ts');
+      let view = problems.get(collection);
 
-    if (problems === undefined)
-    {
-      problems = startLintProblems();
-      context.subscriptions.push(problems);
-    }
+      if (view === undefined)
+      {
+        view = startProjectProblems(collection);
+        problems.set(collection, view);
+        context.subscriptions.push(view);
+      }
 
-    await problems.refresh();
-  }));
+      await view.refresh(command);
+    }));
+  }
 
   // Listing tests builds them. Only an explicit command enables the controller for this window.
   context.subscriptions.push(commands.registerCommand(DISCOVER_TESTS_COMMAND, async () =>

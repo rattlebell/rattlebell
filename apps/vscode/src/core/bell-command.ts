@@ -4,7 +4,14 @@ export const bellCommandKinds = ['install', 'add', 'outdated', 'tree', 'why'] as
 // Separate from the tasks the palette commands start in the folder of an open file.
 export const PROJECT_TASK_TYPE = 'rattlebell-project';
 
-export const LINT_PROJECTS_COMMAND = 'rattlebell.lintProjects';
+// A check and an attempt replace one another's findings. The lints have their own collection.
+export const problemCommands = [
+  { id: 'rattlebell.lintProjects', command: 'lint', collection: 'lint' },
+  { id: 'rattlebell.checkProjects', command: 'check', collection: 'proof' },
+  { id: 'rattlebell.proveProjects', command: 'prove', collection: 'proof' },
+] as const;
+
+export type ProblemCommand = (typeof problemCommands)[number];
 
 export const DISCOVER_TESTS_COMMAND = 'rattlebell.discoverTests';
 

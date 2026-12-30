@@ -10,7 +10,7 @@ export const isManifestDocument = (document: TextDocument): boolean =>
   return languages.match(manifestSelector, document) > 0;
 };
 
-// Tasks, Test Explorer and linting take the same local folders. Checking for a manifest reads none of its contents.
+// Tasks, Test Explorer and Problems take the same local folders. Checking for a manifest reads none of its contents.
 export const isProjectFolder = async (folder: WorkspaceFolder, token: CancellationToken): Promise<boolean> =>
 {
   if (!workspace.isTrusted || token.isCancellationRequested || folder.uri.scheme !== 'file')

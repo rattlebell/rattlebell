@@ -1,6 +1,6 @@
 # VS Code
 
-This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, inspect lints and use Test Explorer.
+This page explains how to install the extension of rattlebell for VS Code, edit `rattlebell.json`, run project tasks, inspect lints and proofs, and use Test Explorer.
 
 [Its README](https://github.com/rattlebell/rattlebell/blob/main/apps/vscode/README.md) says what it shows, what it sends to the registry, and how you turn that off.
 
@@ -79,6 +79,17 @@ In **Problems**, choose a finding from `bell lint` to jump to its source. A lint
 The **bell lint** output channel shows errors from the command and findings without a location in the project. If one project fails to compile, you still see the findings from the others.
 
 Editing a file clears its findings. Opening, editing or saving a file starts no lint run. Run the command again after saving to replace the results for all projects.
+
+## Proofs in Problems
+
+Open a trusted local folder with `rattlebell.json` at its root, run `bell install` and make sure the [toolchain and its proof kit are available offline](/docs/offline). Save the files you want to check. The Command Palette offers two commands.
+
+- **rattlebell: Show open goals in Problems (bell prove)** tries the [proof](/docs/proving) as you work on it. When available, a goal shows the names of the facts known at that point and values the proof cannot rule out. A real execution might never reach those values. Use `bell prove --verbose` in the terminal for the full details.
+- **rattlebell: Check contracts and show results in Problems (bell check)** runs a [fresh check](/docs/checking). Use it for the verdict after working on the goals.
+
+Both commands run offline in each local project. Choose an open goal or a rejected source in **Problems** to jump to the reported line. Look in **Output** under **bell proofs** for findings in dependencies, assumptions, incomplete reports and errors without a project location. A dependency can have a file at the very same path as one in your project.
+
+A completed run replaces the previous proof results and keeps the lints. Editing a file clears its results. Save it and run the command again when ready. The extension starts no proof on its own.
 
 ## Test Explorer
 

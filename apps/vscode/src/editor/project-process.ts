@@ -18,7 +18,7 @@ type Document<TResult> = { ok: true; result: TResult; } | { ok: false; error: Be
 // Never infer success from the exit status alone. Several statuses carry usable results.
 export const callProjectCommand = async <TResult>(
   params: ProjectCall & {
-    command: 'test' | 'lint';
+    command: 'test' | 'lint' | 'check' | 'prove';
     args: string[];
     read: (document: unknown) => Document<TResult> | undefined;
     exitStatus: (result: TResult) => number;

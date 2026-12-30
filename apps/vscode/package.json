@@ -67,6 +67,18 @@
     ],
     "commands": [
       {
+        "command": "rattlebell.checkProjects",
+        "title": "Check contracts and show results in Problems (bell check)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "rattlebell.proveProjects",
+        "title": "Show open goals in Problems (bell prove)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.lintProjects",
         "title": "Show project lints in Problems (bell lint)",
         "category": "rattlebell",
