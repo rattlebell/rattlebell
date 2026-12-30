@@ -1,9 +1,10 @@
 name: Publish VS Code extension
 
-# A tag runs every check of the repository, tests the packed extension in a real VS Code, and publishes that very file to
-# the Visual Studio Marketplace and to Open VSX, from which Cursor and other editors built on VS Code take it.
-# The trusted publisher at both stores names this file, so a rename breaks the publish. It makes no release on GitHub,
-# since the latest one there has to stay the one of bell, whose downloads the docs link.
+# A tag runs pnpm run check, tests the packed extension in a real VS Code, and publishes that very file to the Visual
+# Studio Marketplace and to Open VSX, from which Cursor and other editors built on VS Code take it.
+# The trusted publisher at both stores names this file and the environment below, so a rename of either breaks the
+# publish. It makes no release on GitHub, since the latest one there has to stay the one of bell, whose downloads the docs
+# link.
 on:
   push:
     tags:
@@ -41,6 +42,8 @@ jobs:
     name: publish to ${{ matrix.store }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # It lets in the tags vscode-v* alone, so a branch that changes this file gets no token the stores trust.
+    environment: vscode-stores
     strategy:
       # Each store is a job of its own, so one that failed runs again alone.
       fail-fast: false

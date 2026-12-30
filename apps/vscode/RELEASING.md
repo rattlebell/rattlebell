@@ -9,9 +9,19 @@ The id of the extension is `rattlebell.rattlebell` at both stores: the field `pu
 - **Marketplace:** the publisher `rattlebell` on the [management page](https://marketplace.visualstudio.com/manage/publishers/). A Microsoft account signs in there, and more accounts can join the publisher as members.
 - **Open VSX:** the namespace `rattlebell`. It takes an account at the Eclipse Foundation that names the GitHub account, and the Publisher Agreement, signed in the [profile](https://open-vsx.org/user-settings/profile). Whoever creates the namespace may publish to it and does not own it yet. [Claim the ownership](https://github.com/EclipseFdn/open-vsx.org/issues/new/choose) before the first release: only an owner registers a trusted publisher, and an extension that is in the Marketplace too stays under review at Open VSX until an owner publishes it.
 
+## Once: the environment on GitHub
+
+The job `publish` runs in the environment `vscode-stores`, which lets in the tags `vscode-v*` alone, and both stores trust no run outside it. Without that limit, a branch that changes the workflow could publish. Make it before the first tag, since GitHub makes a missing environment by itself, open to every branch:
+
+```sh
+echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+  gh api --method PUT repos/rattlebell/rattlebell/environments/vscode-stores --input -
+gh api --method POST repos/rattlebell/rattlebell/environments/vscode-stores/deployment-branch-policies -f name='vscode-v*' -f type=tag
+```
+
 ## Once: the first version
 
-Open VSX registers a trusted publisher only for an extension it already holds, so the first version goes up by hand. Whether the Marketplace would take a first version from the workflow was not tried; by hand, both stores get the same file.
+Open VSX registers a trusted publisher only for an extension with an active version, so the first version goes up by hand. Whether the Marketplace would take a first version from the workflow was not tried; by hand, both stores get the same file.
 
 1. Push the tag of the version, as [below](#2-the-tag). The jobs before `publish` pass. Both jobs `publish` fail, because no trusted publisher is registered yet; for this one version that is expected.
 2. Download the file that run tested:
@@ -22,7 +32,7 @@ Open VSX registers a trusted publisher only for an extension it already holds, s
    ```
 
 3. Upload `rattlebell-vscode.vsix` in the browser: at the Marketplace on the management page, under New extension, and at [Open VSX](https://open-vsx.org) under Publish, Publish Extension.
-4. Register the trusted publisher at each store, as the next section says. Do not run the failed jobs again: both stores hold the version now. The next version is the first the workflow publishes.
+4. Once each store shows the version, register the trusted publisher there, as the next section says. Do not run the failed jobs again: both stores hold the version now. The next version is the first the workflow publishes.
 5. Say in `README.md` and `docs/vscode.md` that the extension is in the stores. Both say until then that it is in none.
 
 ## Once: the trusted publisher at each store
@@ -37,7 +47,7 @@ Both stores take a version from the workflow through trusted publishing, with no
   | Repository owner | `rattlebell`          |
   | Repository       | `rattlebell`          |
   | Workflow         | `publish-vscode.yml`  |
-  | Environment      | left empty            |
+  | Environment      | `vscode-stores`       |
 
 - **Open VSX:** under [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers), pick the namespace and the provider GitHub Actions, and enter:
 
@@ -46,9 +56,9 @@ Both stores take a version from the workflow through trusted publishing, with no
   | Organization or User name | `rattlebell`         |
   | Repository name           | `rattlebell`         |
   | Workflow filename         | `publish-vscode.yml` |
-  | Environment name          | left empty           |
+  | Environment name          | `vscode-stores`      |
 
-Both trust the file of the workflow on any branch and tag, so whoever may push to the repository may release the extension.
+With the environment, both trust the workflow for a tag `vscode-v*` alone. Whoever may push such a tag may release the extension.
 
 ## 1. The version
 

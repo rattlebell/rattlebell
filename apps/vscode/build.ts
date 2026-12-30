@@ -7,15 +7,16 @@ import { copyLicenceFiles } from '@rattlebell/release/licence-files';
 import manifest from './package.json' with { type: 'json' };
 
 // The stores know the extension as rattlebell.rattlebell, and an id there never changes. In the workspace that name is
-// the one of the CLI, so the packed manifest alone carries it.
+// the one of the CLI, so the packed manifest alone carries it. The paths in package.json count from the packed folder.
 const STORE_NAME = 'rattlebell';
 
-const distFolder = join(import.meta.dirname, 'dist');
 // vsce packs this folder whole, so it holds what ships and nothing else.
-const extensionFolder = join(distFolder, 'extension');
+const EXTENSION_PATH = 'dist/extension';
+
+const extensionFolder = join(import.meta.dirname, EXTENSION_PATH);
 
 // A file an earlier build left there, such as an old .vsix, would stand beside the new ones.
-await rm(distFolder, { recursive: true, force: true });
+await rm(join(import.meta.dirname, 'dist'), { recursive: true, force: true });
 await mkdir(extensionFolder, { recursive: true });
 
 await writeFile(
@@ -32,7 +33,7 @@ for (const fileName of ['README.md', 'icon.png'])
 
 await bundleNodeApp({
   entryPoint: 'src/extension.ts',
-  outFile: 'dist/extension/extension.cjs',
+  outFile: `${EXTENSION_PATH}/extension.cjs`,
   // The Node.js of the lowest VS Code that engines.vscode in package.json takes.
   target: 'node22.15',
   workingDirectory: import.meta.dirname,
