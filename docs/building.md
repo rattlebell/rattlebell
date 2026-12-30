@@ -223,9 +223,12 @@ If the registry has no toolchain for your Mac, you can use an unpacked `rattle-a
 ```sh
 bell doctor --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 bell install
+bell build --check --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 bell build --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 bell run --target aarch64-darwin --compiler ~/rattle-aarch64-macos
 ```
+
+To [check the sources](#check-the-sources-without-building-a-program) of just one program, add `--bin <name>` to the command with `--check`. The Mac compiler can build a temporary program to check the sources. Bell runs none of it and leaves earlier programs in place.
 
 A relative path starts in the folder where you run the command. The project still needs a current install. It needs no compiler pin for this build. The option overrides a locked Mac compiler for one command and leaves both project files unchanged. If the folder is incomplete, the command fails without trying another compiler.
 

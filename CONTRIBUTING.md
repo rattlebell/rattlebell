@@ -165,7 +165,7 @@ pnpm --filter rattlebell run test:real-toolchain
 
 They need a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and take about 3.3 GB of toolchain, which the first run downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. They publish nothing.
 
-On a Mac with Apple silicon, set `RATTLE_MAC_PATH` to the [folder of a trusted compiler](docs/building.md#with-a-compiler-from-a-folder) to include a native build and run in both modes and a run of a published program from a local test registry. To run that spec on its own without downloading a toolchain:
+On a Mac with Apple silicon, set `RATTLE_MAC_PATH` to the [folder of a trusted compiler](docs/building.md#with-a-compiler-from-a-folder) to include native source checks, a build and run in both modes, and a run and install from a local test registry. The source checks include a failing sibling program and check that earlier outputs stay in place. To run that spec on its own without downloading a toolchain:
 
 ```sh
 RATTLE_MAC_PATH=~/rattle-aarch64-macos pnpm --filter rattlebell exec vitest run --config vitest.real-toolchain.config.ts src/commands/local-compiler.end-to-end.spec.ts
