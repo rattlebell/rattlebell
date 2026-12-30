@@ -283,6 +283,8 @@ export type TestFilter = {
 };
 
 export type TestRun = Omit<ProjectRun, 'timeoutSeconds'> & TestFilter & {
+  // Use the release build for both functions and examples.
+  release?: true;
   // Ask the compiler for the names alone, without running a function or an example.
   list: boolean;
   // Of the root.

@@ -838,6 +838,37 @@ describe('testProject', () =>
     expect(watched.timeouts).toEqual([null, null]);
   });
 
+  it('compiles both the test functions and examples for release', async () =>
+  {
+    const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({ ...run, release: true });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'tested', tests: [] } });
+    expect(watched.commands).toEqual([
+      ['test', '--release', '--no-fail-fast', '--json', '--no-doc'],
+      ['test', '--release', '--doc'],
+    ]);
+  });
+
+  it('lists filtered tests in release mode, leaving --list for the test program', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const watched = watchTests();
+    const result = await createSpecProofSystem(watched.startTool).testProject({
+      ...run,
+      release: true,
+      list: true,
+      nameFilter: 'loud',
+    });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'listed' } });
+    expect(watched.commands).toEqual([
+      ['test', '--release', 'loud', '--no-fail-fast', '--no-doc', '--', '--list'],
+      ['test', '--release', '--doc', 'loud', '--', '--list'],
+    ]);
+  });
+
   it('runs test functions across all targets without starting the examples', async () =>
   {
     const run = await createSpecRun([greetingWithTestsPackage, shoutWithTestsPackage]);

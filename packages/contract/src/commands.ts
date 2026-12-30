@@ -763,8 +763,13 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Run the tests of the project, which try its code on some inputs and prove nothing.',
     usage:
-      'bell test [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
+      'bell test [--release] [--lib | --doc | --no-doc | --bin <program> | --test <file>] [--include-ignored | --ignored] [--list | --fail-on-empty] [--junit <file> [--overwrite]] [--exact] [<name>]',
     options: {
+      'release': {
+        type: 'boolean',
+        default: false,
+        description: 'Build tests and examples with the optimizations of a release build.',
+      },
       'lib': {
         type: 'boolean',
         default: false,

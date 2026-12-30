@@ -36,6 +36,11 @@ import { openTestRun } from '../toolchain/project-run.ts';
 
 const COMMAND_TEXT = 'bell test';
 
+const getTestCommandText = (release: boolean): 'bell test' | 'bell test --release' =>
+{
+  return release ? 'bell test --release' : COMMAND_TEXT;
+};
+
 const loadProjectTestFiles = (projectFolderPath: string): Promise<BellResult<PackageTestFiles>> =>
 {
   return attemptFileSystemCall({
@@ -48,6 +53,7 @@ const loadProjectTestFiles = (projectFolderPath: string): Promise<BellResult<Pac
 const runTests = async (params: {
   context: CommandContext;
   opened: OpenedBuildRun;
+  release: boolean;
   testFiles: PackageTestFiles;
   target: TestTarget | null;
   filter: TestFilter;
@@ -55,16 +61,19 @@ const runTests = async (params: {
 }): Promise<BellResult<TestOutcomeTested | TestOutcomeListed>> =>
 {
   const { project, proofSystem, run } = params.opened;
+  const commandText = getTestCommandText(params.release);
 
   const outcome = await params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
-    workFolder: { name: 'test', holderText: COMMAND_TEXT },
-    commandText: COMMAND_TEXT,
+    workFolder: { name: 'test', holderText: commandText },
+    commandText: commandText,
     run: (workFolderPath) =>
     {
       params.context.report({
         kind: 'activity',
-        label: `${params.list ? 'Listing tests of' : 'Testing'} ${formatPackageDisplayName(project.manifest.name)}`,
+        label: `${params.list ? 'Listing tests of' : 'Testing'} ${formatPackageDisplayName(project.manifest.name)}${
+          params.release ? ' in release mode' : ''
+        }`,
         progress: null,
       });
 
@@ -74,6 +83,7 @@ const runTests = async (params: {
         testFiles: params.testFiles,
         target: params.target,
         list: params.list,
+        ...(params.release ? { release: true } : {}),
         ...params.filter,
       });
     },
@@ -90,7 +100,7 @@ const runTests = async (params: {
       return {
         success: false,
         error: buildRejectedSourcesError({
-          ...buildProjectSourcesTexts(COMMAND_TEXT),
+          ...buildProjectSourcesTexts(commandText),
           localProject: project,
           project: run.project,
           errors: outcome.value.errors,
@@ -157,7 +167,8 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       return call;
     }
 
-    const opened = await openTestRun({ context: context, commandText: COMMAND_TEXT });
+    const commandText = getTestCommandText(input.options.release);
+    const opened = await openTestRun({ context: context, commandText: commandText });
 
     if (!opened.success)
     {
@@ -182,7 +193,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     {
       // A fault below crates/, bins/, or tests/ can be why the target is missing.
       const faultsError = findFolderFaultsError({
-        ...buildProjectSourcesTexts(COMMAND_TEXT),
+        ...buildProjectSourcesTexts(commandText),
         packageName: project.manifest.name,
         folders: [getRootCrate(run.project).internalCrates, run.project.programs, testFiles.value],
       });
@@ -194,6 +205,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
     const tested = await runTests({
       context: context,
       opened: opened.value,
+      release: input.options.release,
       testFiles: testFiles.value,
       target: target.value,
       filter: call.value.filter,
@@ -210,6 +222,7 @@ export const testCommand: Command<'test', TestResult | TestListing> = {
       projectFolder: project.folderPath,
       target: target.value,
       nameFilter: call.value.filter.nameFilter,
+      ...(input.options.release ? { release: true } : {}),
       ...(call.value.filter.exact ? { exact: true } : {}),
       ...(call.value.filter.ignored === 'only' ? { ignoredOnly: true } : {}),
       ...(call.value.filter.skipExamples === true ? { skipExamples: true } : {}),

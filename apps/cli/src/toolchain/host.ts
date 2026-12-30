@@ -76,7 +76,11 @@ export type ProgramRouteKind = ProgramRoute['kind'];
 
 // How an error names the command that runs the Rattle compiler on this machine. Keep build options and --list on a
 // mutation preview so that a suggested retry does not start proving changes.
-export type CompilerCommandText = BuildCommand['text'] | 'bell mutate --list' | `bell ${CommandName}`;
+export type CompilerCommandText =
+  | BuildCommand['text']
+  | 'bell test --release'
+  | 'bell mutate --list'
+  | `bell ${CommandName}`;
 
 // They read what changed with a compiler that is on this machine already, download none for it, and go on without one.
 export type ReviewingCommandText = 'bell add' | 'bell update' | 'bell audit --fix';
