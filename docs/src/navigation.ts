@@ -37,6 +37,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'checking',
       'proving',
       'mutating',
+      'contract-strength',
       'formatting',
       'linting',
       'documenting',

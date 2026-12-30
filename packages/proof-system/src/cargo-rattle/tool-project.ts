@@ -236,9 +236,9 @@ const getDependencyFolderPath = (dependency: ProofCrate): string =>
   return `dependencies/${dependency.name}`;
 };
 
-// The project of a run of tests. Every crate of the root stands as in the package, so a place reads as there. Each other
-// package has a manifest of its own, since the tool runs the tests of every crate its first manifest names.
-export const buildTestToolProject = (project: ProofProject, testFiles: PackageTestFiles): ToolProject =>
+// Test and strength ask about every crate named in the first manifest. Give each dependency its own manifest
+// and leave every crate of the root where it stands in the package.
+export const buildRootToolProject = (project: ProofProject): ToolProject =>
 {
   const basis = buildToolProjectBasis(project);
   const rootPackage = basis.rootPackage;
@@ -272,7 +272,7 @@ export const buildTestToolProject = (project: ProofProject, testFiles: PackageTe
   return {
     ...basis,
     crates: crates,
-    testFiles: testFiles,
+    testFiles: null,
     generatedFiles: [
       buildManifestFile(SAME_FOLDER_PATH, rootManifest),
       ...dependencies.map((dependency) =>
@@ -281,6 +281,11 @@ export const buildTestToolProject = (project: ProofProject, testFiles: PackageTe
       }),
     ],
   };
+};
+
+export const buildTestToolProject = (project: ProofProject, testFiles: PackageTestFiles): ToolProject =>
+{
+  return { ...buildRootToolProject(project), testFiles: testFiles };
 };
 
 // The crates that stand in a package, without the program a proof generates.
@@ -292,6 +297,22 @@ export const listSourceCrates = (toolProject: ToolProject): ToolSourceCrate[] =>
 export const listRootSourceCrates = (toolProject: ToolProject): ToolSourceCrate[] =>
 {
   return listSourceCrates(toolProject).filter((crate) => crate.package.name === toolProject.rootPackage.name);
+};
+
+// Strength gives the name of the crate and a path within that crate, even for a program below bins/.
+export const findRootSourcePath = (project: ToolProject, crateName: string, path: string): string | null =>
+{
+  const crate = listRootSourceCrates(project).find((candidate) => candidate.name === crateName);
+
+  if (
+    crate === undefined || !project.isSourcePath(crate, path)
+    || path.split('/').some((part) => part === '' || part === '.' || part === '..')
+  )
+  {
+    return null;
+  }
+
+  return posix.join(crate.sourceFolderPath, path);
 };
 
 // The programs of the packages, without the one a proof generates.

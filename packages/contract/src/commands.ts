@@ -294,6 +294,7 @@ const findingABrokenUpdateGuide = {
 } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
+const strengthGuide = { title: 'Contract strength', slug: 'contract-strength' } as const satisfies CommandGuide;
 const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
 const lintingGuide = { title: 'Linting', slug: 'linting' } as const satisfies CommandGuide;
 const mcpGuide = { title: 'MCP server', slug: 'mcp' } as const satisfies CommandGuide;
@@ -922,6 +923,30 @@ export const commandCatalogue = {
     note:
       'It changes copies alone, never a file of the project, and runs no changed program. A function is named by its path or the end of it, such as codec::encode; an argument that ends in .rt or .rs is a file. With --fail-on-survivors it exits with 2 when a change survives, and 3 when none does and any is undecided or was not reached in time; without it, it exits with 0 whatever it finds.',
   },
+  strength: {
+    group: 'project',
+    alias: null,
+    summary: 'Ask whether the contract of each public function fixes its result for a given input.',
+    usage: 'bell strength [<function>...] [--timeout <seconds>] [--fail-on-loose]',
+    options: {
+      'timeout': {
+        type: 'string',
+        default: null,
+        valueName: 'seconds',
+        description: 'Stop the run after this many seconds, a whole number from 1. The default has no time limit.',
+      },
+      'fail-on-loose': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Fail for a loose contract unless the author marked it loose on purpose. Report an incomplete check too.',
+      },
+    },
+    allowPositionals: true,
+    guide: strengthGuide,
+    note:
+      'Name a function or Type::method. With no name it asks about every public function the tool supports. It needs the proof kit and compiler 0.1.0-preview.4 or newer. With --fail-on-loose it exits with 2 for an unmarked loose contract, otherwise 3 if a question stays open or there are no answers. Use bell check to verify the code.',
+  },
   fmt: {
     group: 'project',
     alias: null,
@@ -1006,7 +1031,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Also install the proof kit for bell check, bell prove, bell lint and bell mutate without --list. It takes several gigabytes.',
+          'Also install the proof kit for bell check, bell prove, bell lint, bell strength and bell mutate without --list. It takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

@@ -69,7 +69,7 @@ import {
   installProofToolchain,
   toLockedRelease,
 } from './project-toolchain.ts';
-import { firstTestingCompilerVersion } from './proof-system.ts';
+import { firstStrengthCompilerVersion, firstTestingCompilerVersion } from './proof-system.ts';
 
 export const CAPABILITIES_COMMAND_TEXT = 'bell capabilities';
 
@@ -364,6 +364,7 @@ const settleHeldLinesAfterRun = (
     loadCrateFunctions: (run) => awaitRun(proofSystem.loadCrateFunctions(run)),
     formatSources: (run) => awaitRun(proofSystem.formatSources(run)),
     lintProject: (run) => awaitRun(proofSystem.lintProject(run)),
+    measureStrength: (run) => awaitRun(proofSystem.measureStrength(run)),
   };
 };
 
@@ -948,6 +949,11 @@ export const findProofProjectError = async (
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
   return openRun({ ...params, ...proofSteps });
+};
+
+export const openStrengthRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
+{
+  return openRun({ ...params, ...proofSteps, firstCompilerVersion: firstStrengthCompilerVersion });
 };
 
 // For a command that reads no installed package, so a stale install stops nothing.

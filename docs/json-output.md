@@ -140,7 +140,7 @@ These examples are spread over several lines to be read; `bell` prints each obje
 
 ## Compiler errors in a project
 
-When the compiler rejects sources during a project build, run, test, lint or the reading of functions for `bell mutate`, the `build-failed` error also holds `rejectedSources`. It gives the `projectName` and absolute `projectFolder` of the checkout and an array of `errors`, in the order of the message.
+When the compiler rejects sources during a project build, run, test, lint, `bell strength` or the reading of functions for `bell mutate`, the `build-failed` error also holds `rejectedSources`. It gives the `projectName` and absolute `projectFolder` of the checkout and an array of `errors`, in the order of the message.
 
 Each entry holds the package name `crateName`, the `message` and the `place`. For an error of the whole package the place is `null`. Otherwise it has a `path` relative to that package and a `line` and `column`, both counted from 1. Only when `crateName` equals `projectName` does the path belong to `projectFolder`. A dependency can have a file at the same path.
 
@@ -964,6 +964,23 @@ A field is absent for one reason alone: the toolchain did not give it in a form 
 
 The result of `bell lint` holds the `projectName`, the `projectFolder`, and the `lints`, those of a contract first. The option `--allow-code-warnings` adds `allowCodeWarnings` set to `true` and keeps all the lints. [The JSON result](/docs/linting#the-json-result) of the command explains their fields. A newer compiler can bring more lints, so let a script pass over a `name` it does not know.
 
+## What contract strength measures
+
+[bell strength](/docs/contract-strength) returns the `projectName`, the absolute `projectFolder` and an array of `functions`. With `--fail-on-loose` it adds `failOnLoose: true`. A status of `2` or `3` still gives the full result.
+
+Each function has a `name`, a `place` relative to the project, a `total` flag and a `markedLoose` reason or `null`. The compiler gives a line alone, so the column is `1`. A `fixed` verdict needs no more fields. An `open` verdict gives the compiler's `reason`. A `loose` verdict gives a `witness` with the inputs and two outcomes as text. For a function without arguments, `inputs` is the empty string.
+
+```json
+{
+  "name": "positive",
+  "place": { "path": "src/lib.rt", "line": 1, "column": 1 },
+  "total": false,
+  "markedLoose": null,
+  "verdict": "loose",
+  "witness": { "inputs": "v = 0", "first": "result = 1", "second": "result = 0" }
+}
+```
+
 ## What a mutation run finds
 
 With [`bell mutate --list`](/docs/mutating#preview-the-changes) the result has `listed` set to `true`, the project `name`, `version`, `projectFolder`, `unmutatedFunctions` and an `availableCount` of all changes before `--max-mutants`. Its `mutants` are just the chosen changes, in the order the command selects them. Each has the fields below except `outcome`. The list omits `stoppedBy` and `failsOnSurvivors`.
@@ -1336,7 +1353,7 @@ A newer `bell` can tell more kinds apart here too, so let a script pass over a `
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
+Some commands have statuses of their own: [bell test](/docs/testing#exit-status), [bell check](/docs/checking#exit-status), [bell prove](/docs/proving#exit-status), [bell fmt](/docs/formatting#exit-status), [bell lint](/docs/linting#exit-status), [bell mutate](/docs/mutating#exit-status), [bell strength](/docs/contract-strength#exit-status), [bell diff](/docs/comparing-contracts#exit-status), [bell bisect](/docs/finding-a-broken-update#exit-status), and [bell audit](/docs/installing#bell-audit). Such a status stands for what the command found. The command then prints `ok: true` and its result; `ok: false` stands for an error of the command alone.
 
 [bell update --check](#changes-of-ranges) exits with 2 and `ok: true` when `wouldChangeLockfile` is `true` or `rangeChanges` holds an entry.
 

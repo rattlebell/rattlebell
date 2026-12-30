@@ -144,9 +144,9 @@ A change survives only when a whole proof accepts it, together with each other c
 
 ## Look closer at a survivor
 
-The toolchain has a command that asks whether a contract allows one outcome for each input: `cargo rattle strength`. Run it on the function of a survivor to see what its contract leaves open.
+Run [bell strength](/docs/contract-strength) on the public function of a survivor. For example, `bell strength encode` asks whether a caller can rely on a single outcome for given inputs. If the answer is `loose`, it shows two outcomes the contract allows.
 
-It has limits. It asks only a `pub fn`, and no method of a trait. It runs only on Linux, and comes with the toolchains from 0.1.0-preview.4 on. Its answer `fixed` speaks of the result alone: a function that is not marked `total` can still panic or run without an end, so a change there can survive although the contract is `fixed`.
+A change can survive even with a `fixed` answer. It could give the same result, or the contract could still allow a panic or a run without an end.
 
 ## Exit status
 

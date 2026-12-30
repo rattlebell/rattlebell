@@ -9,6 +9,7 @@ import type { ProofDeclaration } from '@rattlebell/contract/manifest';
 import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
 import type { DetailedAnswer, TruncatedErrors } from '@rattlebell/contract/proof-command';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
+import type { FunctionStrength } from '@rattlebell/contract/strength-command';
 import type { ListedTest, TestAnswer, TestAnswerTarget, TestTarget } from '@rattlebell/contract/test-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -335,6 +336,13 @@ export type SourceFunction = {
   hasContract: boolean;
 };
 
+export type StrengthRun = ProofRun & {
+  // A function or Type::method. An empty list asks about all public functions.
+  names: string[];
+};
+
+export type StrengthOutcome = { kind: 'measured'; functions: FunctionStrength[]; } | ProjectRunUnanswered;
+
 export type LintOutcomeLinted = {
   kind: 'linted';
   // Those of the contracts first, and within each subject those of the crate of the root before those of its programs.
@@ -429,6 +437,8 @@ export type ProofSystem = {
   // Every lint of every crate of the root package, and none of a dependency. A run that could not read them all is an
   // error, never an answer with a part of them.
   lintProject: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
+  // Asks what the contracts of the root allow. Only proveProject judges the implementation.
+  measureStrength: (run: StrengthRun) => Promise<BellResult<StrengthOutcome>>;
 };
 
 // What a check asks of the proof system.

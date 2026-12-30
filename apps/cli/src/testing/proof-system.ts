@@ -26,6 +26,8 @@ import type {
   ProofFindings,
   ProofRun,
   ProofSystem,
+  StrengthOutcome,
+  StrengthRun,
   TestOutcome,
   TestRun,
   TruncatedErrors,
@@ -148,6 +150,7 @@ export type SpecProofSystem = {
   testRuns: TestRun[];
   formatRuns: FormatRun[];
   lintRuns: ProofRun[];
+  strengthRuns: StrengthRun[];
 };
 
 type SpecProof = {
@@ -174,6 +177,7 @@ type SpecProofSystemAnswers = {
   testProject?: (run: TestRun) => Promise<BellResult<TestOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
   lintProject?: (run: ProofRun) => Promise<BellResult<LintOutcome>>;
+  measureStrength?: (run: StrengthRun) => Promise<BellResult<StrengthOutcome>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
@@ -206,6 +210,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const testRuns: TestRun[] = [];
   const formatRuns: FormatRun[] = [];
   const lintRuns: ProofRun[] = [];
+  const strengthRuns: StrengthRun[] = [];
   const answerProofRun = answerRecorded(proofRuns, answers.proveProject);
   const answerDetailedProofRun = answerRecorded(proofRuns, answers.proveProjectInDetail);
 
@@ -241,6 +246,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     loadCrateFunctions: answerRecorded(crateFunctionsRuns, answers.loadCrateFunctions),
     formatSources: answerRecorded(formatRuns, answers.formatSources),
     lintProject: answerRecorded(lintRuns, answers.lintProject),
+    measureStrength: answerRecorded(strengthRuns, answers.measureStrength),
   };
 
   return {
@@ -259,6 +265,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     testRuns: testRuns,
     formatRuns: formatRuns,
     lintRuns: lintRuns,
+    strengthRuns: strengthRuns,
   };
 };
 

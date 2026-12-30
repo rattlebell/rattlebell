@@ -1,0 +1,23 @@
+{
+  "commands": [
+    {
+      "name": "strength",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [],
+      "stderr": [
+        "    Checking the proof kit of /tmp/rattle-release",
+        "      Asking 1 public function of acme__greeting",
+        "error: the compiler refuses the package, so nothing can be said of it:",
+        "error: record `RattleOwnership.References.RefValue` has no field `0` — the fields that can be named here are `now`",
+        " --> <work folder>/project/src/lib.rt:5:32",
+        "  |",
+        "5 |         ensures { result ≡ self.0 }",
+        "  |                                ^^"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

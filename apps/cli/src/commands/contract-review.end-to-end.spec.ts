@@ -13,7 +13,8 @@ import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 
 // Two private checkouts of the same version. The real compiler reads each contract, and the same change to the
-// body shows what the loss of one clause means. Only the toolchain comes from the public registry.
+// body shows what the loss of one clause means. Ask which outcomes the caller can rely on, too.
+// Only the toolchain comes from the public registry.
 const exact = `pub fn volume() -> u8
     ensures small { result < 3 }
     ensures exact { result ≡ 1 }
@@ -93,6 +94,24 @@ it('finds a weaker contract and the change it lets through', { timeout: 20 * 60 
     expect(await runBell(folder, ...args, '--fail-on-survivors')).toMatchObject({
       exitStatus: status,
       outcome: { ok: true, result: { stoppedBy: null, mutants: [{ ...edit, outcome: { state: state } }] } },
+    });
+  }
+
+  for (const [folder, verdict, status] of [[before, 'fixed', 0], [after, 'loose', 2]] as const)
+  {
+    expect(await runBell(folder, 'strength', 'volume', '--fail-on-loose', '--offline')).toMatchObject({
+      exitStatus: status,
+      outcome: {
+        ok: true,
+        result: {
+          functions: [{
+            name: 'volume',
+            place: { path: 'src/lib.rt', line: 1, column: 1 },
+            verdict: verdict,
+            markedLoose: null,
+          }],
+        },
+      },
     });
   }
 

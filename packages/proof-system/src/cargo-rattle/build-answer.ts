@@ -267,6 +267,23 @@ const listPrintedSourceErrors = (toolProject: ToolProject, errorLines: string[])
   });
 };
 
+// The strength command also checks the logic of contracts, which a plain check can accept without reading it.
+// Its diagnostics name files in the prepared project by their absolute paths.
+export const readStrengthRejection = (params: {
+  toolProject: ToolProject;
+  projectFolderPath: ToolPath;
+  errorLines: string[];
+}): SourcesRejected | null =>
+{
+  const lines = params.errorLines.map((line) => removeProjectFolderPath(line, params.projectFolderPath));
+  const located = listPrintedSourceErrors(params.toolProject, lines).filter((entry) =>
+  {
+    return entry.error.place !== null && isCompileRejection(entry);
+  });
+
+  return toSourcesRejected(located.map((entry) => entry.error));
+};
+
 // How the tool starts each line of its own that ends a command.
 const toolRefusalPrefixPattern = /^cargo[ -]rattle: /u;
 

@@ -1127,6 +1127,121 @@ describe('loadContracts', () =>
   });
 });
 
+describe('measureStrength', () =>
+{
+  const fixed = JSON.stringify({
+    crate: 'acme__shout___codec',
+    function: 'size',
+    place: 'src/lib.rt:1',
+    verdict: 'fixed',
+    why: null,
+    witness: null,
+    on_purpose: null,
+    total: false,
+  });
+
+  it('asks only the root offline, passes all names, and locates functions within that package', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const commands: string[][] = [];
+    const start: StartTool = (params) =>
+    {
+      commands.push(params.command);
+      params.onLine('stdout', fixed);
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    };
+    const result = await createSpecProofSystem(start, specContainerFolders).measureStrength({
+      ...run,
+      names: ['size', 'Shape::size'],
+    });
+
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toEqual(expect.arrayContaining([
+      'strength',
+      '--function=size',
+      '--function=Shape::size',
+      '--message-format',
+      'json',
+      '--offline',
+    ]));
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'measured',
+        functions: [{ name: 'size', verdict: 'fixed', place: { path: 'crates/codec/src/lib.rt', line: 1 } }],
+      },
+    });
+    const manifest = await readFile(join(run.workFolderPath, 'project', 'Rattle.json'), 'utf8');
+
+    expect(JSON.parse(manifest)).toMatchObject({
+      packages: { acme__greeting: { path: 'dependencies/acme__greeting' } },
+    });
+  });
+
+  it('keeps errors in the logic of a contract even when a plain check could accept the source', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const result = await createSpecProofSystem((params) =>
+    {
+      expect(params.command).toContain('strength');
+      params.onLine('stdout', fixed);
+      params.onLine('stderr', 'error: no such field');
+      params.onLine('stderr', ' --> /in/work/project/crates/codec/src/lib.rt:4:31');
+      params.onLine('stderr', 'error: unknown type');
+      params.onLine('stderr', ' --> /in/work/project/dependencies/acme__greeting/src/lib.rt:2:7');
+      params.onLine('stderr', 'error: unrelated');
+      params.onLine('stderr', ' --> /in/work/project-other/src/lib.rt:5:13');
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    }, specContainerFolders).measureStrength({ ...run, names: [] });
+
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          {
+            crateName: 'acme__shout',
+            message: 'no such field',
+            place: { path: 'crates/codec/src/lib.rt', line: 4, column: 31 },
+          },
+          { crateName: 'acme__greeting', message: 'unknown type', place: { path: 'src/lib.rt', line: 2, column: 7 } },
+        ],
+      },
+    });
+  });
+
+  it('refuses an older compiler before starting a tool', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const compiler = buildSpecFoundationCompiler('0.1.0-preview.3');
+    const result = await createSpecProofSystem(refuseToStart).measureStrength({
+      ...run,
+      toolchain: { ...run.toolchain, compiler: compiler },
+      names: [],
+    });
+
+    expect(result).toMatchObject({ success: false, error: { code: 'toolchain-too-old' } });
+  });
+
+  it.each([
+    { title: 'an unreadable line', lines: [fixed, 'wrong'], exitCode: 0 },
+    { title: 'a failed run', lines: [fixed], exitCode: 101 },
+  ])('does not count a partial list after $title', async ({ lines, exitCode }) =>
+  {
+    const run = await createSpecRun([greetingPackage, addServeWithCodecAndSpare(shoutPackage)]);
+    const result = await createSpecProofSystem((params) =>
+    {
+      lines.forEach((line) => params.onLine('stdout', line));
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: exitCode } });
+    }).measureStrength({ ...run, names: [] });
+
+    expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
+  });
+});
+
 describe('lintProject', () =>
 {
   const passCheck: StartTool = (params) =>

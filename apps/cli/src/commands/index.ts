@@ -66,6 +66,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   bisect: bindCatalogueCommand('bisect', async () => (await import('./bisect.ts')).bisectCommand),
   prove: bindCatalogueCommand('prove', async () => (await import('./prove.ts')).proveCommand),
   mutate: bindCatalogueCommand('mutate', async () => (await import('./mutate.ts')).mutateCommand),
+  strength: bindCatalogueCommand('strength', async () => (await import('./strength.ts')).strengthCommand),
   fmt: bindCatalogueCommand('fmt', async () => (await import('./fmt.ts')).fmtCommand),
   lint: bindCatalogueCommand('lint', async () => (await import('./lint.ts')).lintCommand),
   mcp: bindCatalogueCommand('mcp', async () => (await import('./mcp.ts')).mcpCommand),
