@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildLineReader } from './diagnostic-lines.ts';
-import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, buildSpecHost, specContainerFolders } from './sample-runs.fixtures.ts';
 import { runCompiler, runTool, startRunBound } from './tool-run.ts';
 
 const buildSpecParams = (
@@ -19,13 +19,10 @@ const buildSpecParams = (
 ): Parameters<typeof runTool>[0] =>
 {
   return {
-    host: {
-      pythonPath: '/usr/bin/python3',
-      pathVariable: '/usr/bin:/bin',
+    host: buildSpecHost({
       containerFolders: containerFolders,
-      crateTakerPath: null,
       startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
-    },
+    }),
     run: { toolchain: buildSampleToolchain('/toolchain'), workFolderPath: '/work' },
     toolArguments: ['check', '--warnings', 'allow'],
     bound: startRunBound(60),

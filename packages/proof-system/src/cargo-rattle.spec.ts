@@ -5,7 +5,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type * as BuiltCrates from './cargo-rattle/built-crates.ts';
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { ContainerFolders } from './cargo-rattle/tool-places.ts';
-import type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
+import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
   BuildRun,
@@ -44,6 +44,7 @@ import {
 } from './cargo-rattle/sample-packages.fixtures.ts';
 import {
   buildSampleToolchain,
+  buildSpecHost,
   createReleaseFolder,
   createSampleRun,
   isSampleRunOfVersion,
@@ -71,20 +72,14 @@ const refuseToStart: StartTool = () =>
 
 const CRATE_TAKER_PATH = '/opt/take-crates.py';
 
-const buildSpecHost = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ToolHost =>
+const createSpecProofSystem = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ProofSystem =>
 {
-  return {
+  return createCargoRattle(buildSpecHost({
     pythonPath: PYTHON_PATH,
-    pathVariable: '/usr/bin',
     containerFolders: containerFolders,
     crateTakerPath: CRATE_TAKER_PATH,
     startTool: startTool,
-  };
-};
-
-const createSpecProofSystem = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ProofSystem =>
-{
-  return createCargoRattle(buildSpecHost(startTool, containerFolders));
+  }));
 };
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun & TestRun> =>
@@ -470,16 +465,20 @@ describe('proveProject with built crates', () =>
     const replayed = await replayRecordedRun('library-proved');
     const commands: string[][] = [];
     const lines: string[] = [];
-    const host = buildSpecHost((params) =>
-    {
-      commands.push(params.command);
+    const host = buildSpecHost({
+      pythonPath: PYTHON_PATH,
+      crateTakerPath: testCase.crateTakerPath,
+      startTool: (params) =>
+      {
+        commands.push(params.command);
 
-      return replayed.startTool(params);
+        return replayed.startTool(params);
+      },
     });
 
     await (testCase.toolText === null ? rm(toolPath) : writeFile(toolPath, testCase.toolText));
 
-    const result = await createCargoRattle({ ...host, crateTakerPath: testCase.crateTakerPath }).proveProject({
+    const result = await createCargoRattle(host).proveProject({
       ...run,
       builtCrates: await testCase.listBuiltCrates(),
       reportLine: (line, isRoutine) =>

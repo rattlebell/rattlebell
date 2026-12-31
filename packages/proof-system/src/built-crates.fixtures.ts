@@ -18,9 +18,12 @@ import {
   buildShoutPackage,
   greetingPackage,
   shoutPackage,
-  writeSampleProject,
 } from './cargo-rattle/sample-packages.fixtures.ts';
-import { createSampleProofSystem } from './cargo-rattle/sample-runs.fixtures.ts';
+import {
+  createSampleProofSystem,
+  createSampleRun,
+  shoutWithForeignFunctionPackage,
+} from './cargo-rattle/sample-runs.fixtures.ts';
 import { startNativeTool } from './cargo-rattle/tool-run.ts';
 import { releasePythonPath } from './release.fixtures.ts';
 
@@ -63,6 +66,9 @@ export const sampleLibraryPackages: Record<SampleProjectName, [greeting: SampleP
   falseContract: [falseGreetingPackage, falseShoutPackage],
   falseModule: [falseModuleGreetingPackage, falseShoutPackage],
 };
+
+// The program acme__app above acme__shout, which declares a foreign function that nothing calls.
+export const foreignFunctionPackages = [greetingPackage, shoutWithForeignFunctionPackage, appPackage];
 
 // The folder of the tool below its target folder that holds a folder for each crate of the last proof.
 export const getMadeCratesFolderPath = (workFolderPath: string): string =>
@@ -108,29 +114,26 @@ export const proveSamplePackages = async (params: {
   startTool?: StartTool;
 }): Promise<SampleProof> =>
 {
-  const workFolderPath = join(params.folderPath, 'work');
+  const run = await createSampleRun({
+    folderPath: params.folderPath,
+    packages: params.packages,
+    toolchain: params.toolchain,
+    buildMode: 'development',
+    timeoutSeconds: null,
+  });
   const proofSystem = createSampleProofSystem({
-    workFolderPath: workFolderPath,
+    workFolderPath: run.workFolderPath,
     pythonPath: releasePythonPath,
     startTool: params.startTool ?? startNativeTool,
   });
-  const result = await proofSystem.proveProject({
-    project: await writeSampleProject(join(params.folderPath, 'packages'), params.packages),
-    toolchain: params.toolchain,
-    workFolderPath: workFolderPath,
-    timeoutSeconds: null,
-    reportLine: () =>
-    {
-      // The outcome names what a spec asserts.
-    },
-  });
+  const result = await proofSystem.proveProject(run);
 
   if (!result.success)
   {
     throw new Error(`The sample packages could not be proved: ${result.error.message}`);
   }
 
-  return { outcome: result.value, madeCratesFolderPath: getMadeCratesFolderPath(workFolderPath) };
+  return { outcome: result.value, madeCratesFolderPath: getMadeCratesFolderPath(run.workFolderPath) };
 };
 
 // A proof of each sample project, the honest one below the calling program acme__app.
@@ -219,4 +222,17 @@ export const collectBuiltCrate = async (
   }
 
   return builtCrate;
+};
+
+// The main crate of the package from the proofs of the sample projects, each file from the first proof that holds it.
+export const collectSampleCrate = (params: {
+  sampleProofs: Record<SampleProjectName, SampleProof>;
+  samplePackage: SamplePackage;
+  proofNames: SampleProjectName[];
+}): Promise<BuiltCrate> =>
+{
+  return collectBuiltCrate(
+    params.samplePackage.manifest,
+    params.proofNames.map((name) => params.sampleProofs[name].madeCratesFolderPath),
+  );
 };
