@@ -1,8 +1,9 @@
 import type { Version } from '@rattlebell/contract/versions';
-import type { ContractChangeTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import { VERSION_PART_MAX, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
+
+import type { ContractChangeTier } from './contract-change.ts';
 
 import { findVersionRaise, isRaiseCertain } from './version-raise.ts';
 

@@ -2,6 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+import type { RaiseTarget, VersionRaise } from '@rattlebell/contracts-comparison/version-raise';
 
 import { join, resolve } from 'node:path';
 
@@ -12,10 +13,10 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 import { cutMessage } from '@rattlebell/contract/reported-text';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
+import { findVersionRaise, isRaiseCertain } from '@rattlebell/contracts-comparison/version-raise';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, NextStep } from '../output/blocks.ts';
-import type { RaiseTarget, VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { VersionsComparison } from '../resolve/contracts/versions-comparison.ts';
 import type { LoadedContracts } from '../resolve/loaded-contracts.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -34,7 +35,6 @@ import {
 } from '../output/contract-changes.ts';
 import { formatSarif } from '../output/sarif.ts';
 import { DIFF_COMMAND_TEXT } from '../resolve/contracts/diff-command.ts';
-import { findVersionRaise, isRaiseCertain } from '../resolve/contracts/version-raise.ts';
 import { compareLoadedContracts } from '../resolve/contracts/versions-comparison.ts';
 import { buildNamedVersionFixes, formatCheckHint } from '../resolve/version-fixes.ts';
 import {
@@ -241,6 +241,8 @@ const loadProjectPair = async (
   };
 };
 
+// These sentences speak of the next version of a project, which bell alone suggests, so they stand here and not beside
+// the shared words of a comparison.
 const formatRaise = (target: RaiseTarget): string =>
 {
   return target.version === null
