@@ -1,11 +1,18 @@
+import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+
+import type { SpecCheckEnd, SpecPackageCrates } from './run-platform-check.fixtures.ts';
+
 import { Readable } from 'node:stream';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import {
   answerBytes,
   answerJson,
   answerRedirect,
   startSpecRegistry,
 } from '@rattlebell/child-process/spec-registry.fixtures';
+import { parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { buildJsonAnswer, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +27,9 @@ import {
   SPEC_SOURCE_LINE,
 } from './private-check.fixtures.ts';
 import {
+  buildCrateListLine,
   buildReportedProgram,
+  buildSpecArtifactTexts,
   compilerKey,
   listSavedTexts,
   runningCheck,
@@ -60,7 +69,9 @@ describe('runPlatformCheck', () =>
     const job = run.prover?.job;
 
     expect(run.end).toBe('result-saved');
+    expect(run.savedObjects.map((object) => object.path)).toEqual(['result.json']);
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.crateList).toBeNull();
     expect(job?.rootName).toBe(parserName);
     expect(job?.packages.map((entry) => `${entry.name} ${entry.version}`)).toEqual([
       'core_text 2.0.1',
@@ -343,6 +354,346 @@ describe('runPlatformCheck', () =>
 
     expect(run.end).toBe('result-not-saved');
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-not-saved', facts: { reason: 'AccessDenied' } });
+  });
+});
+
+const listArtifactPaths = (...crateNames: string[]): string[] =>
+{
+  return crateNames.flatMap((crateName) =>
+  {
+    return requiredArtifactKinds.proof.map((kind) => `artifacts/${crateName}.${kind}.zst`);
+  });
+};
+
+const listSavedPaths = (run: SpecCheckEnd): string[] =>
+{
+  return run.savedObjects.map((object) => object.path);
+};
+
+const loadSavedEntry = (run: SpecCheckEnd): { bytes: Buffer; entry: ArtifactEntry; } =>
+{
+  const saved = run.savedObjects.find((object) => object.path === 'artifacts/entry.json');
+
+  if (saved === undefined)
+  {
+    throw new Error(`The run saved no entry: ${JSON.stringify(run.logEntries)}`);
+  }
+
+  const entry = parseArtifactEntry(saved.bytes.toString('utf8'));
+
+  if (!entry.success)
+  {
+    throw new Error(`The run saved a faulty entry: ${JSON.stringify(entry.error)}`);
+  }
+
+  return { bytes: saved.bytes, entry: entry.value };
+};
+
+const listEntryFaults = (run: SpecCheckEnd): unknown[] =>
+{
+  return run.logEntries.filter((entry) => entry.event === 'artifact-entry-not-saved').map((entry) => entry.facts);
+};
+
+const textCrates: SpecPackageCrates = ['core_text', { core_text: [] }];
+const parserCrates: SpecPackageCrates = ['acme__parser', { acme__parser: ['core_text'] }];
+
+describe('runPlatformCheck that saves the artifacts', () =>
+{
+  it('saves the programs, then each file and the document of the entry, and names that in the result, its last save', async () =>
+  {
+    const run = await runSpecCheck({
+      savesArtifacts: true,
+      outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
+      programTexts: { serve: 'a server' },
+    });
+    const { bytes, entry } = loadSavedEntry(run);
+    const parser = run.prover?.job.packages.find((checked) => checked.name === parserName);
+
+    // The proof built files of core_text too, which belong to the entry of its own check.
+    expect(listSavedPaths(run)).toEqual([
+      'programs/serve',
+      ...listArtifactPaths('acme__parser'),
+      'artifacts/entry.json',
+      'result.json',
+    ]);
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument(acceptedAnswer, {
+        programs: [{ ...buildReportedProgram('serve', 'a server'), sizeBytes: 8 }],
+        artifactEntry: { integrity: computeIntegrity(bytes), sizeBytes: bytes.length },
+      }),
+    ]);
+    expect(entry.inputs).toMatchObject({
+      ...checkIdentity,
+      integrity: parser?.integrity,
+      packagesBelow: { core_text: { version: '2.0.1' } },
+    });
+    expect(run.logEntries.map(({ event, facts }) => event === 'step-ended' ? facts['step'] : event)).toEqual([
+      'toolchain',
+      'tarballs',
+      'prover-stderr',
+      'crates',
+      'prover-stderr',
+      'proof',
+      'check-answered',
+      'programs',
+      'artifacts',
+      'result-saved',
+    ]);
+  });
+
+  it('lists the crates as the prover process runs: over its job, as its user, and with no more in its environment', async () =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true });
+
+    expect(run.crateList?.argumentsText.split('\n')[0]).toBe('list-crates');
+    expect(run.crateList).toMatchObject({
+      uid: run.prover?.uid,
+      gid: run.prover?.gid,
+      stdinText: '',
+      jobText: run.prover?.jobText,
+      variableNames: run.prover?.variableNames,
+    });
+  });
+
+  it('holds each internal crate of the version, reached or not, and none of a package below', async () =>
+  {
+    const run = await runSpecCheck({
+      savesArtifacts: true,
+      crateListLines: [
+        buildCrateListLine(
+          ['core_text', { core_text___table: [], core_text: ['core_text___table'] }],
+          ['acme__parser', {
+            acme__parser___codec: ['core_text'],
+            acme__parser: ['core_text', 'acme__parser___codec'],
+            acme__parser___bench: ['core_text', 'acme__parser'],
+          }],
+        ),
+      ],
+      artifactTexts: buildSpecArtifactTexts(
+        'core_text',
+        'core_text___table',
+        'acme__parser',
+        'acme__parser___codec',
+        'acme__parser___bench',
+      ),
+    });
+
+    expect(listSavedPaths(run).toSorted()).toEqual([
+      ...listArtifactPaths('acme__parser', 'acme__parser___codec', 'acme__parser___bench'),
+      'artifacts/entry.json',
+      'result.json',
+    ].toSorted());
+  });
+
+  it('keeps the key, whatever the prover process prints and writes', async () =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true });
+    const otherRun = await runSpecCheck({
+      savesArtifacts: true,
+      artifactTexts: {
+        ...buildSpecArtifactTexts('acme__parser'),
+        acme__parser: { ...buildSpecArtifactTexts('acme__parser')['acme__parser'], rti: 'another text' },
+      },
+      outputFields: { key: '3c'.repeat(32), packages: [], provenance: { ...provenance, bellVersion: '9.9.9' } },
+      stderrLine: 'another line',
+    });
+    const { entry } = loadSavedEntry(run);
+    const { entry: otherEntry } = loadSavedEntry(otherRun);
+
+    expect(otherEntry.artifacts).not.toEqual(entry.artifacts);
+    expect(otherEntry.key).toBe(entry.key);
+    expect(otherEntry.inputs).toEqual(entry.inputs);
+  });
+
+  it.each<{ title: string; refuseSave: (path: string) => string | null; }>([
+    { title: 'is refused', refuseSave: (path) => path === 'artifacts/entry.json' ? 'AccessDenied' : null },
+    {
+      title: 'throws',
+      refuseSave: (path) =>
+      {
+        if (path === 'artifacts/entry.json')
+        {
+          throw new TypeError('a fault nobody expected');
+        }
+
+        return null;
+      },
+    },
+  ])('accepts a version whose entry does not stand whole, and names none, where its save $title', async (testCase) =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true, refuseSave: testCase.refuseSave });
+    const reason: unknown = expect.any(String);
+
+    expect(run.end).toBe('result-saved');
+    expect(listSavedPaths(run)).toEqual([...listArtifactPaths('acme__parser'), 'result.json']);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(listEntryFaults(run)).toEqual([{ reason: reason }]);
+  });
+
+  it.each<{ title: string; answer: CheckAnswer; }>([
+    {
+      title: 'refused for a goal',
+      answer: {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [{
+            place: { path: 'src/lib.rt', line: 1, column: 1 },
+            functionName: 'acme__parser::parse',
+            message: 'a goal',
+          }],
+          goalCount: 1,
+        },
+      },
+    },
+    {
+      title: 'refused since the compiler rejects its source',
+      answer: { state: 'refused', cause: { kind: 'source-rejected', message: 'no such name', place: null } },
+    },
+    { title: 'undecided', answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'the disk is full' } } },
+  ])('saves the result alone of a version that is $title, and logs nothing of an entry', async ({ answer }) =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true, answer: answer });
+
+    expect(run.crateList).not.toBeNull();
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(answer)]);
+    expect(listEntryFaults(run)).toEqual([]);
+  });
+
+  it('logs nothing of a failed crate list for a version that is not accepted', async () =>
+  {
+    const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: 'the disk is full' } };
+    const run = await runSpecCheck({ savesArtifacts: true, answer: answer, crateListExitCode: 1 });
+
+    expect(run.savedDocuments).toEqual([buildSavedDocument(answer)]);
+    expect(listEntryFaults(run)).toEqual([]);
+  });
+
+  it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: string; }>([
+    {
+      title: 'fails',
+      run: { crateListExitCode: 1 },
+      reason: 'the process of the crate list exited with the code 1',
+    },
+    {
+      // The 30 s of the hard stop and the 2 s a process needs to stop leave it 1 s.
+      title: 'times out',
+      run: { crateListExitCode: null, timeoutSeconds: 33 },
+      reason: 'the process of the crate list was stopped by its timeout',
+    },
+    {
+      title: 'prints two lines',
+      run: { crateListLines: [buildCrateListLine(textCrates, parserCrates), 'hello'] },
+      reason: 'the process of the crate list printed 2 lines, not one',
+    },
+    {
+      title: 'prints another package',
+      run: { crateListLines: [buildCrateListLine(['acme__json', { acme__json: [] }], textCrates, parserCrates)] },
+      reason: 'the crate list names acme__json twice, or the check does not name it',
+    },
+    {
+      title: 'leaves a package out',
+      run: { crateListLines: [buildCrateListLine(parserCrates)] },
+      reason: 'the crate list leaves out core_text',
+    },
+    {
+      title: 'names a package twice',
+      run: { crateListLines: [buildCrateListLine(textCrates, textCrates, parserCrates)] },
+      reason: 'the crate list names core_text twice, or the check does not name it',
+    },
+    {
+      title: 'has another order',
+      run: { crateListLines: [buildCrateListLine(parserCrates, textCrates)] },
+      reason: 'the crate list does not end with acme__parser',
+    },
+    {
+      title: 'prints something else',
+      run: { crateListLines: ['no list'] },
+      reason: 'the process of the crate list printed no crate list',
+    },
+  ])('accepts a version without an entry, and logs why once, where the crate list $title', async (testCase) =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true, ...testCase.run });
+
+    expect(run.prover).not.toBeNull();
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(listEntryFaults(run)).toEqual([{ reason: testCase.reason }]);
+  });
+
+  it('starts no prover process, and gives no verdict, while a process of the crate list lives on', async () =>
+  {
+    const run = await runSpecCheck({
+      savesArtifacts: true,
+      processes: {
+        kind: 'own',
+        endAfterCrateList: { kind: 'timed-out', exitCode: null },
+        end: { kind: 'exited', exitCode: 0 },
+      },
+    });
+
+    expect(run.crateList).not.toBeNull();
+    expect(run.prover).toBeNull();
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(run.savedDocuments).toEqual([
+      buildNoVerdictDocument('the end of the processes of the checker user was stopped by its timeout'),
+    ]);
+    expect(listEntryFaults(run)).toEqual([]);
+  });
+
+  it('skips the entry of a check less than a minute from its hard stop', async () =>
+  {
+    // The hard stop stands 30 s before the timeout.
+    const run = await runSpecCheck({ savesArtifacts: true, timeoutSeconds: 89 });
+
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(listEntryFaults(run)).toEqual([{ reason: 'the hard stop leaves the entry no time' }]);
+  });
+
+  it('starts neither the crate list nor the prover process where the hard stop leaves them no time', async () =>
+  {
+    const run = await runSpecCheck({ savesArtifacts: true, timeoutSeconds: 32 });
+
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 32 } }),
+    ]);
+    expect(run.crateList).toBeNull();
+    expect(run.prover).toBeNull();
+    expect(listEntryFaults(run)).toEqual([]);
+  });
+
+  it('logs that a private check saved no entry without the reason, which could name a package', async () =>
+  {
+    const run = await runPrivateSpecCheck({
+      savesArtifacts: true,
+      crateListLines: [buildCrateListLine(textCrates, parserCrates)],
+    });
+
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.logEntries).toEqual([
+      { event: 'step-ended', facts: { step: 'toolchain', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'tarballs', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'crates', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'proof', durationMs: 0 } },
+      { event: 'check-answered', facts: { state: 'accepted' } },
+      { event: 'artifact-entry-not-saved', facts: {} },
+      { event: 'result-saved', facts: { state: 'accepted' } },
+    ]);
+  });
+
+  it('saves the entry of a private package over a private and a public one', async () =>
+  {
+    const run = await runPrivateSpecCheck({ savesArtifacts: true });
+    const { entry } = loadSavedEntry(run);
+
+    expect(Object.keys(entry.inputs.packagesBelow).toSorted()).toEqual(['acme__grammar', 'core_text']);
+    expect(listSavedPaths(run)).toEqual([
+      ...listArtifactPaths('acme__parser'),
+      'artifacts/entry.json',
+      'result.json',
+    ]);
   });
 });
 

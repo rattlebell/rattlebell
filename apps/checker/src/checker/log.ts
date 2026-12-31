@@ -9,6 +9,7 @@ export type CheckerLogEvent =
   | 'check-answered'
   | 'check-undecided'
   | 'program-not-saved'
+  | 'artifact-entry-not-saved'
   | 'result-saved'
   | 'result-not-saved'
   | 'toolchain-prepared'
@@ -32,6 +33,7 @@ const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
   'check-answered': ['state'],
   'check-undecided': null,
   'program-not-saved': null,
+  'artifact-entry-not-saved': [],
   'result-saved': ['state'],
   'result-not-saved': ['reason'],
   'toolchain-prepared': null,
