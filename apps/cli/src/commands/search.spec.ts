@@ -41,15 +41,10 @@ const fileWatchListing = searchListingSchema.parse({
 
 const refusedListing = searchListingSchema.parse({ ...fileListing, latestVersionCheckState: 'refused' });
 
-// The registry also sends the downloads with those of CI, which no result of the command holds, and it knows the bells
-// under their older name alone.
+// The registry also sends the downloads with those of CI, which no result of the command holds.
 const toRegistryListing = (listing: typeof fileListing): PackageListing =>
 {
-  const registryListing: PackageListing & Partial<typeof fileListing> = { ...listing, totalWeeklyDownloads: 512 };
-
-  delete registryListing.bellCount;
-
-  return registryListing;
+  return { ...listing, totalWeeklyDownloads: 512 };
 };
 
 const buildFoundAnswer = (
@@ -195,24 +190,18 @@ describe('bell search', () =>
   });
 
   it.each([
-    { sort: 'name', positionals: [] },
-    { sort: 'bells', positionals: ['file'] },
-  ])('refuses an unavailable order before a request ($sort, $positionals)', async (params) =>
+    { sort: 'name', positionals: [], fix: 'Write one of bells, score, newest, or weekly-downloads after --sort.' },
+    {
+      sort: 'bells',
+      positionals: ['file'],
+      fix: 'Leave out --sort to search by word, or use --keyword to limit a ranking to one keyword.',
+    },
+  ])('refuses an unavailable order before a request ($sort, $positionals)', async ({ sort, positionals, fix }) =>
   {
-    const run = await runSearch({ ...params, answers: [] });
+    const run = await runSearch({ sort: sort, positionals: positionals, answers: [] });
 
-    expect(run.outcome).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'invalid-request', fix: fix } });
     expect(run.requestedUrls).toEqual([]);
-  });
-
-  it('names the rankings it offers for an unknown one, without the older name of bells', async () =>
-  {
-    const run = await runSearch({ positionals: [], sort: 'name', answers: [] });
-
-    expect(run.outcome).toMatchObject({
-      success: false,
-      error: { fix: 'Write one of bells, score, newest, or weekly-downloads after --sort.' },
-    });
   });
 
   it.each(['50', '20', '10001', 'bad'])('stops at a ranking cursor that cannot advance (%s)', async (cursor) =>

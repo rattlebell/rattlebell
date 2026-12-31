@@ -156,15 +156,10 @@ const buildVersionCell = (listing: SearchListing): RichText =>
     : [{ role: 'content', text: `${listing.latestVersion} ` }, refusal];
 };
 
-const hasScore = (listing: SearchListing): boolean =>
-{
-  return listing.scoreTenths !== null || listing.score !== null;
-};
-
 const buildPackageTable = (listings: SearchListing[], sort?: PackageSort): Block =>
 {
   const ranking = sort === undefined ? null : toPackageRanking(sort);
-  const scores = ranking === 'score' || listings.some(hasScore);
+  const scores = ranking === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
   const bells = ranking === 'stars' || listings.some((listing) => listing.bellCount !== null);
   const newest = ranking === 'newest';
   const downloads = ranking === 'weekly-downloads';
@@ -268,17 +263,20 @@ export const searchCommand: Command<'search', SearchResult> = {
       return found;
     }
 
-    return {
-      success: true,
-      value: {
-        query: query,
-        keyword: keyword,
-        ...sort.data === null ? {} : { ranking: sort.data },
-        packages: found.value.packages.map(toSearchListing),
-        hasMorePackages: found.value.nextCursor !== null,
-        similarPackages: (found.value.similarPackages ?? []).map(toSearchListing),
-      },
+    const result: SearchResult = {
+      query: query,
+      keyword: keyword,
+      packages: found.value.packages.map(toSearchListing),
+      hasMorePackages: found.value.nextCursor !== null,
+      similarPackages: (found.value.similarPackages ?? []).map(toSearchListing),
     };
+
+    if (sort.data !== null)
+    {
+      result.ranking = sort.data;
+    }
+
+    return { success: true, value: result };
   },
   blocks: (result) =>
   {
@@ -307,7 +305,7 @@ export const searchCommand: Command<'search', SearchResult> = {
     if (
       [...result.packages, ...result.similarPackages].some((listing) =>
       {
-        return hasScore(listing) && listing.latestVersionCheckState !== 'accepted';
+        return formatPackageScore(listing) !== null && listing.latestVersionCheckState !== 'accepted';
       })
     )
     {
