@@ -25,14 +25,11 @@ export const gitRepositoryUrlSchema = z.string()
   )
   .brand<'GitRepositoryUrl'>();
 
-export type GitRepositoryUrl = z.infer<typeof gitRepositoryUrlSchema>;
-
-// A branch or a tag by its short name, as `git check-ref-format --branch` takes it.
+// A branch or a tag by its short name, as git takes it. HEAD and its alias @ are none: on a remote they stand for its
+// default branch.
 export const gitRefNameSchema = z.string()
   .regex(
-    /^(?![-./])(?!@$)(?![^\\]*(?:\.\.|\/\/|\/\.|@\{|\.lock(?:\/|$)))[^\u0000- \u007F~^:?*[\\]*[^\u0000- \u007F~^:?*[\\/.]$/u,
+    /^(?![-./])(?!(?:@|HEAD)$)(?![^\\]*(?:\.\.|\/\/|\/\.|@\{|\.lock(?:\/|$)))[^\u0000- \u007F~^:?*[\\]*[^\u0000- \u007F~^:?*[\\/.]$/u,
     'not a name git takes for a branch or a tag',
   )
   .brand<'GitRefName'>();
-
-export type GitRefName = z.infer<typeof gitRefNameSchema>;

@@ -84,3 +84,34 @@ export const listRuleVerdicts = (ruleCases: SchemaRuleCase[]): SchemaRuleVerdict
     ].map((verdict) => ({ ...verdict, rule: ruleCase.rule, document: ruleCase.build(verdict.value) }));
   });
 };
+
+// The fields of one object of a schema, and the document one of them stands in.
+export type SchemaExampleSource = {
+  shape: Record<string, z.ZodType>;
+  build: (field: Record<string, unknown>) => unknown;
+};
+
+type SchemaExample = {
+  key: string;
+  value: unknown;
+  document: unknown;
+};
+
+export const listFieldExamples = (field: z.ZodType): unknown[] =>
+{
+  return z.array(z.unknown()).parse(field.meta()?.examples ?? []);
+};
+
+export const listSchemaExamples = (sources: SchemaExampleSource[]): SchemaExample[] =>
+{
+  return sources.flatMap((source) =>
+  {
+    return Object.entries(source.shape).flatMap(([key, field]) =>
+    {
+      return listFieldExamples(field).map((value) =>
+      {
+        return { key: key, value: value, document: source.build({ [key]: value }) };
+      });
+    });
+  });
+};

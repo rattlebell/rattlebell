@@ -13,6 +13,7 @@ import type { LoadDocument, LocalPackage } from '../resolve/resolve.ts';
 import type { SpecAgedVersion } from './package-documents.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { lockToolchains } from '../resolve/toolchain-lock.ts';
 import { toSpecName } from './dependency-commands.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from './package-documents.ts';
 
@@ -115,10 +116,14 @@ export const buildSpecVersionsLockfile = (params: {
     }];
   });
 
-  return lockfileFormat2Schema.parse({
-    formatVersion: params.toolchains.macToolchain === undefined ? 2 : 3,
-    ...params.toolchains,
+  const graph = lockfileFormat2Schema.parse({
+    formatVersion: 2,
     packages: Object.fromEntries([...registryEntries, ...pathEntries]),
+  });
+
+  return lockToolchains(graph, {
+    toolchain: params.toolchains.toolchain ?? null,
+    macToolchain: params.toolchains.macToolchain ?? null,
   });
 };
 

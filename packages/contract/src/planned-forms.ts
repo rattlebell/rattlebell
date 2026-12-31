@@ -1,3 +1,4 @@
+import { formatTextList } from './format-choices.ts';
 import { isJsonObject } from './json-text.ts';
 
 // The piece of a schema that counts. Its type follows the literal of isSupported, so while a form is off the parsed type
@@ -57,8 +58,5 @@ export const findUnsupportedKeysFault = (params: {
     return null;
   }
 
-  // Built here, since every run of bell loads this file and only this fault needs the data of the language.
-  const listFormat = new Intl.ListFormat('en');
-
-  return `${params.filePath} holds ${listFormat.format(keyTexts)}, which this version of bell does not support yet.`;
+  return `${params.filePath} holds ${formatTextList(keyTexts)}, which this version of bell does not support yet.`;
 };

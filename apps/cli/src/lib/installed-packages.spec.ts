@@ -5,7 +5,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
-import { buildLockfileDocument, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { buildLockfileDocument } from '@rattlebell/contract/lockfile';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { projectRules } from '@rattlebell/proof-system/package/rules';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { linkSpecPackages } from '../testing/linked-packages.ts';
 import {
+  buildSpecAppLockfile,
   buildSpecCrateManifest,
   buildSpecLockedPackage,
   buildSpecRegistryEntry,
@@ -28,10 +29,7 @@ import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadInstalledPackages } from './installed-packages.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './store.ts';
 
-const pathLockfile = lockfileFormat2Schema.parse({
-  ...buildLockfileDocument(lockfile),
-  packages: { geometry: { source: 'path', path: '../geometry', dependencies: [] } },
-});
+const pathLockfile = buildSpecAppLockfile({ geometry: { source: 'path', path: '../geometry', dependencies: [] } });
 
 type SpecInstalledProject = {
   projectFolderPath: string;
@@ -87,9 +85,8 @@ const installSpecProjectBehindFile = async (projectLockfile: LockfileFormat2): P
 {
   const { projectFolderPath } = await installSpecProject({
     projectLockfile: projectLockfile,
-    installedLockfile: lockfileFormat2Schema.parse({
-      ...buildLockfileDocument(lockfile),
-      packages: { geometry: { source: 'path', path: '../tools/geometry', dependencies: [] } },
+    installedLockfile: buildSpecAppLockfile({
+      geometry: { source: 'path', path: '../tools/geometry', dependencies: [] },
     }),
     manifestTexts: geometryTexts,
   });
@@ -132,9 +129,9 @@ describe('loadInstalledPackages', () =>
   it('lists the locked packages in the order of the names the lockfile gives them', async () =>
   {
     const { projectFolderPath } = await installSpecProject({
-      projectLockfile: lockfileFormat2Schema.parse({
-        ...buildLockfileDocument(lockfile),
-        packages: { units: buildSpecRegistryEntry([]), geometry: buildSpecRegistryEntry([]) },
+      projectLockfile: buildSpecAppLockfile({
+        units: buildSpecRegistryEntry([]),
+        geometry: buildSpecRegistryEntry([]),
       }),
       manifestTexts: { ...geometryTexts, units: JSON.stringify(buildSpecCrateManifest({ name: 'algebra' })) },
     });
@@ -165,9 +162,9 @@ describe('loadInstalledPackages', () =>
   {
     const buildLockfile = (unitsVersion: string): LockfileFormat2 =>
     {
-      return lockfileFormat2Schema.parse({
-        ...buildLockfileDocument(lockfile),
-        packages: { geometry: buildSpecRegistryEntry(['units']), units: buildSpecRegistryEntry([], unitsVersion) },
+      return buildSpecAppLockfile({
+        geometry: buildSpecRegistryEntry(['units']),
+        units: buildSpecRegistryEntry([], unitsVersion),
       });
     };
     const dependentManifest = buildSpecCrateManifest({ name: 'geometry', dependencies: { units: '^1.0.0' } });

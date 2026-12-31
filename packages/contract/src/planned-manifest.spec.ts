@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import type { SchemaRuleCase } from './json-schema.fixtures.ts';
+import type { SchemaExampleSource, SchemaRuleCase } from './json-schema.fixtures.ts';
 
-import { createSchemaEditor, listRuleVerdicts } from './json-schema.fixtures.ts';
+import { createSchemaEditor, listFieldExamples, listRuleVerdicts, listSchemaExamples } from './json-schema.fixtures.ts';
 import {
   gitObjectIdTexts,
   gitRefNameTexts,
@@ -112,6 +112,26 @@ const ruleCases: SchemaRuleCase[] = [
 
 const editor = createSchemaEditor(projectManifestSchema);
 
+// One source per form of a git dependency, each filled with the first example of every field it requires.
+const listGitExampleSources = (): SchemaExampleSource[] =>
+{
+  // Its type is the one of the shipped table, which knows no git dependency.
+  const entrySchema: z.ZodType = projectManifestSchema.shape.unsafeDependencies.unwrap().valueType;
+  const options = entrySchema instanceof z.ZodUnion ? entrySchema.options : [];
+
+  return options.filter((option) => option instanceof z.ZodObject).map(({ shape }) =>
+  {
+    const requiredFields = Object.entries(shape as SchemaExampleSource['shape'])
+      .filter(([, field]) => !field.safeParse(undefined).success)
+      .map(([key, field]) => [key, listFieldExamples(field)[0]]);
+
+    return {
+      shape: shape,
+      build: (field) => buildGitManifest({ ...Object.fromEntries(requiredFields), ...field }),
+    };
+  });
+};
+
 const listIssues = (manifest: unknown): [path: string, message: string][] =>
 {
   const parsed = projectManifestSchema.safeParse(manifest);
@@ -129,17 +149,14 @@ describe('projectManifestSchema of a bell that acts on every planned form', () =
     });
   });
 
-  const examples = Object.entries(projectManifestSchema.shape).flatMap(([key, schema]) =>
-  {
-    return z.array(z.unknown()).parse(schema.meta()?.examples ?? []).map((value) => ({ key: key, value: value }));
-  });
+  const examples = listSchemaExamples([
+    { shape: projectManifestSchema.shape, build: (field) => ({ ...specManifestFields, ...field }) },
+    ...listGitExampleSources(),
+  ]);
 
-  it.each(examples)('takes the example of $key, as an editor does: $value', async ({ key, value }) =>
+  it.each(examples)('takes the example of $key, as an editor does: $value', async (testCase) =>
   {
-    expect(await editor.judgeValue({ ...specManifestFields, [key]: value })).toEqual({
-      isTakenByBell: true,
-      isTakenByEditor: true,
-    });
+    expect(await editor.judgeValue(testCase.document)).toEqual({ isTakenByBell: true, isTakenByEditor: true });
   });
 
   it('reads a manifest without the keys as one with none', () =>
@@ -159,6 +176,14 @@ describe('projectManifestSchema of a bell that acts on every planned form', () =
     expect(listIssues(buildGitManifest(dependency))).toEqual([
       ['unsafeDependencies.acme__strings', expect.stringContaining('with one of "tag", "branch", and "commit"')],
     ]);
+  });
+
+  it('refuses HEAD as a branch, since its owner can move the default branch with no trace in the manifest', async () =>
+  {
+    expect(await editor.judgeValue(buildGitManifest({ git: GIT_URL, branch: 'HEAD' }))).toEqual({
+      isTakenByBell: false,
+      isTakenByEditor: false,
+    });
   });
 
   it('names the field of a URL it refuses', () =>

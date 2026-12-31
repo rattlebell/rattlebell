@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 
 import type { SchemaRuleCase, SchemaVerdict } from './json-schema.fixtures.ts';
 
-import { createSchemaEditor, listRuleVerdicts } from './json-schema.fixtures.ts';
+import { createSchemaEditor, listRuleVerdicts, listSchemaExamples } from './json-schema.fixtures.ts';
 import { MANIFEST_DESCRIPTION_MAX_LENGTH, MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
 import {
   compilerPinTexts,
@@ -233,27 +232,17 @@ describe('the examples of the manifest', () =>
   const proofShape = proof.unwrap().unwrap().shape;
   const pathDependencyShape = dependencies.unwrap().valueType.options[1].shape;
 
-  const exampleSources: { shape: Record<string, z.ZodType>; build: (field: Record<string, unknown>) => unknown; }[] = [
+  const examples = listSchemaExamples([
     { shape: projectManifestSchema.shape, build: (field) => ({ ...specManifestFields, ...field }) },
     { shape: proofShape, build: (field) => ({ ...specManifestFields, proof: { proved: true, ...field } }) },
     {
       shape: pathDependencyShape,
       build: (field) => ({ ...specManifestFields, dependencies: { acme__strings: { path: '../strings', ...field } } }),
     },
-  ];
-
-  const examples = exampleSources.flatMap((source) =>
-  {
-    return Object.entries(source.shape).flatMap(([key, schema]) =>
-    {
-      const values = z.array(z.unknown()).parse(schema.meta()?.examples ?? []);
-
-      return values.map((value) => ({ key: key, value: value, manifest: source.build({ [key]: value }) }));
-    });
-  });
+  ]);
 
   it.each(examples)('pass bell and the editor: $key as $value', async (testCase) =>
   {
-    expect(await editor.judgeValue(testCase.manifest)).toEqual({ isTakenByBell: true, isTakenByEditor: true });
+    expect(await editor.judgeValue(testCase.document)).toEqual({ isTakenByBell: true, isTakenByEditor: true });
   });
 });

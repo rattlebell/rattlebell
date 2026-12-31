@@ -13,9 +13,9 @@ import {
   unsupportedManifestForms,
 } from './manifest.fixtures.ts';
 import {
+  findDeclaredRange,
   findDependencyList,
   findManifestPinError,
-  findPublishedRange,
   findUnsupportedManifestError,
   getDirectDependencies,
   getEffectiveRange,
@@ -359,7 +359,7 @@ describe('getDirectDependencies', () =>
   });
 });
 
-describe('findPublishedRange', () =>
+describe('findDeclaredRange', () =>
 {
   it('answers the range of a dependency, and null for a path without one', () =>
   {
@@ -372,7 +372,7 @@ describe('findPublishedRange', () =>
       },
     });
 
-    expect(Object.values(dependencies).map(findPublishedRange)).toEqual(['^1.0.0', '^2.1.0', null]);
+    expect(Object.values(dependencies).map(findDeclaredRange)).toEqual(['^1.0.0', '^2.1.0', null]);
   });
 });
 

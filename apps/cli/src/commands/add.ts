@@ -11,6 +11,7 @@ import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
+  findDeclaredRange,
   getDirectDependencies,
   MANIFEST_FILE_NAME,
   removeManifestDependencies,
@@ -433,8 +434,8 @@ const addPathDependency = async (context: CommandContext, folder: string): Promi
     {
       // Take the range from the manifest of this preparation, also after a concurrent edit.
       const current = findOwnEntry(getDirectDependencies(manifest), name);
-      const version = typeof current === 'string' ? current : current?.version;
-      const dependency = version === undefined ? { path: path } : { path: path, version: version };
+      const version = current === null ? null : findDeclaredRange(current);
+      const dependency = version === null ? { path: path } : { path: path, version: version };
       const cleared = removeManifestDependencies(manifest, [name]);
 
       return { ...cleared, dependencies: { ...cleared.dependencies, [name]: dependency } };
