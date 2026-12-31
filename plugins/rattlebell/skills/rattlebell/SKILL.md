@@ -44,7 +44,7 @@ See [Getting started](https://rattlebell.com/docs/getting-started) and [Manifest
 - `bell outdated` shows what is behind, and `bell update` moves it within the ranges.
 - `bell why <name>` shows what brings a package in.
 
-Change dependencies through these commands, and never edit `rattlebell.lock` by hand. An install can take an older version than the newest on purpose: it passes over one that is younger than the [minimum release age](https://rattlebell.com/docs/dependencies#minimum-release-age) of the project, and one the registry did not accept. See [Dependencies](https://rattlebell.com/docs/dependencies) and [Platform checks](https://rattlebell.com/docs/platform-checks).
+Change dependencies through these commands, and never edit `rattlebell.lock` by hand. An install can take an older version than the newest on purpose: it passes over one that is younger than the [minimum release age](https://rattlebell.com/docs/dependencies#minimum-release-age) of the project and closes no security advisory, and one the registry did not accept. When the output says that a version skipped that age to close an advisory, tell the user which one. See [Dependencies](https://rattlebell.com/docs/dependencies) and [Platform checks](https://rattlebell.com/docs/platform-checks).
 
 ### Build and run
 
