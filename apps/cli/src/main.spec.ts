@@ -1286,9 +1286,9 @@ type SpecCallContext = {
   canceller: AbortController;
 };
 
-const openSpecCallContext = async (): Promise<SpecCallContext> =>
+const openSpecCallContext = async (env: Record<string, string> = specProcessEnv): Promise<SpecCallContext> =>
 {
-  const { protocolHost } = await loadSpecProcessContext({});
+  const { protocolHost } = await loadSpecProcessContext({ env: env });
   const events: DocumentedCommandEvent[] = [];
   const canceller = new AbortController();
 
@@ -1436,5 +1436,42 @@ describe('buildProcessContext', () =>
     canceller.abort();
 
     expect(requests.map((request) => request.signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('reads private packages in a call with the read token of the server, which the call never holds', async () =>
+  {
+    const requests: { url: string; authorization: string | null; }[] = [];
+
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) =>
+    {
+      requests.push({ url: input, authorization: new Headers(init.headers).get('authorization') });
+
+      return Promise.resolve(
+        input.endsWith('/members/scopes')
+          ? Response.json({ scopes: [{ scope: 'acme' }] })
+          : Response.json(buildSpecPackageDocumentFromVersions({ name: 'acme__secret', versions: [] })),
+      );
+    });
+    onTestFinished(() =>
+    {
+      vi.unstubAllGlobals();
+    });
+
+    const { context } = await openSpecCallContext({
+      ...specProcessEnv,
+      RATTLEBELL_READ_TOKEN: 'bell_read_environment',
+    });
+
+    getSpecValue(await context.registry.packages.getPackageDocument({ name: 'acme__secret' }));
+
+    expect(requests).toEqual([
+      { url: 'https://r.test/api/v1/members/scopes', authorization: 'Bearer bell_read_environment' },
+      {
+        url: 'https://r.test/api/v1/members/packages/acme__secret/document',
+        authorization: 'Bearer bell_read_environment',
+      },
+    ]);
+    expect(context.token).toBeNull();
+    expect(context.env).toEqual({ RATTLEBELL_HOME: '/nowhere/rattlebell' });
   });
 });

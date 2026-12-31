@@ -432,7 +432,7 @@ describe('the question before the first download', () =>
 Allow it to run? [y/N]`);
   });
 
-  it('names no address of the license texts of a private program, which opens only with a signature', async () =>
+  it('names no address of the license texts where the program may be private, since only a signature opens it', async () =>
   {
     const published = await setUpHttp();
     const person = buildSpecPerson('y');
@@ -440,7 +440,7 @@ Allow it to run? [y/N]`);
     getSpecValue(
       await bring({
         ...published.context,
-        registryReading: { ...published.context.registryReading, findVisibility: () => 'private' },
+        registryReading: { ...published.context.registryReading, mayBePrivate: () => true },
         askPerson: person.askPerson,
       }),
     );

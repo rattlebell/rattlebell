@@ -97,6 +97,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
   "result": {
     "query": "file",
     "keyword": null,
+    "privatePackages": [],
     "packages": [
       {
         "name": "file_path",
@@ -122,7 +123,7 @@ The number of [bells](/docs/finding-packages#the-bells-of-a-package) of a packag
 
 With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking`, the value you gave the option, and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
 
-When you may read [private packages](/docs/finding-packages#private-packages-in-a-search), a search without `--sort` also holds `privatePackages`, a list of those that match. Its entries have no `bellCount`, no `starCount`, and no `weeklyDownloads`.
+`privatePackages` lists the [private packages](/docs/finding-packages#private-packages-in-a-search) you may read that match. It is empty with `--sort`, and when you may read none. Its entries have no `bellCount`, no `starCount`, and no `weeklyDownloads`.
 
 A command that fails prints `ok: false` and its `error`, with a stable `code`, a `message`, and a `fix`, the ready prompt that names the fix:
 
