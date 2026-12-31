@@ -1,6 +1,8 @@
 import {
   ARCHIVE_COMPRESSED_MAX_BYTES,
   ARCHIVE_FILE_MAX_COUNT,
+  ARCHIVE_MANIFEST_MAX_BYTES,
+  ARCHIVE_PATH_MAX_DEPTH,
   ARCHIVE_PATH_MAX_LENGTH,
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
@@ -142,6 +144,31 @@ describe('checkArchiveEntry', () =>
     );
   });
 
+  it('passes a path of the most names and refuses one name more', () =>
+  {
+    const deepestPath = `${'a/'.repeat(ARCHIVE_PATH_MAX_DEPTH - 1)}lib.rt`;
+
+    expect(checkArchiveEntry(buildEntry(deepestPath, 'file'), emptyTotals, packageArchiveRules)).toBeNull();
+    expect(checkArchiveEntry(buildEntry(`a/${deepestPath}`, 'file'), emptyTotals, packageArchiveRules)?.message).toBe(
+      `The archive entry "a/${deepestPath}" is refused: the path holds 65 names, more than 64.`,
+    );
+  });
+
+  it('passes a manifest of the largest size and refuses one byte more, at the root alone', () =>
+  {
+    const manifest = { ...buildEntry('rattlebell.json', 'file'), sizeBytes: ARCHIVE_MANIFEST_MAX_BYTES };
+    const largerManifest = { ...manifest, sizeBytes: ARCHIVE_MANIFEST_MAX_BYTES + 1 };
+
+    expect(checkArchiveEntry(manifest, emptyTotals, packageArchiveRules)).toBeNull();
+    expect(checkArchiveEntry(largerManifest, emptyTotals, packageArchiveRules)).toEqual({
+      code: 'archive-too-large',
+      message: 'The rattlebell.json of the archive has 262145 bytes, more than 262144.',
+      fix: 'Reduce rattlebell.json to at most 262144 bytes, then pack and publish the package again.',
+    });
+    expect(checkArchiveEntry({ ...largerManifest, path: 'docs/rattlebell.json' }, emptyTotals, packageArchiveRules))
+      .toBeNull();
+  });
+
   it.each<[string, ArchiveEntryKind]>([
     ['lib.rt', 'file'],
     ['src/', 'directory'],
@@ -211,8 +238,8 @@ describe('claimArchivePath', () =>
   {
     const index: ArchivePathIndex = new Map();
 
-    expect(claimArchivePath(first, index)).toBeNull();
-    expect(claimArchivePath(second, index)?.kind).toBe('entry-refused');
+    expect(claimArchivePath(first, index, ARCHIVE_FILE_MAX_COUNT)).toBeNull();
+    expect(claimArchivePath(second, index, ARCHIVE_FILE_MAX_COUNT)?.kind).toBe('entry-refused');
   });
 
   it.each<[string, ArchiveEntry, ArchiveEntry]>([
@@ -222,8 +249,21 @@ describe('claimArchivePath', () =>
   {
     const index: ArchivePathIndex = new Map();
 
-    expect(claimArchivePath(first, index)).toBeNull();
-    expect(claimArchivePath(second, index)).toBeNull();
+    expect(claimArchivePath(first, index, ARCHIVE_FILE_MAX_COUNT)).toBeNull();
+    expect(claimArchivePath(second, index, ARCHIVE_FILE_MAX_COUNT)).toBeNull();
+  });
+
+  it('counts each folder a path names once, and records nothing past the count', () =>
+  {
+    const index: ArchivePathIndex = new Map();
+
+    expect(claimArchivePath(buildEntry('a/b/1.rt', 'file'), index, 5)).toBeNull();
+    expect(claimArchivePath(buildEntry('a/b/2.rt', 'file'), index, 5)).toBeNull();
+    expect(claimArchivePath(buildEntry('a/c/3.rt', 'file'), index, 5)).toEqual({ kind: 'too-many-entries' });
+    expect([...index.keys()]).toEqual(['A/B', 'A', 'A/B/1.RT', 'A/B/2.RT']);
+    expect(claimArchivePath(buildEntry('a/b/', 'directory'), index, 5)).toBeNull();
+    expect(claimArchivePath(buildEntry('a/3.rt', 'file'), index, 5)).toBeNull();
+    expect(claimArchivePath(buildEntry('a/b/', 'directory'), index, 5)).toBeNull();
   });
 });
 

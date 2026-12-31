@@ -113,7 +113,11 @@ export const bellErrorSchema = z.object({
 
 export type BellError = z.infer<typeof bellErrorSchema>;
 
-// The failing fields of a parse, one `field: message` each, for the message of a BellError.
+// A document of a stranger can hold a fault in every entry of a list.
+const INVALID_FIELD_MAX_COUNT = 20;
+
+// The failing fields of a parse, one `field: message` each, for the message of a BellError. Past the first ones it says
+// only how many more there are.
 export const formatInvalidFields = (issues: z.core.$ZodIssue[]): string =>
 {
   const fields = issues.map((issue) =>
@@ -123,7 +127,11 @@ export const formatInvalidFields = (issues: z.core.$ZodIssue[]): string =>
     return `${field}: ${issue.message}`;
   });
 
-  return [...new Set(fields)].join('; ');
+  const distinctFields = [...new Set(fields)];
+  const listedFields = distinctFields.slice(0, INVALID_FIELD_MAX_COUNT).join('; ');
+  const moreCount = distinctFields.length - INVALID_FIELD_MAX_COUNT;
+
+  return moreCount > 0 ? `${listedFields}; and ${moreCount} more` : listedFields;
 };
 
 type ResultSuccess<TValue> = {

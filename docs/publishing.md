@@ -182,7 +182,7 @@ The pack moves `unsafeDependencies` into `dependencies`, so a project that insta
 
 ## Limits
 
-A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files. For private packages, the [limits of the beta](#limits-of-the-beta) count too.
+A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files and folders together. The path of a file has at most 64 names, its own included, and `rattlebell.json` has at most 256 kB. For private packages, the [limits of the beta](#limits-of-the-beta) count too.
 
 ## Checks
 

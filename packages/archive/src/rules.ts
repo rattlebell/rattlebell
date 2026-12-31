@@ -6,6 +6,8 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
   ARCHIVE_COMPRESSED_MAX_BYTES,
   ARCHIVE_FILE_MAX_COUNT,
+  ARCHIVE_MANIFEST_MAX_BYTES,
+  ARCHIVE_PATH_MAX_DEPTH,
   ARCHIVE_PATH_MAX_LENGTH,
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
@@ -51,6 +53,7 @@ export type ArchiveEntryKind = ArchiveEntry['kind'];
 export type ArchiveRefusal =
   | { kind: 'entry-refused'; entryPath: string; cause: string; }
   | { kind: 'too-many-entries'; }
+  | { kind: 'manifest-too-large'; sizeBytes: number; }
   | { kind: 'unpacked-too-large'; entryPath: string; }
   | { kind: 'compressed-too-large'; }
   | { kind: 'decompressed-too-large'; }
@@ -154,6 +157,8 @@ const formatRefusalMessage = (refusal: ArchiveRefusal, rules: ArchiveRules): str
       return `The archive entry "${refusal.entryPath}" is refused: ${refusal.cause}.`;
     case 'too-many-entries':
       return `The archive holds more than ${limits.entryMaxCount} entries, its files and folders together.`;
+    case 'manifest-too-large':
+      return `The ${MANIFEST_FILE_NAME} of the archive has ${refusal.sizeBytes} bytes, more than ${ARCHIVE_MANIFEST_MAX_BYTES}.`;
     case 'unpacked-too-large':
       return `The files of the archive sum to more than ${limits.unpackedMaxBytes} bytes unpacked, crossed at "${refusal.entryPath}".`;
     case 'compressed-too-large':
@@ -177,6 +182,7 @@ const toRefusalCode = (refusal: ArchiveRefusal): BellError['code'] =>
     case 'unreadable':
       return 'archive-entry-refused';
     case 'too-many-entries':
+    case 'manifest-too-large':
     case 'unpacked-too-large':
     case 'compressed-too-large':
     case 'decompressed-too-large':
@@ -278,6 +284,11 @@ export const findPathFault = (entryPath: string): string | null =>
 
   const segments = entryPath.split('/');
 
+  if (segments.length > ARCHIVE_PATH_MAX_DEPTH)
+  {
+    return `the path holds ${segments.length} names, more than ${ARCHIVE_PATH_MAX_DEPTH}`;
+  }
+
   if (segments.includes('..'))
   {
     return 'the path climbs out of the package with ..';
@@ -345,6 +356,11 @@ const findArchiveEntryRefusal = (
     return { kind: 'too-many-entries' };
   }
 
+  if (entry.kind === 'file' && entry.path === MANIFEST_FILE_NAME && entry.sizeBytes > ARCHIVE_MANIFEST_MAX_BYTES)
+  {
+    return { kind: 'manifest-too-large', sizeBytes: entry.sizeBytes };
+  }
+
   if (entry.kind === 'directory')
   {
     return null;
@@ -374,8 +390,13 @@ const toPathCollisionKey = (entryPath: string): string =>
 };
 
 // Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file or a link at
-// a path an earlier entry holds, or a path below an earlier one, would overwrite or break it on unpack.
-export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): ArchiveRefusal | null =>
+// a path an earlier entry holds, or a path below an earlier one, would overwrite or break it on unpack. A folder that
+// only the path of a file names counts as an entry, since it stands on the disk as well.
+export const claimArchivePath = (
+  entry: ArchiveEntry,
+  index: ArchivePathIndex,
+  entryMaxCount: number,
+): ArchiveRefusal | null =>
 {
   const key = toPathCollisionKey(entry.path);
   const claim = entry.kind === 'directory' ? 'directory' : 'leaf';
@@ -390,21 +411,39 @@ export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): 
     };
   }
 
-  const segments = key.split('/');
-  const ancestorKeys = segments.slice(1).map((_, position) => segments.slice(0, position + 1).join('/'));
+  const newFolderKeys: string[] = [];
 
-  if (ancestorKeys.some((ancestorKey) => index.get(ancestorKey) === 'leaf'))
+  // Upwards, to the first folder an earlier entry claimed, since that entry claimed the folders above it too.
+  for (let end = key.lastIndexOf('/'); end !== -1; end = key.lastIndexOf('/', end - 1))
   {
-    return {
-      kind: 'entry-refused',
-      entryPath: entry.path,
-      cause: 'it lies below a path an earlier entry holds as a file or a link',
-    };
+    const folderKey = key.slice(0, end);
+    const folderClaim = index.get(folderKey);
+
+    if (folderClaim === 'leaf')
+    {
+      return {
+        kind: 'entry-refused',
+        entryPath: entry.path,
+        cause: 'it lies below a path an earlier entry holds as a file or a link',
+      };
+    }
+
+    if (folderClaim === 'directory')
+    {
+      break;
+    }
+
+    newFolderKeys.push(folderKey);
   }
 
-  for (const ancestorKey of ancestorKeys)
+  if (index.size + newFolderKeys.length + (claimSeen === undefined ? 1 : 0) > entryMaxCount)
   {
-    index.set(ancestorKey, 'directory');
+    return { kind: 'too-many-entries' };
+  }
+
+  for (const folderKey of newFolderKeys)
+  {
+    index.set(folderKey, 'directory');
   }
 
   index.set(key, claim);
@@ -444,6 +483,8 @@ export const packageArchiveRules: ArchiveRules = {
         return `Rename the file or the folder the message names to a plain relative path whose file name the archive allows (${packableFileNamesText}), replace a link by a regular file, or remove it from the package folder, then pack and publish the package again.`;
       case 'too-many-entries':
         return `Reduce the package to at most ${ARCHIVE_FILE_MAX_COUNT} files and folders together, such as by splitting it into several packages, then pack and publish it again.`;
+      case 'manifest-too-large':
+        return `Reduce ${MANIFEST_FILE_NAME} to at most ${ARCHIVE_MANIFEST_MAX_BYTES} bytes, then pack and publish the package again.`;
       case 'unpacked-too-large':
         return `Reduce the files of the package to at most ${ARCHIVE_UNPACKED_MAX_BYTES} bytes in sum, such as by removing generated or large files, then pack and publish it again.`;
       case 'compressed-too-large':
@@ -472,7 +513,8 @@ export const createArchiveLedger = (): ArchiveLedger =>
 // Checks an entry against the rules and the entries before it, then counts it in the ledger; a refusal counts nothing.
 export const admitArchiveEntry = (entry: ArchiveEntry, ledger: ArchiveLedger, rules: ArchiveRules): BellError | null =>
 {
-  const refusal = findArchiveEntryRefusal(entry, ledger.totals, rules) ?? claimArchivePath(entry, ledger.pathIndex);
+  const refusal = findArchiveEntryRefusal(entry, ledger.totals, rules)
+    ?? claimArchivePath(entry, ledger.pathIndex, rules.limits.entryMaxCount);
 
   if (refusal !== null)
   {

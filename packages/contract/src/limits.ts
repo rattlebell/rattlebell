@@ -4,6 +4,11 @@ export const ARCHIVE_FILE_MAX_COUNT = 20_000;
 // The longest path of an archive entry in UTF-16 code units, as a JavaScript string counts them: the pack and the
 // admission refuse a longer one, and the reads of a stored version list and read none.
 export const ARCHIVE_PATH_MAX_LENGTH = 4096;
+// The names in the path of an archive entry, its own included. The deepest published package of December 2026 has 7, and
+// the deepest file of a toolchain 11.
+export const ARCHIVE_PATH_MAX_DEPTH = 64;
+// The rattlebell.json of an archive. The largest published one of December 2026 has 1 kB.
+export const ARCHIVE_MANIFEST_MAX_BYTES = 256 * 1024;
 
 // Above the build archive of rattle-foundation@0.1.0-preview.3: 73 MB, unpacked 236 MB in 1885 files and folders.
 export const TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES = 512 * 1024 * 1024;
