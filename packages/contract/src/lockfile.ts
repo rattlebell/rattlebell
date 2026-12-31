@@ -94,6 +94,8 @@ const lockfileGraphShape = {
   packages: buildPackageMapSchema(lockedPackageSchema),
 };
 
+// accepted: somebody agreed that the package has it. absent: the package did not have it. unknown: nobody could settle
+// then whether it has it. An absent or an unknown one that turns out present is a gain, which somebody has to accept.
 const capabilityStateSchema = z.enum(['accepted', 'unknown', 'absent']);
 
 // What somebody accepted that one package may do.
@@ -168,6 +170,7 @@ export const lockfileFormat2Schema = lockfileDocumentSchema.transform((document,
 
   if (macToolchain === undefined)
   {
+    // The type names the key here too, so a reader of a lockfile can ask for macToolchain without telling the two apart.
     const contentWithoutMac: typeof content & { macToolchain?: undefined; } = content;
 
     return contentWithoutMac;

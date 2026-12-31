@@ -429,7 +429,8 @@ export const findUnsupportedManifestError = (params: {
 // What the lists hold of a package the crate builds against; the exact version of a failed proof stands as its range.
 export type DirectDependency = ManifestDependencyLists['dependencies' | 'unsafeDependencies'][PackageName];
 
-// Every dependency of a manifest, the waived ones among them: the crates its crate builds against.
+// The crates the crate of a manifest builds against, the waived ones among them. Development dependencies are left out,
+// since only its tests build against them.
 export const getDirectDependencies = (manifest: ManifestDependencyLists): Record<PackageName, DirectDependency> =>
 {
   const failedProofEntries = listPackageEntries(manifest.failedProofDependencies)
