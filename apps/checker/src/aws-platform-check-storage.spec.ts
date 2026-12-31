@@ -2,6 +2,7 @@ import type { CheckObject, PlatformCheckStorage } from './platform-check-storage
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
@@ -26,8 +27,13 @@ type SpecSave = {
   text: string;
 };
 
-// The storage against a server of this machine that stands for STS and for the bucket, and what the bucket was sent.
-const createSpecStorage = async (saveStatus = 200): Promise<{ storage: PlatformCheckStorage; saves: SpecSave[]; }> =>
+type SpecSaveAnswer = number | 'request-timeout' | 'connection-reset';
+
+// The storage against a server of this machine that stands for STS and for the bucket, and what the bucket was sent. The
+// bucket gives its answers in turn, and the last one from then on.
+const createSpecStorage = async (
+  saveAnswers: SpecSaveAnswer[] = [200],
+): Promise<{ storage: PlatformCheckStorage; saves: SpecSave[]; }> =>
 {
   const saves: SpecSave[] = [];
   const url = await startLoopbackServer((request, response) =>
@@ -51,7 +57,25 @@ const createSpecStorage = async (saveStatus = 200): Promise<{ storage: PlatformC
         checksumHeader: request.headers['x-amz-checksum-sha256'],
         text: Buffer.concat(chunks).toString('utf8'),
       });
-      response.writeHead(saveStatus);
+
+      const answer = saveAnswers[saves.length - 1] ?? saveAnswers.at(-1) ?? 200;
+
+      if (answer === 'connection-reset')
+      {
+        request.socket.destroy();
+
+        return;
+      }
+
+      if (answer === 'request-timeout')
+      {
+        response.writeHead(400, { 'content-type': 'application/xml' });
+        response.end('<Error><Code>RequestTimeout</Code></Error>');
+
+        return;
+      }
+
+      response.writeHead(answer);
       response.end();
     });
   });
@@ -148,12 +172,60 @@ describe('saveObject', () =>
     expect(saves).toEqual([]);
   });
 
-  it('answers the refusal of the bucket', async () =>
+  it('answers the refusal of the bucket, and asks it no second time', async () =>
   {
-    const { storage } = await createSpecStorage(403);
+    const { storage, saves } = await createSpecStorage([403]);
     const saved = await storage.saveObject(buildFileObject(await createPackedFile()), null);
 
     expect(saved.success).toBe(false);
+    expect(saves).toHaveLength(1);
+  });
+
+  it.each<{ title: string; answer: SpecSaveAnswer; }>([
+    { title: 'a server error', answer: 503 },
+    { title: 'a throttling', answer: 429 },
+    { title: 'a request the bucket waited too long for', answer: 'request-timeout' },
+    { title: 'a broken connection', answer: 'connection-reset' },
+  ])('sends the whole file again after $title', async (testCase) =>
+  {
+    const { storage, saves } = await createSpecStorage([testCase.answer, 200]);
+    const saved = await storage.saveObject(buildFileObject(await createPackedFile()), null);
+
+    expect(saved).toEqual({ success: true, value: null });
+    expect(saves.map((save) => save.text)).toEqual([packedText, packedText]);
+  });
+
+  it('gives a file up after three server errors', async () =>
+  {
+    const { storage, saves } = await createSpecStorage([503]);
+    const saved = await storage.saveObject(buildFileObject(await createPackedFile()), null);
+
+    expect(saved.success).toBe(false);
+    expect(saves).toHaveLength(3);
+  });
+
+  it('ends the wait for the next attempt once its signal aborts', async () =>
+  {
+    const { storage, saves } = await createSpecStorage([503]);
+    const controller = new AbortController();
+    const saving = storage.saveObject(buildFileObject(await createPackedFile()), controller.signal);
+
+    await vi.waitFor(() =>
+    {
+      expect(saves).toHaveLength(2);
+    }, { interval: 5 });
+    // The answer to the second attempt arrives, and the wait of 400 ms after it begins.
+    await setTimeout(50);
+
+    const abortedAtMs = performance.now();
+
+    controller.abort();
+
+    const saved = await saving;
+
+    expect(performance.now() - abortedAtMs).toBeLessThan(200);
+    expect(saved.success).toBe(false);
+    expect(saves).toHaveLength(2);
   });
 
   it('ends a save its signal aborts', async () =>
