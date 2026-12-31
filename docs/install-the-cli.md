@@ -208,7 +208,7 @@ Open a new shell, type `bell` and a space, and press Tab.
 
 Try Tab after `bell toolchain ` for its subcommands, or after `bell add --path ` for folders. File options such as `bell add -g --from` complete file names.
 
-For options with a fixed set of choices, Tab offers those values. Try `bell build --target `, `bell docs --format `, `bell audit --severity `, or `bell search --sort s` for `score` and `stars`.
+For options with a fixed set of choices, Tab offers those values. Try `bell build --target `, `bell docs --format `, `bell audit --severity `, or `bell mutate --kind c` for `comparison`, `constant`, and `condition`.
 
 In a project, `bell run` completes the scripts and programs of the project. A name they share appears once and runs the script. After `--release`, `--target`, or `--compiler`, Tab offers only the programs you can run by name with that option. Use `--bin` for a program that a script hides.
 
