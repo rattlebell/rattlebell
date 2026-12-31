@@ -6,11 +6,6 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import {
-  SPEC_BUILD_ARCHIVE,
-  SPEC_COMPILER_INTEGRITY,
-  SPEC_PROOF_KIT_ARCHIVE,
-} from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
@@ -38,12 +33,6 @@ export const checkerEnvironmentVariables: Record<string, string> = {
   PLATFORM_CHECK_RESULTS_BUCKET_NAME: 'platform-check-results',
   PLATFORM_CHECK_RESULT_FOLDER: 'runs/2026-12-21',
   AWS_REGION: 'eu-central-1',
-};
-
-export const specIntegrities = {
-  compilerIntegrity: SPEC_COMPILER_INTEGRITY,
-  buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
-  proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
 };
 
 export const acceptedAnswer: CheckAnswer = {

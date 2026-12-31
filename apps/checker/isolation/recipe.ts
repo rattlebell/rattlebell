@@ -1,6 +1,6 @@
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeJsonIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
@@ -31,11 +31,6 @@ export const recipeSchema = z.strictObject({
 });
 
 export type Recipe = z.infer<typeof recipeSchema>;
-
-const hashRecipeContent = (content: Omit<Recipe, 'recipe'> & { toolStarts: ToolStart[]; }): Integrity =>
-{
-  return computeIntegrity(new TextEncoder().encode(JSON.stringify(content)));
-};
 
 // A case takes a name no other case has or had, and a recorded name that is live no more moves to the retired ones, so
 // the value from before a case never comes back.
@@ -73,7 +68,7 @@ export const buildRecipe = (params: {
     retiredCases: [...params.recorded.retiredCases, ...droppedNames].toSorted(compareCodeUnits),
   };
 
-  return { recipe: hashRecipeContent({ ...names, toolStarts: params.toolStarts }), ...names };
+  return { recipe: computeJsonIntegrity({ ...names, toolStarts: params.toolStarts }), ...names };
 };
 
 // The names a hand edit of recipe.json lost: a live one of the base must be live in the same map of the head or retired

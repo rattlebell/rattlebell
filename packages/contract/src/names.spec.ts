@@ -15,6 +15,7 @@ import {
   githubLoginToScope,
   internalCrateFolderNameSchema,
   internalCrateNameSchema,
+  isCrateOfPackage,
   isLibraryCrateName,
   libraryCrateNameSchema,
   listPackageEntries,
@@ -373,6 +374,26 @@ describe('the name of an internal crate', () =>
     {
       return crateNameSchema.safeParse(text).success;
     })).toEqual([true, true, false]);
+  });
+});
+
+describe('isCrateOfPackage', () =>
+{
+  it.each([
+    { crateName: 'acme__http', packageName: 'acme__http', isOfPackage: true },
+    { crateName: 'acme__http___codec', packageName: 'acme__http', isOfPackage: true },
+    { crateName: 'ratgrep___file_walk', packageName: 'ratgrep', isOfPackage: true },
+    { crateName: 'acme__json', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__https', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__https___codec', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__http_two___codec', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'ratgrep_two___codec', packageName: 'ratgrep', isOfPackage: false },
+    { crateName: 'acme__http___codec', packageName: 'acme', isOfPackage: false },
+    { crateName: 'http___codec', packageName: 'acme__http', isOfPackage: false },
+  ])('answers $isOfPackage for $crateName and the package $packageName', (testCase) =>
+  {
+    expect(isCrateOfPackage(crateNameSchema.parse(testCase.crateName), packageNameSchema.parse(testCase.packageName)))
+      .toBe(testCase.isOfPackage);
   });
 });
 

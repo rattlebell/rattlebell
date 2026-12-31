@@ -16,6 +16,7 @@ import {
 } from './limits.ts';
 import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
+import { hasUniqueNames } from './unique-texts.ts';
 import { versionIdentitySchema } from './version-identity.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
@@ -257,11 +258,6 @@ export const checkedProgramSchema = z.object({
 
 export type CheckedProgram = z.infer<typeof checkedProgramSchema>;
 
-export const hasUniqueProgramNames = (programs: Pick<CheckedProgram, 'name'>[]): boolean =>
-{
-  return new Set(programs.map((program) => program.name)).size === programs.length;
-};
-
 // The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most
 // PLATFORM_CHECK_RESULT_MAX_BYTES. Closed, since the registry stores what stands here: it learns a new field before a
 // checker writes one.
@@ -289,7 +285,7 @@ export const checkResultDocumentSchema = buildClosedSchema(
     context.addIssue('programs stand beside an answer that is not accepted');
   }
 
-  if (!hasUniqueProgramNames(programs))
+  if (!hasUniqueNames(programs))
   {
     context.addIssue('two programs have one name');
   }

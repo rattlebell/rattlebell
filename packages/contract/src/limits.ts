@@ -92,6 +92,24 @@ export const BUILT_CONTRACTS_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 // the bound of the built document by the room for every claim of every function, so the registry leaves out no finding:
 // where a counterexample would pass this bound, it writes null in its place.
 export const CONTRACTS_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
+// The document of an artifact entry in UTF-8 bytes. An artifact takes about 350 of them and a package below about 200, so
+// it holds 264 artifacts, the 8 kinds of 33 crates, and 4000 packages.
+export const ARTIFACT_ENTRY_MAX_BYTES = 1024 * 1024;
+// Every artifact a document lists, the ones of a kind the reader does not know included. The 264 above leave room for
+// kinds to come.
+export const ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT = 512;
+// The main crate and the internal ones, since the check of a published package refuses more.
+export const ARTIFACT_ENTRY_CRATE_MAX_COUNT = PACKAGE_INTERNAL_CRATE_MAX_COUNT + 1;
+// The dependencies of one crate: the ones of the manifest and the internal crates beside it.
+export const ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT = MANIFEST_DEPENDENCY_MAX_COUNT
+  + PACKAGE_INTERNAL_CRATE_MAX_COUNT;
+// Every package below the version, the count ARTIFACT_ENTRY_MAX_BYTES has room for.
+export const ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT = 4000;
+// All artifacts of one entry together, plain and packed; a single one has no bound of its own. The largest package
+// measured in December 2026 has 983 MB, packed 99 MB, and the files grow with the packages below, so both bounds leave
+// room for many times that.
+export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 16 * 1024 * 1024 * 1024;
+export const ARTIFACT_ENTRY_PACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 // The functions the answer of getVersionCapabilities names per capability, beside the number of all: a binding to a C
 // library can hold thousands of foreign ones. No schema enforces the bound, since a released client would refuse the whole
 // answer once it rises.

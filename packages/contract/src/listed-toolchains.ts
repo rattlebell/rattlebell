@@ -14,7 +14,7 @@ import {
   sortCompilersNewestFirst,
 } from './compilers.ts';
 import { buildKindMarkerSchema, buildKnownListSchema } from './known-values.ts';
-import { integritySchema } from './versions.ts';
+import { integritySchema, sizedIntegritySchema } from './versions.ts';
 
 // The registry publishes an archive it built itself once this many independent builds of it have the same SHA-256.
 export const TOOLCHAIN_VERIFYING_BUILD_COUNT = 2;
@@ -30,9 +30,8 @@ export const toolchainBuildSchema = z.object({
 
 export type ToolchainBuild = z.infer<typeof toolchainBuildSchema>;
 
-export const listedArchiveSchema = z.object({
-  integrity: integritySchema,
-  sizeBytes: z.number().int().positive(),
+export const listedArchiveSchema = sizedIntegritySchema.extend({
+  sizeBytes: sizedIntegritySchema.shape.sizeBytes.positive(),
 });
 
 export type ListedArchive = z.infer<typeof listedArchiveSchema>;

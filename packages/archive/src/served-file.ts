@@ -1,9 +1,7 @@
 import type { Readable } from 'node:stream';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Integrity } from '@rattlebell/contract/versions';
-
-import type { StreamIntegrity } from './integrity.ts';
+import type { Integrity, SizedIntegrity } from '@rattlebell/contract/versions';
 
 import { open } from 'node:fs/promises';
 
@@ -56,7 +54,7 @@ export const drainServedFile = async (params: {
   fileText: string;
   findSizeFault: (sizeBytes: number) => BellError | null;
   writeChunk: (chunk: Buffer) => Promise<BellResult<null>>;
-}): Promise<BellResult<StreamIntegrity>> =>
+}): Promise<BellResult<SizedIntegrity>> =>
 {
   const hasher = buildStreamIntegrityHasher();
 
@@ -96,8 +94,8 @@ export const spoolServedFile = async (params: {
   // A path where no file stands yet.
   filePath: string;
   fileText: string;
-  drain: (writeChunk: (chunk: Buffer) => Promise<BellResult<null>>) => Promise<BellResult<StreamIntegrity>>;
-  findMismatch: (actual: StreamIntegrity) => BellError | null;
+  drain: (writeChunk: (chunk: Buffer) => Promise<BellResult<null>>) => Promise<BellResult<SizedIntegrity>>;
+  findMismatch: (actual: SizedIntegrity) => BellError | null;
 }): Promise<BellResult<null>> =>
 {
   const opened = await attemptFileWrite(params.fileText, () => open(params.filePath, 'wx', SPOOL_FILE_MODE));
@@ -146,7 +144,7 @@ const buildMismatchError = (message: string): BellError =>
 };
 
 const findMismatch = (params: {
-  actual: StreamIntegrity;
+  actual: SizedIntegrity;
   expectedIntegrity: Integrity;
   expectedSizeBytes: number;
   fileText: string;

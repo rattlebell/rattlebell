@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { bellErrorSchema } from '../errors.ts';
 import { ACCOUNT_BATCH_MAX_COUNT } from '../limits.ts';
+import { hasUniqueTexts } from '../unique-texts.ts';
 
 // The items one submit changes for an account, each of them once.
 export const buildAccountBatchSchema = <TItem extends z.ZodType<string, string>>(
@@ -12,7 +13,7 @@ export const buildAccountBatchSchema = <TItem extends z.ZodType<string, string>>
     .array(itemSchema)
     .min(1)
     .max(ACCOUNT_BATCH_MAX_COUNT)
-    .refine((items) => new Set(items).size === items.length, 'names an entry twice');
+    .refine(hasUniqueTexts, 'names an entry twice');
 };
 
 // One result per item, in the order of the request, so one refusal hides no success. itemShape names the item in both

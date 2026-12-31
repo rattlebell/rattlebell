@@ -3,9 +3,11 @@ import { z } from 'zod';
 
 import {
   buildClosedSchema,
+  buildKnownKindListSchema,
   buildKnownKindSchema,
   buildKnownListSchema,
   buildKnownValueSchema,
+  buildUnknownNameSchema,
   listDroppedFields,
 } from './known-values.ts';
 
@@ -87,6 +89,51 @@ describe('buildKnownListSchema', () =>
   it('refuses a value that is no list', () =>
   {
     expect(listSchema.safeParse(null).success).toBe(false);
+  });
+});
+
+describe('buildUnknownNameSchema', () =>
+{
+  const unknownNameSchema = buildUnknownNameSchema(['circle', 'square']);
+
+  it.each(['triangle', 'circle.half', 'x86_64-linux', '2d', 'k'.repeat(64)])('takes the unknown name %s', (name) =>
+  {
+    expect(unknownNameSchema.safeParse(name).success).toBe(true);
+  });
+
+  it.each(['circle', 'square', '', 'A', 'a b', 'a/b', '../a', '.a', 'a.', 'a..b', 'k'.repeat(65), 1, null])(
+    'refuses %j, which it knows or which is no name',
+    (value) =>
+    {
+      expect(unknownNameSchema.safeParse(value).success).toBe(false);
+    },
+  );
+});
+
+describe('buildKnownKindListSchema', () =>
+{
+  const listSchema = buildKnownKindListSchema({ entry: shapeSchema, maxCount: 3 });
+
+  it('drops the entries of a well-formed kind it does not know, and keeps the order of the others', () =>
+  {
+    expect(listSchema.parse([{ kind: 'triangle', edges: 3 }, square, circle])).toEqual([square, circle]);
+  });
+
+  it.each([
+    { case: 'a kind that is no name', entry: { ...circle, kind: '../circle' }, path: [1, 'kind'] },
+    { case: 'no kind', entry: { sizeMm: 4 }, path: [1, 'kind'] },
+    { case: 'a known kind and a malformed field', entry: { kind: 'circle', sizeMm: 'four' }, path: [1, 'sizeMm'] },
+    { case: 'no object', entry: null, path: [1] },
+  ])('refuses an entry with $case, and names its place in the list as sent', (testCase) =>
+  {
+    const parsed = listSchema.safeParse([{ kind: 'triangle' }, testCase.entry]);
+
+    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([testCase.path]);
+  });
+
+  it('counts the entries it drops', () =>
+  {
+    expect(listSchema.safeParse([circle, square, { kind: 'triangle' }, { kind: 'triangle' }]).success).toBe(false);
   });
 });
 

@@ -10,6 +10,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
 import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
@@ -22,7 +23,6 @@ import {
   checkIdentity,
   parserName,
   parserVersion,
-  specIntegrities,
   textName,
   textVersion,
 } from './checked-packages.fixtures.ts';
