@@ -7,7 +7,7 @@ import type { AskPerson, CommandEvent } from '../command.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecPerson } from '../testing/command-context.ts';
-import { confirmStep, isYesAnswer, reviewStep } from './unconfirmed-step.ts';
+import { askForAnswer, confirmStep, isYesAnswer, reviewStep } from './unconfirmed-step.ts';
 
 const confirmSpecStep = (askPerson: AskPerson | null): Promise<BellResult<null>> =>
 {
@@ -51,6 +51,34 @@ describe('confirmStep', () =>
       message: `Nobody confirmed the run of serve, because ${testCase.cause}. Nothing was changed.`,
       fix: 'Run the command again with --yes. An AI agent stops here and leaves the answer to its user.',
     });
+  });
+});
+
+describe('askForAnswer', () =>
+{
+  const askSpecSize = (askPerson: AskPerson | null): Promise<BellResult<number>> =>
+  {
+    return askForAnswer({
+      askPerson: askPerson,
+      question: { blocks: [], question: 'How many?' },
+      parseAnswer: (answer) => /^\d+$/u.test(answer) ? Number(answer) : null,
+      expectedAnswer: 'a number',
+      step: 'the size',
+      confirmation: 'Run the command again with --size.',
+    });
+  };
+
+  it('answers what the parse makes of the answer, a falsy value included', async () =>
+  {
+    expect(await askSpecSize(buildSpecPerson('12').askPerson)).toEqual({ success: true, value: 12 });
+    expect(await askSpecSize(buildSpecPerson('0').askPerson)).toEqual({ success: true, value: 0 });
+  });
+
+  it('names the expected answer where the parse takes none', async () =>
+  {
+    expect(getSpecError(await askSpecSize(buildSpecPerson('many').askPerson)).message).toBe(
+      'Nobody confirmed the size, because the answer was not a number. Nothing was changed.',
+    );
   });
 });
 
