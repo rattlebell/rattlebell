@@ -249,7 +249,10 @@ const listVersionFacts = (params: VersionToConfirm): Fact[] =>
 {
   const { resolved, sourceUrl } = params.loaded;
   const { registryUrl } = params.context;
-  const licensesPaths = new Set(params.supplies.map((supply) => findLicensesPath(resolved, supply)));
+  // The address of the texts of a private program opens only with a signature, which the document no longer holds.
+  const licensesPaths = params.context.registryReading.findVisibility(resolved.name) === 'private'
+    ? []
+    : new Set(params.supplies.map((supply) => findLicensesPath(resolved, supply)));
   const newestPassedOver = resolved.passedOver[0];
 
   return [
