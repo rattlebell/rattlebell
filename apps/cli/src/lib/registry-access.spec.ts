@@ -13,6 +13,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import type { CommandEvent } from '../command.ts';
 import type { RegistryAccess } from './registry-access.ts';
 
+import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
@@ -61,7 +62,12 @@ const openSpecAccess = (params: {
   const events: CommandEvent[] = [];
   const access = openRegistryAccess({
     registryUrl: SPEC_REGISTRY_URL,
-    token: 'bell_cli_spec',
+    registryReading: createRegistryReading({
+      registryUrl: SPEC_REGISTRY_URL,
+      token: null,
+      readingToken: null,
+      reportNotice: () => undefined,
+    }),
     fetch: params.fetch ?? fakeRegistry.fetch,
     now: params.now ?? (() => NOW),
     report: (event) =>

@@ -41,6 +41,7 @@ import { catchFirstStopSignal } from './lib/stop-signal.ts';
 import { buildNote } from './output/blocks.ts';
 import { buildCommandHelpBlocks, buildGeneralHelpBlocks } from './output/help.ts';
 import { buildUnknownCommand } from './output/unknown-command.ts';
+import { findReadingToken } from './private-packages/reading-token.ts';
 import {
   createAskPerson,
   createProgramTerminal,
@@ -402,9 +403,11 @@ const callCredentials: CredentialsStore = {
   deleteToken: refuseCallCredentials,
 };
 
-const removeRegistryToken = (env: Record<string, string>): Record<string, string> =>
+const registryTokenNames = ['RATTLEBELL_TOKEN', 'RATTLEBELL_READ_TOKEN'];
+
+const removeRegistryTokens = (env: Record<string, string>): Record<string, string> =>
 {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'RATTLEBELL_TOKEN'));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !registryTokenNames.includes(name)));
 };
 
 const buildProtocolHost = (
@@ -413,7 +416,7 @@ const buildProtocolHost = (
   buildFolderContext: BuildFolderContext,
 ): ProtocolHost =>
 {
-  const callSettings: RunSettings = { ...settings, env: removeRegistryToken(settings.env) };
+  const callSettings: RunSettings = { ...settings, env: removeRegistryTokens(settings.env) };
 
   return {
     openConnection: () =>
@@ -469,6 +472,7 @@ export const buildProcessContext = async (
     isOffline: params.isOffline,
     bellVersion: runningVersion,
     rattlebellHomePath: rattlebellHomePath,
+    readingToken: findReadingToken({ env: params.env, token: token.value }),
   };
   const fetchRegistry = buildRegistryFetch(startRequest, settings.registryUrl);
 

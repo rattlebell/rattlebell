@@ -269,7 +269,10 @@ const arrangeSpecProject = (folderPath: string, ownFields: Record<string, unknow
 
 const runPublish = (run: SpecRun, isDryRun: boolean, wait = false): Promise<BellResult<PublishResult>> =>
 {
-  return publishCommand.run({ options: { 'dry-run': isDryRun, 'wait': wait }, positionals: [] }, run.context);
+  return publishCommand.run(
+    { options: { 'private': false, 'public': false, 'dry-run': isDryRun, 'wait': wait }, positionals: [] },
+    run.context,
+  );
 };
 
 const buildSpecError = (code: BellErrorCode): BellError =>

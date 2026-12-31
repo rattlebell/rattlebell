@@ -1,6 +1,7 @@
+import { createRegistryClient } from '@rattlebell/contract/client';
+
 import type { Command } from '../command.ts';
 
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type LogoutResult = {
@@ -26,7 +27,8 @@ export const logoutCommand: Command<'logout', LogoutResult> = {
     }
 
     // The stored token, never context.token, which is the token of RATTLEBELL_TOKEN while that is set.
-    const revoked = await buildRegistryClient(context, stored.value).tokens.revokeCurrentToken({});
+    const client = createRegistryClient({ baseUrl: context.registryUrl, fetch: context.fetch, token: stored.value });
+    const revoked = await client.tokens.revokeCurrentToken({});
 
     if (!revoked.success && revoked.error.code !== 'unauthenticated')
     {

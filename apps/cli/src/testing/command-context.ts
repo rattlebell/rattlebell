@@ -6,7 +6,6 @@ import type { ProgramApprovals } from '../lib/program-approvals.ts';
 import type { ProgramStore } from '../lib/program-store.ts';
 import type { PackageStore } from '../lib/store.ts';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
@@ -17,6 +16,8 @@ import { createKeptPrograms } from '../lib/kept-programs.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createProgramStore } from '../lib/program-store.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { findReadingToken } from '../private-packages/reading-token.ts';
+import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { drawSpecPerson, drawSpecPlain } from './drawn-output.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
@@ -118,13 +119,20 @@ export const buildSpecCommandContextFromFetch = (params: {
 {
   const token = params.token ?? null;
   const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
+  const registryReading = createRegistryReading({
+    registryUrl: registryUrl,
+    token: token,
+    readingToken: findReadingToken({ env: params.env, token: token }),
+    reportNotice: (text) => params.report({ kind: 'notice', text: text }),
+  });
 
   return {
     cwd: params.cwd,
     env: params.env,
     bellVersion: SPEC_BELL_VERSION,
     registryUrl: registryUrl,
-    registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
+    registry: registryReading.openClient(params.fetch),
+    registryReading: registryReading,
     token: token,
     fetch: params.fetch,
     offline: null,
