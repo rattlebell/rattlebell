@@ -16,6 +16,7 @@ import { buildProofFolderPath, createCheckerProofSystem, proveJob } from '../src
 import { createSpecProverJob } from '../src/prover-job.fixtures.ts';
 
 const PATH_PLACEHOLDER = '<path>';
+const CRATE_TAKER_PLACEHOLDER = '<crate taker>';
 
 const PROOF_TIME_MS = 60_000;
 
@@ -107,6 +108,7 @@ const recordAcceptedRun = async (acceptedRun: AcceptedRun, folderPath: string): 
   const toolStarts: ToolStart[] = [];
   const proofSystem = createCheckerProofSystem({
     pathVariable: PATH_PLACEHOLDER,
+    crateTakerPath: CRATE_TAKER_PLACEHOLDER,
     startTool: async (start) =>
     {
       toolStarts.push(

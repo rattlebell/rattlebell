@@ -30,6 +30,7 @@ describe('getToolPlaces', () =>
         targetFolderPath: `${testCase.workFolderPath}/target`,
         homeFolderPath: `${testCase.workFolderPath}/home`,
         temporaryFolderPath: `${testCase.workFolderPath}/temporary`,
+        builtCratesFolderPath: `${testCase.workFolderPath}/built`,
       },
     });
   });

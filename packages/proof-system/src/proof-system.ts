@@ -6,7 +6,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { SourceLint } from '@rattlebell/contract/lint-command';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type { InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
+import type { CrateName, InternalCrateName, PackageName, ProgramName, TestFileName } from '@rattlebell/contract/names';
 import type { DetailedAnswer, TruncatedErrors } from '@rattlebell/contract/proof-command';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { FunctionStrength } from '@rattlebell/contract/strength-command';
@@ -134,6 +134,27 @@ export type RunFolders = {
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
 
+// A crate of a dependency as an accepted proof built it before.
+export type BuiltCrate = {
+  // As the project names it, so the name of the package for its main crate.
+  name: CrateName;
+  // Of the package that holds it.
+  version: Version;
+  // Absolute. The proof system reads the files and changes none.
+  folderPath: string;
+  // Of each file of the folder, by its name.
+  fileIntegrities: Record<string, Integrity>;
+};
+
+export type TakenCrate = Pick<BuiltCrate, 'name' | 'version'>;
+
+export type CheckProofRun = ProofRun & {
+  // The proof takes these in place of proving and building them. One that does not fit the project or its own integrities
+  // is an error, never a crate proved in silence. A proof system that cannot take them for the toolchain proves each
+  // crate itself.
+  builtCrates?: BuiltCrate[] | undefined;
+};
+
 // A build for development compiles fast; one for release takes longer, for a program that runs faster.
 export type BuildMode = 'development' | 'release';
 
@@ -209,8 +230,12 @@ export type ProofOutcome = {
   truncatedErrors?: TruncatedErrors;
   // The same for two runs whose proofs read the same: the sources, what each package declares, the compiler, and the
   // proof system. So the answers of the one hold for the other. It is of the copy the run worked on, which no edit
-  // reaches. null for a run that read no source, which accepts no crate.
+  // reaches. null for a run that read no source, which accepts no crate, and for a proof that was handed built crates,
+  // since it rests on more than the sources and so answers for no other run.
   proofInputDigest: Integrity | null;
+  // The built crates the run took. Where it took one, the functions an accepted crate assumes are never complete, since
+  // the run did not list those of the taken crates.
+  takenCrates: TakenCrate[];
 };
 
 export type DetailedProofOutcome = {
@@ -439,8 +464,10 @@ export type ProofSystem = {
   identity: ProofSystemIdentity;
   // Every crate it accepts was proved as a part of a program, which says more than a library proved alone: where the
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
-  // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
-  proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
+  // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt. A proof that was
+  // handed built crates refuses none: where it accepts nothing, it leaves every crate undecided, since a taken crate can
+  // be the cause.
+  proveProject: (run: CheckProofRun) => Promise<BellResult<ProofOutcome>>;
   // The same proof, for the author of the proofs. It also looks for the values that break an open goal, which takes
   // longer, answers each open goal with what is known of it, and names no programs.
   proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;

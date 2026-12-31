@@ -47,6 +47,9 @@ export type ToolHost = {
   pathVariable: string;
   // Where the tool finds the folders of a run; null where it finds each at its path of this machine.
   containerFolders: ContainerFolders | null;
+  // The program take-crates.py beside this file, where the tool can read it; null where every proof makes each crate
+  // itself.
+  crateTakerPath: string | null;
   startTool: StartTool;
 };
 
@@ -217,6 +220,8 @@ const runBounded = async (
 };
 
 export type ToolRunParams = BoundedRunParams & {
+  // What Python starts in place of the tool of the toolchain, with its own arguments; the tool itself when left out.
+  toolCommand?: string[] | undefined;
   // The command of the tool with the options that are its own.
   toolArguments: string[];
   // What the command hands on to the programs it starts; nothing when left out.
@@ -233,7 +238,7 @@ export const runTool = async (
   const errorLines: string[] = [];
   const trailingArguments = params.trailingArguments ?? [];
   const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
-  const toolPath: ToolPath = joinToolPath(toolchainFolderPath, TOOL_FILE_NAME);
+  const toolCommand = params.toolCommand ?? [joinToolPath(toolchainFolderPath, TOOL_FILE_NAME)];
   const end = await runBounded({
     ...params,
     buildStartError: (errorCode) => buildPythonError(params.host, `the system answered ${errorCode}`),
@@ -241,7 +246,7 @@ export const runTool = async (
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
       '-I',
-      toolPath,
+      ...toolCommand,
       ...params.toolArguments,
       '--offline',
       '--compiler',

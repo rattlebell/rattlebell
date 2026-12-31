@@ -88,6 +88,7 @@ const buildSpecRun = (params: {
       findings: {
         findingsByPackage: new Map(foundPackages),
         errorLineCount: 0,
+        takenCrateNames: [],
       },
       end: end,
       unreadableCause: params.unreadableCause ?? null,
@@ -95,6 +96,7 @@ const buildSpecRun = (params: {
     },
     check: params.check ?? null,
     record: params.record ?? wholeRecord,
+    handedCrateNames: [],
     lastErrorLine: 'the last line',
   };
 };
