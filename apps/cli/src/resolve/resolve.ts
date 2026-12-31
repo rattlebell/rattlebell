@@ -925,8 +925,8 @@ export const searchWhileComingOfAge = async <TAnswer>(params: {
   return null;
 };
 
-// The first fix of the name the same search takes while the young versions come of age; null where it takes none in the
-// end, since more than their age holds it back.
+// The first fix of the name the command itself would take, by its own order of candidates, while the young versions come
+// of age; null where it takes none in the end, since more than their age holds it back.
 const loadFixAfterWait = async (params: {
   context: SearchContext;
   name: PackageName;

@@ -379,7 +379,7 @@ The version that [closes an advisory](/docs/dependencies#the-fix-of-a-security-a
 - `publishedAt` and `ageMs`: when it was published, and how many milliseconds before the run.
 - `closedAdvisories`: the advisories it closes, each in the form a version of `bell info` lists it. No field says whether the owner of the package or the operator of the registry filed an advisory.
 
-`waitingFixes` names each version that closes an advisory and still waits, such as for a young version of another package it needs. An install takes it once everything in its `youngVersions` is old enough. Until then the project keeps or takes a version the advisory reaches. The field stands beside `youngFixes`, but not in the result of `bell fetch` and `bell audit`, and it is empty for a frozen install:
+`waitingFixes` names each version that closes an advisory and still waits, such as for a young version of another package it needs. An install takes it once everything in its `youngVersions` is old enough. Until then the project keeps or takes a version the advisory reaches. The field stands beside `youngFixes`, but not in the result of `bell fetch` and `bell audit`. It covers only the packages the command chose a version for: where an install keeps an affected version of the lockfile, as a frozen one always does, the list names no fix for it, and `fixedReleaseAge` of [bell audit](#what-an-audit-finds) does. Each entry holds:
 
 - `name`, `version`, and `closedAdvisories`: as in `youngFixes`.
 - `youngVersions`: what is still too young, never empty. Each entry holds the `name`, the `version`, the `publishedAt`, and in `reason` a `reason` of the kind `too-young`, as in [Versions held back](#versions-held-back).
