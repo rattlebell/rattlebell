@@ -11,7 +11,8 @@ export const packageScoreSchema = z.number().int().min(0).max(100);
 // In tenths of a point, so 874 is a score of 87.4. The score beside it is its whole part, for a bell that reads no tenths.
 export const packageScoreTenthsSchema = z.number().int().min(0).max(1000);
 
-// What a function can prove about itself in its contract.
+// What a function can prove about itself in its contract. Each reading passes over a name it does not know, so this list
+// can change while an older bell is out.
 export const scoredDimensions = [
   'never-panics',
   'terminates',
@@ -27,8 +28,7 @@ export const scoredDimensionSchema = z.enum(scoredDimensions);
 
 export type ScoredDimension = z.infer<typeof scoredDimensionSchema>;
 
-// This list and each one below it is closed: a reader refuses a value it does not know.
-
+// The lists of levels from here on are closed: a reader refuses a level it does not know.
 // undecided: Rattle proved neither the claim nor its opposite, which leaves the proof of the package as it is.
 // almost-perfect ends at 99 of 100, so perfect says that no function is left out.
 export const scoreLevels = ['missing', 'undecided', 'weak', 'partial', 'good', 'almost-perfect', 'perfect'] as const;
