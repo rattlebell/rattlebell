@@ -207,7 +207,8 @@ export type CandidateContext = {
   young: YoungVersionRule;
   // take is for a command that installs nothing and runs nothing of the package. A yanked version is still taken last.
   yanked: 'refuse' | 'take';
-  // Whose age counts as met, because this machine keeps them already; empty for a project.
+  // Whose age counts as met: those this machine keeps already, and in a search for what an install takes after a wait
+  // the young ones that came of age by then. Empty for the install of a project itself.
   ageMetVersions: DependencyCombination;
   locked: LockfileFormat2 | null;
   // Beside those of locked, whose yank a lock lifts, such as that of an earlier lockfile; empty for a project of one
