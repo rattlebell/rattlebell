@@ -76,7 +76,7 @@ const buildNoTwinError = (name: PackageName): BellError =>
   return {
     code: 'invalid-request',
     message:
-      `${packageText} is a private package. A private package has no advisories, no stars, and no count of downloads, so bell sent nothing.`,
+      `${packageText} is a private package. A private package has no advisories, no bells, and no count of downloads, so bell sent nothing.`,
     fix: `Leave ${packageText} out of this command.`,
   };
 };

@@ -55,7 +55,7 @@ With `--json`, the result holds the words as the registry read them in `query`, 
 
 ### Private packages in a search
 
-When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without stars and downloads. It matches them on your machine. When a word holds the full name of a private package, such as `@acme/billing` or `@acme/billing@1.0.0`, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
+When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without bells and downloads. It matches them on your machine. When a word holds the full name of a private package, such as `@acme/billing` or `@acme/billing@1.0.0`, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
 
 ## bell functions
 
@@ -162,7 +162,7 @@ Version  State        Published                 Publisher             Platform c
 
 The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`, and so does a private package you may not read.
 
-For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no stars.
+For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no bells.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 

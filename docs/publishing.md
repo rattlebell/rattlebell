@@ -103,7 +103,7 @@ Whoever has no right to a private package gets the same `not-found` as for a nam
 - `rattlebell.json` and `rattlebell.lock` name the private packages a project uses, so a public repository shows their names.
 - The log of a CI job can name a package and its files.
 
-A private package has no [downloads](/docs/downloads), no [stars](/docs/finding-packages#the-stars-of-a-package), and no [advisories](/docs/advisories#private-packages).
+A private package has no [downloads](/docs/downloads), no [bells](/docs/finding-packages#the-bells-of-a-package), and no [advisories](/docs/advisories#private-packages).
 
 ### Limits of the beta
 

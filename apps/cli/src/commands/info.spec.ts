@@ -581,7 +581,7 @@ describe('bell info --stats', () =>
     expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package bells +0\n/u);
   });
 
-  it('marks a private package, and names neither downloads nor stars, which it does not have', async () =>
+  it('marks a private package, and names neither downloads nor bells, which it does not have', async () =>
   {
     const spec = buildRecordingSpecContext({
       cwd: '/project',
@@ -611,7 +611,7 @@ describe('bell info --stats', () =>
     expect(info).toMatchObject({
       visibility: 'private',
       weeklyDownloads: null,
-      stats: { score: score, starCount: null },
+      stats: { score: score, bellCount: null, starCount: null },
     });
     const drawn = drawSpecResult(infoCommand, info);
 
@@ -619,7 +619,7 @@ describe('bell info --stats', () =>
     {
       expect(text).toMatch(/Owner +acme\n +Visibility +private\n|Owner +acme\nVisibility +private\n/u);
       expect(text).toMatch(/Contract score +87\.4/u);
-      expect(text).not.toMatch(/downloads|stars|unavailable/u);
+      expect(text).not.toMatch(/downloads|bells|unavailable/u);
     }
   });
 
