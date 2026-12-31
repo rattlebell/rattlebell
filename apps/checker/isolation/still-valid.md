@@ -33,4 +33,13 @@ apps/checker/isolation/watched-files.spec.ts: it only gained a case for the file
 apps/checker/isolation/recipe.ts: a shared function now hashes the content of the recipe; the text it hashes and the recipe stay the same.
 apps/checker/src/checked-packages.fixtures.ts: the image holds no fixture, and the integrities of a spec only moved to another file with the same values.
 apps/checker/src/prover-job.ts: shared functions now count the programs of a report and compare their names; the runner takes and refuses the same reports as before.
+apps/checker/Dockerfile: the image holds one more file, take-crates.py, which root owns and which no check starts, since no job names a built crate.
+apps/checker/src/prover-job.ts: a job also lists built crates, which the runner leaves empty, and a report the taken ones, which the runner does nothing with.
+apps/checker/src/prove-package.ts: it hands the built crates of the job to the proof system. Without any, the tool starts with the same command, files, and variables as before.
+apps/checker/src/prover-job.fixtures.ts: the image holds no fixture, and a job of a spec names no built crate unless the spec does.
+apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and the report of a spec only names the taken crates too, of which there are none.
+apps/checker/isolation/tool-starts.ts: what makes a job of a sample moved to prover-job.fixtures.ts, and it records the same starts, so the recipe is the same.
+apps/checker/isolation/watched-files.ts: it watches one more file, take-crates.py, and still every file it watched before.
+apps/checker/isolation/watched-files.spec.ts: it only gained a case for one more file that is watched now.
+packages/proof-system/src/cargo-rattle/take-crates.py: it is new, and no check starts it, since no job names a built crate.
 ```

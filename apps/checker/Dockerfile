@@ -33,6 +33,7 @@ RUN pnpm --filter @rattlebell/checker run build
 RUN mkdir -p /stage/opt/rattlebell /stage/usr/local/bin \
   && cp apps/checker/dist/checker.mjs apps/checker/dist/THIRD-PARTY-NOTICES LICENSE NOTICE /stage/opt/rattlebell/ \
   && cp apps/checker/src/checker/start-confined.py /stage/opt/rattlebell/ \
+  && cp packages/proof-system/src/cargo-rattle/take-crates.py /stage/opt/rattlebell/ \
   && cp /usr/local/LICENSE /stage/opt/rattlebell/LICENSE-node \
   && cp /usr/local/bin/node /stage/usr/local/bin/node \
   && find /stage -type d -exec chmod 0755 {} + \
