@@ -5,7 +5,7 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import type { PackageScoreReading } from '@rattlebell/contract/package-scores';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
-import type { CandidateContext, ReleaseAgeWait, SearchRoot } from '@rattlebell/resolver/version-refusals';
+import type { CandidateContext, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -35,7 +35,6 @@ import {
   findBindingReleaseAgeWait,
   findListedVersion,
   formatReleaseAgeWait,
-  projectlessRoot,
 } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -44,6 +43,7 @@ import type { Block, OutputReader, RichText, Span } from '../output/blocks.ts';
 import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
+import { loadLockfile } from '../lib/lockfile.ts';
 import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
@@ -329,26 +329,46 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
   return { kind: 'table', header: versionColumns, rows: rows };
 };
 
-// The project around the command. bell info answers outside a project too, and says when it cannot read one.
-const loadJudgingRoot = async (context: CommandContext): Promise<SearchRoot> =>
+// That of the project around the command, as an update of it judges. bell info answers outside a project too, and says
+// which file of one it cannot read.
+const loadJudgingContext = async (context: CommandContext): Promise<CandidateContext> =>
 {
+  const now = context.now();
   const project = await loadProject(context.cwd);
 
-  if (project.success)
+  if (!project.success)
   {
-    return project.value.manifest;
+    if (project.error.code !== 'manifest-not-found')
+    {
+      context.report({
+        kind: 'notice',
+        text:
+          `The minimum release age counts as ${MINIMUM_RELEASE_AGE_DEFAULT_HOURS} hours here, the default. ${project.error.message}`,
+      });
+    }
+
+    return buildCandidateContext({ now: now });
   }
 
-  if (project.error.code !== 'manifest-not-found')
+  const { folderPath, manifest } = project.value;
+  const lockfile = await loadLockfile(folderPath);
+
+  if (!lockfile.success)
   {
     context.report({
       kind: 'notice',
-      text:
-        `The minimum release age counts as ${MINIMUM_RELEASE_AGE_DEFAULT_HOURS} hours here, the default. ${project.error.message}`,
+      text: `The minimum release age counts here as in a project without a lockfile. ${lockfile.error.message}`,
     });
+
+    return buildCandidateContext({ root: manifest, now: now });
   }
 
-  return projectlessRoot;
+  return buildCandidateContext({
+    root: manifest,
+    compiler: lockfile.value?.toolchain?.compiler ?? null,
+    now: now,
+    locked: lockfile.value,
+  });
 };
 
 const listYoungVersions = (params: {
@@ -545,10 +565,10 @@ export const infoCommand: Command<'info', InfoResult> = {
     }
 
     const shown = selected === null ? document.value : { ...document.value, versions: [selected] };
-    const [stats, latestCheck, root] = await Promise.all([
+    const [stats, latestCheck, judgingContext] = await Promise.all([
       input.options.stats ? loadPackageStats(context, name) : null,
       selected === null ? null : loadLatestCheck(context, name, selected),
-      loadJudgingRoot(context),
+      loadJudgingContext(context),
     ]);
 
     return {
@@ -561,7 +581,7 @@ export const infoCommand: Command<'info', InfoResult> = {
         servesAdvisories: shown.versions.every((entry) => entry.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
-          context: buildCandidateContext({ root: root, now: context.now() }),
+          context: judgingContext,
           document: document.value,
           shownVersions: shown.versions,
         }),
