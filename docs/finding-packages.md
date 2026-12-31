@@ -55,7 +55,7 @@ With `--json`, the result holds the words as the registry read them in `query`, 
 
 ### Private packages in a search
 
-When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without stars and downloads. It matches them on your machine. When a word is the full name of a private package, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
+When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without stars and downloads. It matches them on your machine. When a word holds the full name of a private package, such as `@acme/billing` or `@acme/billing@1.0.0`, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
 
 ## bell functions
 
@@ -115,7 +115,7 @@ The registry answers 60 of these searches a minute for one address, and each pag
 
 The search compares texts. It decides nothing about what a contract implies:
 
-- It reads public packages alone. For a [private package](/docs/publishing#private-packages) you may read, `bell docs` shows the contracts. When something you ask for is the full name of one, `bell` sends no search to the registry and finds nothing.
+- It reads public packages alone. For a [private package](/docs/publishing#private-packages) you may read, `bell docs` shows the contracts. When something you ask for holds the full name of one, such as `@acme/billing` or its internal crate `acme__billing___codec`, `bell` sends no search to the registry and finds nothing.
 - It finds the words an author chose. A function that sorts, but whose contract says so in other words, stays hidden.
 - It does not weigh what a match means. A word can stand in a `requires`, which asks something of you, or in a clause that promises less than you need.
 - It does not mark a clause on [raw memory](/docs/contracts-document#the-clauses), which states no fact about the arguments.

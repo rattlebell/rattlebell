@@ -14,13 +14,18 @@ import type { SpecPerson } from '../testing/command-context.ts';
 import { addPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { noAdvisoryFieldTexts } from '../testing/advisory-field-texts.ts';
 import { getSpecError } from '../testing/bell-result.ts';
-import { buildFakeRegistrySpecContext, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import {
+  buildFakeRegistrySpecContext,
+  buildSpecPerson,
+  SPEC_LOGIN_CALL,
+  SPEC_REGISTRY_URL,
+} from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   listSpecPublicRequests,
   serveSpecMemberScopes,
-  serveSpecPrivateDocument,
+  serveSpecPrivateReleases,
 } from '../testing/private-packages.ts';
 import {
   advisoryChangeCommand,
@@ -287,7 +292,10 @@ File it? [y/N]`]);
     fakeRegistry.answerRoute(DOCUMENT_ROUTE, [buildJsonAnswer(404, unknownError)]);
     fakeRegistry.answerRoute(LIST_ROUTE, [buildJsonAnswer(404, { ...unknownError, message: 'No list.' })]);
 
-    expect(await runSpecFile({ yes: true })).toEqual({ success: false, error: addPrivatePackageHint(unknownError) });
+    expect(await runSpecFile({ yes: true })).toEqual({
+      success: false,
+      error: addPrivatePackageHint(unknownError, SPEC_LOGIN_CALL),
+    });
     expect(listWrites()).toEqual([]);
   });
 
@@ -321,7 +329,7 @@ File it? [y/N]`]);
   it('refuses a private package, which has no advisories, and names it to no public route', async () =>
   {
     serveSpecMemberScopes(['acme']);
-    serveSpecPrivateDocument('acme__file_path');
+    serveSpecPrivateReleases('acme__file_path', [{ version: '1.0.0' }]);
 
     expect(getSpecError(await runSpecFile({ yes: true }))).toMatchObject({
       code: 'invalid-request',
@@ -451,7 +459,7 @@ describe('bell advisory ls', () =>
   it('says that a private package has none, and names it to no public route', async () =>
   {
     serveSpecMemberScopes(['acme']);
-    serveSpecPrivateDocument('acme__file_path');
+    serveSpecPrivateReleases('acme__file_path', [{ version: '1.0.0' }]);
 
     expect(getSpecError(await runSpecLs('bell_cli_secret'))).toMatchObject({
       code: 'invalid-request',

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
+import { compilerTargetSchema } from '@rattlebell/contract/compilers';
+import { programNameSchema } from '@rattlebell/contract/names';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
@@ -10,6 +12,7 @@ import {
   buildSpecServedProgram,
   buildSpecWithheldProgram,
 } from '@rattlebell/contract/package-document.fixtures';
+import { integritySchema } from '@rattlebell/contract/versions';
 
 import { findSpecSecrets, signSpecProgram } from '../testing/private-packages.ts';
 import { findSignedPath, listServedPrograms, removeProgramSignatures } from './signed-programs.ts';
@@ -60,13 +63,24 @@ describe('listServedPrograms', () =>
 
 describe('findSignedPath', () =>
 {
-  it('finds the signed path by the one without a signature', () =>
+  const [listedServe] = listServedPrograms(signedDocument);
+
+  if (listedServe === undefined)
   {
-    expect(findSignedPath(signedDocument, serve.path)).toBe(signedServe.path);
+    throw new Error('The document lists no program with a file.');
+  }
+
+  it('finds the signed path of the program, whatever path it was read at', () =>
+  {
+    expect(findSignedPath(signedDocument, listedServe)).toBe(signedServe.path);
   });
 
-  it('answers null for a program the document lists no more', () =>
+  it.each([
+    { field: 'name', other: { name: programNameSchema.parse('migrate') } },
+    { field: 'target', other: { target: compilerTargetSchema.parse('aarch64-darwin') } },
+    { field: 'integrity', other: { integrity: integritySchema.parse(`sha256-${'A'.repeat(43)}=`) } },
+  ])('answers null where the document lists no program of the same $field', ({ other }) =>
   {
-    expect(findSignedPath(signedDocument, `${serve.path}/other`)).toBeNull();
+    expect(findSignedPath(signedDocument, { ...listedServe, ...other })).toBeNull();
   });
 });

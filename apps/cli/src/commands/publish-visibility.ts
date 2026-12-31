@@ -1,4 +1,3 @@
-import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
@@ -11,6 +10,7 @@ import type { CommandContext, PersonQuestion } from '../command.ts';
 
 import { refuseArguments } from '../command.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
+import { isScopeReadable } from '../private-packages/member-scopes.ts';
 import { askForAnswer } from './unconfirmed-step.ts';
 
 // null where the call names neither.
@@ -95,26 +95,6 @@ const parseVisibilityAnswer = (answer: string): PackageVisibility | null =>
   return parsed.success ? parsed.data : null;
 };
 
-// Whether the run reads the private packages of the scope of the name. A name without a scope sends no request.
-export const isScopeReadable = async (
-  client: Pick<RegistryClient, 'members'>,
-  name: PackageName,
-): Promise<BellResult<boolean>> =>
-{
-  const scope = getPackageScope(name);
-
-  if (scope === null)
-  {
-    return { success: true, value: false };
-  }
-
-  const listed = await client.members.listMemberScopes({});
-
-  return listed.success
-    ? { success: true, value: listed.value.scopes.some((entry) => entry.scope === scope) }
-    : listed;
-};
-
 const buildVisibilityQuestion = (name: PackageName): PersonQuestion =>
 {
   return {
@@ -143,7 +123,7 @@ export const askForVisibility = async (params: {
 {
   // Not context.registry, which would save the missing document for a later run offline.
   const client = params.context.registryReading.openClient(params.context.fetch);
-  const readable = await isScopeReadable(client, params.name);
+  const readable = await isScopeReadable(params.name, () => client.members.listMemberScopes({}));
 
   if (!readable.success || !readable.value)
   {

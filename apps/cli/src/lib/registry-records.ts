@@ -18,7 +18,7 @@ import type { JsonFileSchema } from '../resolve/json-text.ts';
 import {
   ABSENT_SYSTEM_CODES,
   attemptFileSystemCallTolerating,
-  closeFolder,
+  closeFolderIfCanBePrivate,
   createFolder,
   deleteEntry,
 } from './file-system.ts';
@@ -44,7 +44,7 @@ export type RecordFault = {
 
 type AnswerToSave<T> = SavedAnswer<T> & {
   // Of the package the answer is about: with true, the store closes itself to other users before it takes the value.
-  mayBePrivate: boolean;
+  canBePrivate: boolean;
   now: () => Date;
 };
 
@@ -169,9 +169,12 @@ const buildSavedAnswers = <T>(params: {
   const write = async (saved: AnswerToSave<T>): Promise<BellResult<null>> =>
   {
     // A not-found holds nothing of a package, so it closes no store.
-    const closed = saved.mayBePrivate && saved.answer.success ? await closeFolder(params.storeFolderPath) : null;
+    const closed = await closeFolderIfCanBePrivate({
+      folderPath: params.storeFolderPath,
+      canBePrivate: saved.canBePrivate && saved.answer.success,
+    });
 
-    if (closed?.success === false)
+    if (!closed.success)
     {
       return closed;
     }

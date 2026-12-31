@@ -15,12 +15,14 @@ import { createCredentialsStore } from '../lib/credentials.ts';
 import { createKeptPrograms } from '../lib/kept-programs.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createProgramStore } from '../lib/program-store.ts';
+import { formatLoginCall } from '../lib/registry.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { findReadingToken } from '../private-packages/reading-token.ts';
 import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { drawSpecPerson, drawSpecPlain } from './drawn-output.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
+export const SPEC_LOGIN_CALL = `bell login --registry ${SPEC_REGISTRY_URL}`;
 
 export const SPEC_BELL_VERSION = versionSchema.parse('0.4.0');
 
@@ -121,8 +123,15 @@ export const buildSpecCommandContextFromFetch = (params: {
   const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
   const registryReading = createRegistryReading({
     registryUrl: registryUrl,
+    loginCall: formatLoginCall({ registryUrl: registryUrl, env: params.env }),
     token: token,
-    readingToken: findReadingToken({ env: params.env, token: token }),
+    // The token of a spec stands for a stored login.
+    readingToken: findReadingToken({
+      env: params.env,
+      token: token === null ? null : { origin: 'login', secret: token },
+    }),
+    // As it is, so a spec counts each request once and waits for none.
+    buildRepeatingFetch: (startRequest) => startRequest,
     reportNotice: (text) => params.report({ kind: 'notice', text: text }),
   });
 

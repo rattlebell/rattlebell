@@ -26,9 +26,14 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import type { CommandContext } from '../command.ts';
 import type { InfoResult } from './info.ts';
 
-import { PRIVATE_PACKAGE_HINT } from '../private-packages/missing-package.ts';
+import { buildPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import {
+  buildRecordingSpecContext,
+  countTerminalWrites,
+  listSpecNoticeTexts,
+  SPEC_LOGIN_CALL,
+} from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
@@ -394,7 +399,7 @@ describe('bell info', () =>
 
     expect(getSpecError(run.outcome)).toEqual({
       ...error,
-      fix: `Check the name. ${PRIVATE_PACKAGE_HINT} Did you mean @acme/file_paths or file_path?`,
+      fix: `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)} Did you mean @acme/file_paths or file_path?`,
     });
     expect(run.requestedUrls).toEqual([
       DOCUMENT_URL,
@@ -421,7 +426,7 @@ describe('bell info', () =>
 
     expect(run.outcome).toEqual({
       success: false,
-      error: { ...error, fix: `Check the name. ${PRIVATE_PACKAGE_HINT}` },
+      error: { ...error, fix: `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}` },
     });
     expect(run.requestedUrls).toHaveLength(3);
   });
@@ -444,7 +449,7 @@ describe('bell info', () =>
 
       expect(getSpecError(outcome)).toEqual({
         ...error,
-        fix: offline ? `Check the name. ${PRIVATE_PACKAGE_HINT}` : 'Log in.',
+        fix: offline ? `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}` : 'Log in.',
       });
       expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     }

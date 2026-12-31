@@ -195,7 +195,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: buildTestArchive({ ...goodArchive, files: { 'origin.txt': 'registry' } }),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     expect(await store.has({ name: filePathName, version: firstVersion, integrity: goodIntegrity })).toBe(true);
@@ -210,7 +210,7 @@ describe('createPackageStore', () =>
         refusedEntryPath: null,
       }),
       expectedIntegrity: otherIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const goodFolderPath = store.getPackageFolderPath({
@@ -241,14 +241,14 @@ describe('createPackageStore', () =>
       version: upperVersion,
       archive: buildTestArchive({ ...goodArchive, files: { 'case.txt': 'upper' } }),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
     await store.add({
       name: filePathName,
       version: lowerVersion,
       archive: buildTestArchive({ ...goodArchive, files: { 'case.txt': 'lower' } }),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const upperFolderPath = store.getPackageFolderPath({
@@ -275,7 +275,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: buildTestArchive(goodArchive),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const folderPath = store.getPackageFolderPath({
@@ -305,7 +305,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: buildTestArchive(goodArchive),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const folderPath = store.getPackageFolderPath({
@@ -344,7 +344,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: buildTestArchive(example.archive),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     expect(getSpecError(outcome).code).toBe(example.code);
@@ -366,7 +366,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: Readable.from([bytes]),
       expectedIntegrity: integrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
     const error = getSpecError(outcome);
 
@@ -385,7 +385,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: buildTestArchive(goodArchive),
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const secondArchive = buildTestArchive({ ...goodArchive, files: { 'other.txt': 'other' } });
@@ -394,7 +394,7 @@ describe('createPackageStore', () =>
       version: firstVersion,
       archive: secondArchive,
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     const folderPath = store.getPackageFolderPath({
@@ -424,14 +424,14 @@ describe('createPackageStore', () =>
         version: firstVersion,
         archive: buildTestArchive(goodArchive),
         expectedIntegrity: goodIntegrity,
-        mayBePrivate: false,
+        canBePrivate: false,
       }),
       store.add({
         name: filePathName,
         version: firstVersion,
         archive: buildTestArchive(goodArchive),
         expectedIntegrity: goodIntegrity,
-        mayBePrivate: false,
+        canBePrivate: false,
       }),
     ]);
 
@@ -462,7 +462,7 @@ const addGoodVersion = async (store: ReturnType<typeof createPackageStore>, vers
     version: versionSchema.parse(version),
     archive: buildTestArchive(goodArchive),
     expectedIntegrity: goodIntegrity,
-    mayBePrivate: false,
+    canBePrivate: false,
   });
 
   expect(outcome.success).toBe(true);
@@ -488,7 +488,7 @@ describe.skipIf(process.platform === 'win32')('the folder of the store', () =>
         version: firstVersion,
         archive: buildTestArchive(goodArchive),
         expectedIntegrity: goodIntegrity,
-        mayBePrivate: true,
+        canBePrivate: true,
       }),
     );
 
@@ -506,7 +506,7 @@ describe.skipIf(process.platform === 'win32')('the folder of the store', () =>
       version: firstVersion,
       archive: archive,
       expectedIntegrity: goodIntegrity,
-      mayBePrivate: true,
+      canBePrivate: true,
     });
 
     expect(getSpecError(added).code).toBe('file-system-failed');
@@ -537,7 +537,7 @@ describe('restorePackage', () =>
     const { store, target, source } = await setUpRepair();
     vi.mocked(rename).mockImplementation(renameAsApfs);
 
-    getSpecValue(await store.restorePackage({ key: key, checkedFolderPath: source, mayBePrivate: false }));
+    getSpecValue(await store.restorePackage({ key: key, checkedFolderPath: source, canBePrivate: false }));
 
     expect(await readFile(join(target, 'src/lib.rt'), 'utf8')).toBe('pub fn join() {}');
     expect((await lstat(target)).mode & 0o222).toBe(0);
@@ -558,7 +558,7 @@ describe('restorePackage', () =>
       await renameAsApfs(from, to);
     });
 
-    const restored = await store.restorePackage({ key: key, checkedFolderPath: source, mayBePrivate: false });
+    const restored = await store.restorePackage({ key: key, checkedFolderPath: source, canBePrivate: false });
 
     expect(getSpecError(restored).code).toBe('file-system-failed');
     expect(await readFile(join(target, 'old.md'), 'utf8')).toBe('changed content');
@@ -571,7 +571,7 @@ describe('restorePackage', () =>
     const { store, target, source } = await setUpRepair();
     await actualFileSystem.chmod(testFolderPath, 0o755);
 
-    getSpecValue(await store.restorePackage({ key: key, checkedFolderPath: source, mayBePrivate: true }));
+    getSpecValue(await store.restorePackage({ key: key, checkedFolderPath: source, canBePrivate: true }));
 
     expect(await loadPermissionBits(testFolderPath)).toBe(0o700);
     expect(await readFile(join(target, 'src/lib.rt'), 'utf8')).toBe('pub fn join() {}');
@@ -586,7 +586,7 @@ describe('restorePackage', () =>
     await rm(target, { recursive: true });
     await symlink(outside, target, 'junction');
 
-    const restored = await store.restorePackage({ key: key, checkedFolderPath: source, mayBePrivate: false });
+    const restored = await store.restorePackage({ key: key, checkedFolderPath: source, canBePrivate: false });
 
     expect(getSpecError(restored).code).toBe('file-system-failed');
     expect((await lstat(target)).isSymbolicLink()).toBe(true);
@@ -1135,7 +1135,7 @@ describe('the capability readings of a version', () =>
       await store.restorePackage({
         key: key,
         checkedFolderPath: checked.getPackageFolderPath(key),
-        mayBePrivate: false,
+        canBePrivate: false,
       }),
     );
 

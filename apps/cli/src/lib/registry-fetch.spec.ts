@@ -3,7 +3,7 @@ import { setTimeout as waitFor } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildEndingFetch } from './ending-fetch.ts';
-import { buildRegistryFetch } from './registry-fetch.ts';
+import { buildRegistryFetch, buildRepeatingFetch } from './registry-fetch.ts';
 
 vi.mock('node:timers/promises', { spy: true });
 
@@ -25,6 +25,44 @@ afterEach(() =>
 {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('buildRepeatingFetch', () =>
+{
+  const STORAGE_ADDRESS = 'https://storage.test/file?signature=s';
+
+  it('repeats a GET of any host with its options, and no write', async () =>
+  {
+    const answer = new Response('file');
+    const start = vi.fn<typeof fetch>().mockRejectedValueOnce(connectionFault('ECONNRESET'))
+      .mockResolvedValueOnce(answer).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const repeat = buildRepeatingFetch(start);
+    vi.mocked(waitFor).mockResolvedValue(undefined);
+
+    expect(await repeat(STORAGE_ADDRESS, { redirect: 'error' })).toBe(answer);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenLastCalledWith(STORAGE_ADDRESS, expect.objectContaining({ redirect: 'error' }));
+
+    expect((await repeat(STORAGE_ADDRESS, { method: 'PUT' })).status).toBe(503);
+    expect(start).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends no further request once the fetch it stands on was ended by its caller', async () =>
+  {
+    const controller = new AbortController();
+    const start = vi.fn<typeof fetch>((_input, init) =>
+    {
+      init?.signal?.throwIfAborted();
+      controller.abort();
+
+      return Promise.resolve(new Response(null, { status: 503 }));
+    });
+    vi.mocked(waitFor).mockResolvedValue(undefined);
+    const repeat = buildRepeatingFetch(buildEndingFetch(start, controller.signal));
+
+    await expect(repeat(STORAGE_ADDRESS)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(start).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('buildRegistryFetch', () =>

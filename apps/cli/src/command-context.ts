@@ -11,6 +11,8 @@ import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './lib/kept-progra
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/program-approvals.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
 import { openRegistryAccess } from './lib/registry-access.ts';
+import { buildRepeatingFetch } from './lib/registry-fetch.ts';
+import { formatLoginCall } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { createRegistryReading } from './private-packages/registry-reading.ts';
 import { loadPythonProbe } from './toolchain/python-probe.ts';
@@ -75,8 +77,10 @@ export const buildFolderContext = (params: RunSettings & CallerPorts): CommandCo
   const readClock = (): Date => new Date();
   const registryReading = createRegistryReading({
     registryUrl: params.registryUrl,
+    loginCall: formatLoginCall(params),
     token: params.token,
     readingToken: params.readingToken,
+    buildRepeatingFetch: buildRepeatingFetch,
     reportNotice: (text) => params.report({ kind: 'notice', text: text }),
   });
 

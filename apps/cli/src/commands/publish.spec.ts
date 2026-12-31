@@ -32,6 +32,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
+import { buildSpecMemberDocumentPath, SPEC_MEMBER_SCOPES_PATH } from '../testing/private-packages.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { publishCommand } from './publish.ts';
 
@@ -68,8 +69,8 @@ const PUBLISHED_AT = '2026-01-01T00:00:05.000Z';
 const START_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/upload`;
 const FINALIZE_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/finalize`;
 const DOCUMENT_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/document`;
-const MEMBER_DOCUMENT_URL = `${SPEC_REGISTRY_URL}/api/v1/members/packages/acme__file_path/document`;
-const SCOPES_URL = `${SPEC_REGISTRY_URL}/api/v1/members/scopes`;
+const MEMBER_DOCUMENT_URL = `${SPEC_REGISTRY_URL}${buildSpecMemberDocumentPath('acme__file_path')}`;
+const SCOPES_URL = `${SPEC_REGISTRY_URL}${SPEC_MEMBER_SCOPES_PATH}`;
 
 const packageName = packageNameSchema.parse('acme__file_path');
 const version = versionSchema.parse('1.2.0');

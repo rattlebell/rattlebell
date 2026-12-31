@@ -45,14 +45,14 @@ const createStoreFixture = async (): Promise<StoreFixture> =>
 const addProgram = (
   store: ProgramStore,
   content: Readable = Readable.from([PROGRAM_BYTES]),
-  mayBePrivate = false,
+  canBePrivate = false,
 ): Promise<BellResult<string>> =>
 {
   return store.addProgram({
     program: PROGRAM,
     sizeBytes: PROGRAM_BYTES.length,
     content: content,
-    mayBePrivate: mayBePrivate,
+    canBePrivate: canBePrivate,
   });
 };
 
@@ -118,7 +118,7 @@ describe('createProgramStore', () =>
       program: PROGRAM,
       sizeBytes: Number.MAX_SAFE_INTEGER,
       content: content,
-      mayBePrivate: false,
+      canBePrivate: false,
     });
 
     expect(getSpecError(added).code).toBe('disk-space-insufficient');
@@ -137,7 +137,7 @@ describe('createProgramStore', () =>
         program: { ...PROGRAM, integrity: computeIntegrity(otherBytes) },
         sizeBytes: otherBytes.length,
         content: Readable.from([otherBytes]),
-        mayBePrivate: false,
+        canBePrivate: false,
       }),
     );
 

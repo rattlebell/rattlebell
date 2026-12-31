@@ -17,14 +17,14 @@ import type { RegistryAccess } from './registry-access.ts';
 
 import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { listSpecNoticeTexts, SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import {
   findSpecSecretPaths,
   serveSpecMemberScopes,
-  serveSpecPrivateDocument,
+  serveSpecPrivateReleases,
   signSpecProgram,
   SPEC_LOGIN_TOKEN,
 } from '../testing/private-packages.ts';
@@ -32,6 +32,7 @@ import { buildSpecDocumentRoute, SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/se
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { saveJsonFile } from './json-file.ts';
 import { openRegistryAccess } from './registry-access.ts';
+import { buildRepeatingFetch } from './registry-fetch.ts';
 import { createRegistryRecords } from './registry-records.ts';
 
 // A full disk, which no spec makes.
@@ -77,6 +78,8 @@ const openSpecAccess = (params: {
       registryUrl: SPEC_REGISTRY_URL,
       token: null,
       readingToken: params.readingToken ?? null,
+      loginCall: SPEC_LOGIN_CALL,
+      buildRepeatingFetch: buildRepeatingFetch,
       reportNotice: () => undefined,
     }),
     fetch: params.fetch ?? fakeRegistry.fetch,
@@ -248,7 +251,7 @@ describe('openRegistryAccess for a scoped package', () =>
   {
     const storeFolderPath = await createOpenStore();
     serveSpecMemberScopes(isPrivate ? ['acme'] : []);
-    serveSpecPrivateDocument(secret);
+    serveSpecPrivateReleases(secret, [{ version: '1.0.0' }]);
     fakeRegistry.answerRoute(buildSpecDocumentRoute(secret), [buildJsonAnswer(200, buildSpecDocument(secret))]);
     const { registry } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, readingToken: login })
       .access;
@@ -262,12 +265,11 @@ describe('openRegistryAccess for a scoped package', () =>
   {
     const storeFolderPath = await createOpenStore();
     serveSpecMemberScopes(['acme']);
-    serveSpecPrivateDocument(secret, [
-      buildSpecProgramCheck([{
-        dependencies: {},
-        programs: [signSpecProgram(buildSpecServedProgram({ name: 'serve' }))],
-      }]),
-    ]);
+    const programCheck = buildSpecProgramCheck([{
+      dependencies: {},
+      programs: [signSpecProgram(buildSpecServedProgram({ name: 'serve' }))],
+    }]);
+    serveSpecPrivateReleases(secret, [{ version: '1.0.0', platform: [programCheck] }]);
     const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, readingToken: login }).access;
     const document = getSpecValue(await online.registry.packages.getPackageDocument({ name: secret }));
     fakeRegistry.reset();
@@ -286,6 +288,8 @@ describe('openRegistryAccess for a scoped package', () =>
       registryUrl: SPEC_REGISTRY_URL,
       token: SPEC_LOGIN_TOKEN,
       readingToken: login,
+      loginCall: SPEC_LOGIN_CALL,
+      buildRepeatingFetch: buildRepeatingFetch,
       reportNotice: () => undefined,
     });
     const openAccess = (isOffline: boolean): RegistryAccess =>

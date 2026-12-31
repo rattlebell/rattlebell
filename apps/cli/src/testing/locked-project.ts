@@ -17,7 +17,7 @@ import { saveManifest } from '../lib/project.ts';
 import { openRegistryAccess } from '../lib/registry-access.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
-import { buildSpecCommandContextFromFetch } from './command-context.ts';
+import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
 import { specListedMacBuild, specListedRelease, specListedTestingRelease } from './compiler-release.ts';
 import { specLoadedContracts } from './contracts.ts';
 import { buildSpecCrateManifest, specTestingPin } from './project-crates.ts';
@@ -109,7 +109,7 @@ export const createSpecMachine = async (params: {
       const context = buildSpecCommandContextFromFetch({
         cwd: params.cwd,
         env: run.env ?? params.env ?? {},
-        ...(run.registryUrl === undefined ? {} : { registryUrl: run.registryUrl }),
+        registryUrl: run.registryUrl ?? SPEC_REGISTRY_URL,
         fetch: runFetch,
         store: createPackageStore(storeFolderPath),
         compilers: createCompilerStore(join(homeFolderPath, COMPILERS_FOLDER_NAME)),

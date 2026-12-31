@@ -19,6 +19,12 @@ import {
   countTerminalWrites,
 } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import {
+  listSpecRequestedPaths,
+  serveSpecMemberScopes,
+  SPEC_MEMBER_SCOPES_PATH,
+  SPEC_READ_TOKEN,
+} from '../testing/private-packages.ts';
 import { searchCommand } from './search.ts';
 
 // A listing as bell search prints it.
@@ -102,9 +108,6 @@ const buildSearchResult = (result: Partial<SearchResult>): SearchResult =>
   };
 };
 
-const READ_TOKEN = 'bell_read_spec';
-
-const MEMBER_SCOPES_PATH = '/api/v1/members/scopes';
 const MEMBER_PACKAGES_PATH = '/api/v1/members/packages';
 const PACKAGE_SEARCH_PATH = '/api/v1/package-search';
 const PACKAGE_LIST_PATH = '/api/v1/search';
@@ -132,15 +135,10 @@ const ledgerListing = buildPrivateListing({
 });
 const payrollListing = buildPrivateListing({ name: 'acme__payroll', description: 'Pays the team.' });
 
-const listRequestedPaths = (): string[] =>
-{
-  return fakeRegistry.requests.map((request) => request.path).toSorted();
-};
-
 // The scope acme with two private packages on two pages, beside a registry without a public match.
 const serveMemberRoutes = (): void =>
 {
-  fakeRegistry.answerRoute(`GET ${MEMBER_SCOPES_PATH}`, [buildJsonAnswer(200, { scopes: [{ scope: 'acme' }] })]);
+  serveSpecMemberScopes(['acme']);
   fakeRegistry.answerRoute(`GET ${MEMBER_PACKAGES_PATH}`, [
     buildJsonAnswer(200, { packages: [ledgerListing], nextCursor: 'page-2' }),
     buildJsonAnswer(200, { packages: [payrollListing], nextCursor: null }),
@@ -160,7 +158,7 @@ const runMemberSearch = (params: {
   env?: Record<string, string>;
 }): ReturnType<typeof searchCommand.run> =>
 {
-  const { context } = buildFakeRegistrySpecContext({ env: params.env ?? { RATTLEBELL_READ_TOKEN: READ_TOKEN } });
+  const { context } = buildFakeRegistrySpecContext({ env: params.env ?? { RATTLEBELL_READ_TOKEN: SPEC_READ_TOKEN } });
 
   return searchCommand.run({
     options: { keyword: params.keyword ?? null, sort: params.sort ?? null, all: params.all ?? false },
@@ -192,10 +190,10 @@ describe('the private packages of bell search', () =>
 
     expect(result.privatePackages).toEqual(found);
     expect(result.packages).toEqual([]);
-    expect(listRequestedPaths()).toEqual([
+    expect(listSpecRequestedPaths().toSorted()).toEqual([
       MEMBER_PACKAGES_PATH,
       MEMBER_PACKAGES_PATH,
-      MEMBER_SCOPES_PATH,
+      SPEC_MEMBER_SCOPES_PATH,
       'positionals' in input ? PACKAGE_SEARCH_PATH : PACKAGE_LIST_PATH,
     ].toSorted());
   });
@@ -203,7 +201,7 @@ describe('the private packages of bell search', () =>
   it('are left out of a ranking, with no request to a member route', async () =>
   {
     expect(getSpecValue(await runMemberSearch({ sort: 'stars' })).privatePackages).toEqual([]);
-    expect(listRequestedPaths()).toEqual([RANKINGS_PATH]);
+    expect(listSpecRequestedPaths()).toEqual([RANKINGS_PATH]);
   });
 
   it('cost a run without a login no request', async () =>
@@ -214,13 +212,13 @@ describe('the private packages of bell search', () =>
 
   it('are not asked for where the run reads no scope', async () =>
   {
-    fakeRegistry.answerRoute(`GET ${MEMBER_SCOPES_PATH}`, [buildJsonAnswer(200, { scopes: [] })]);
+    serveSpecMemberScopes([]);
 
     expect(getSpecValue(await runMemberSearch({ positionals: ['team'] })).privatePackages).toEqual([]);
-    expect(listRequestedPaths()).toEqual([MEMBER_SCOPES_PATH, PACKAGE_SEARCH_PATH]);
+    expect(listSpecRequestedPaths().toSorted()).toEqual([SPEC_MEMBER_SCOPES_PATH, PACKAGE_SEARCH_PATH]);
   });
 
-  it.each([MEMBER_SCOPES_PATH, MEMBER_PACKAGES_PATH])('fail the command with the error of %s', async (path) =>
+  it.each([SPEC_MEMBER_SCOPES_PATH, MEMBER_PACKAGES_PATH])('fail the command with the error of %s', async (path) =>
   {
     const error = { code: 'internal', message: 'The registry failed.', fix: 'Run the command again later.' };
 

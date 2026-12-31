@@ -249,14 +249,14 @@ const heldImports: HeldImport[] = [
   {
     holderFiles: [
       'apps/cli/src/private-packages/registry-reading{,.spec}.ts',
-      // Each asks with a token of its own, for an account or a publish, and reads no package.
-      'apps/cli/src/commands/{login,logout,publish}{,.spec}.ts',
+      // Its type offers no call that reads a package.
+      'apps/cli/src/private-packages/token-client{,.spec}.ts',
     ],
     pattern: {
       group: ['@rattlebell/contract/client'],
       importNames: ['createRegistryClient'],
       message:
-        'A client built beside registryReading asks the public routes for a private package: take context.registry, or open one with context.registryReading.openClient.',
+        'A client built beside registryReading asks the public routes for a private package: take context.registry, open one with context.registryReading.openClient, or take openTokenClient of private-packages/token-client.ts for a call that carries another token and reads no package.',
     },
   },
 ];
@@ -275,7 +275,7 @@ const belowToolchainPattern: ImportPattern = {
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
   message:
-    'The commands build on the folders lib, manifest-import, resolve, scaffold, and toolchain, so these import nothing of commands.',
+    'The commands build on the folders lib, manifest-import, private-packages, resolve, scaffold, and toolchain, so these import nothing of commands.',
 };
 
 // The specs of the folder take the fakes of testing.
@@ -426,7 +426,10 @@ const pureFiles: PureFile[] = [
     // The functions of posix compute on the text of a path and read no file system.
     nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
   },
-  { file: 'apps/cli/src/private-packages/{member-scopes,missing-package,reading-token,signed-programs}.ts' },
+  {
+    file:
+      'apps/cli/src/private-packages/{member-scopes,missing-package,reading-token,searched-names,signed-programs}.ts',
+  },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },

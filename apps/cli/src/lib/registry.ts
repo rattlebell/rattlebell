@@ -10,3 +10,11 @@ export const findRegistryOption = (context: Pick<CommandContext, 'registryUrl' |
     ? null
     : context.registryUrl;
 };
+
+// The call that logs in at the registry of this one.
+export const formatLoginCall = (context: Pick<CommandContext, 'registryUrl' | 'env'>): string =>
+{
+  const registry = findRegistryOption(context);
+
+  return registry === null ? 'bell login' : `bell login --registry ${registry}`;
+};

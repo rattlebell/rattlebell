@@ -1,14 +1,23 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
-
 import type { Command, CommandContext } from '../command.ts';
+import type { RegistryTokenName } from '../private-packages/reading-token.ts';
 
 import { buildAside, buildStatus } from '../output/blocks.ts';
+import { findEnvironmentToken, registryTokenNames } from '../private-packages/reading-token.ts';
+import { openTokenClient } from '../private-packages/token-client.ts';
 
 export type LoginResult = {
   registryUrl: string;
   githubLogin: string;
+};
+
+// What a variable that is set hides of the login.
+const environmentTokenNotices: Record<RegistryTokenName, string> = {
+  RATTLEBELL_TOKEN:
+    'RATTLEBELL_TOKEN is set, so bell uses it before the token this login stores for as long as it stays set.',
+  RATTLEBELL_READ_TOKEN:
+    'RATTLEBELL_READ_TOKEN is set, so bell reads private packages with it and not with the token this login stores for as long as it stays set.',
 };
 
 // The global setTimeout, so that fake timers of a spec drive the wait.
@@ -89,26 +98,12 @@ export const loginCommand: Command<'login', LoginResult> = {
   {
     void input;
 
-    const environmentToken = context.env['RATTLEBELL_TOKEN'] ?? '';
-
-    if (environmentToken !== '')
+    for (const name of registryTokenNames)
     {
-      context.report({
-        kind: 'notice',
-        text:
-          'RATTLEBELL_TOKEN is set, so bell uses it before the token this login stores for as long as it stays set.',
-      });
-    }
-
-    const readToken = context.env['RATTLEBELL_READ_TOKEN'] ?? '';
-
-    if (readToken !== '')
-    {
-      context.report({
-        kind: 'notice',
-        text:
-          'RATTLEBELL_READ_TOKEN is set, so bell reads private packages with it and not with the token this login stores for as long as it stays set.',
-      });
+      if (findEnvironmentToken(context.env, name) !== null)
+      {
+        context.report({ kind: 'notice', text: environmentTokenNotices[name] });
+      }
     }
 
     const device = await context.registry.tokens.startDeviceLogin({});
@@ -146,7 +141,11 @@ export const loginCommand: Command<'login', LoginResult> = {
       return saved;
     }
 
-    const client = createRegistryClient({ baseUrl: context.registryUrl, fetch: context.fetch, token: secret.value });
+    const client = openTokenClient({
+      registryUrl: context.registryUrl,
+      fetch: context.fetch,
+      token: secret.value,
+    });
     const account = await client.auth.getAccount({});
 
     if (!account.success)

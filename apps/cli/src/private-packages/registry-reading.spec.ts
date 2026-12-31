@@ -12,7 +12,12 @@ import {
 } from '@rattlebell/contract/client.fixtures';
 import { functionSearchTextSchema, functionTypeTextSchema } from '@rattlebell/contract/function-search';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecProgramCheck,
+  buildSpecServedProgram,
+} from '@rattlebell/contract/package-document.fixtures';
 import { packageSearchTextSchema } from '@rattlebell/contract/package-search';
 import { buildCiTarballPath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -21,7 +26,7 @@ import type { ReadingToken } from './reading-token.ts';
 import type { RegistryReading } from './registry-reading.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import {
   buildSpecErrorAnswer,
   buildSpecMemberDocumentPath,
@@ -33,7 +38,6 @@ import {
   serveSpecMemberScopes,
   serveSpecNoMemberPackage,
   serveSpecNoPublicPackage,
-  serveSpecPrivateDocument,
   serveSpecPrivateReleases,
   signSpecProgram,
   SPEC_LOGIN_TOKEN,
@@ -43,7 +47,7 @@ import {
   SPEC_SIGNATURE,
 } from '../testing/private-packages.ts';
 import { buildSpecDocumentRoute, serveSpecPackage } from '../testing/served-answers.ts';
-import { PRIVATE_PACKAGE_HINT } from './missing-package.ts';
+import { buildPrivatePackageHint } from './missing-package.ts';
 import { createRegistryReading } from './registry-reading.ts';
 import { listServedPrograms } from './signed-programs.ts';
 
@@ -62,6 +66,8 @@ type SpecReading = {
   reading: RegistryReading;
   client: ReturnType<RegistryReading['openClient']>;
   notices: string[];
+  // Each request that went through the fetch of buildRepeatingFetch.
+  repeatedUrls: string[];
 };
 
 const specLogin: ReadingToken = { origin: 'login', secret: SPEC_LOGIN_TOKEN };
@@ -72,17 +78,33 @@ const openSpecReading = (
 ): SpecReading =>
 {
   const notices: string[] = [];
+  const repeatedUrls: string[] = [];
   const reading = createRegistryReading({
     registryUrl: SPEC_REGISTRY_URL,
+    loginCall: SPEC_LOGIN_CALL,
     token: readingToken?.origin === 'read-token' ? null : readingToken?.secret ?? null,
     readingToken: readingToken,
+    buildRepeatingFetch: (startRequest) =>
+    {
+      return (input, init) =>
+      {
+        repeatedUrls.push(input instanceof Request ? input.url : String(input));
+
+        return startRequest(input, init);
+      };
+    },
     reportNotice: (text) =>
     {
       notices.push(text);
     },
   });
 
-  return { reading: reading, client: reading.openClient(fetch), notices: notices };
+  return {
+    reading: reading,
+    client: reading.openClient(fetch),
+    notices: notices,
+    repeatedUrls: repeatedUrls,
+  };
 };
 
 type SpecDownload = { url: string; authorization: string | null; redirect: string | undefined; };
@@ -129,8 +151,10 @@ describe('createRegistryReading', () =>
     });
     const client = createRegistryReading({
       registryUrl: new URL(url).origin,
+      loginCall: SPEC_LOGIN_CALL,
       token: null,
       readingToken: null,
+      buildRepeatingFetch: (startRequest) => startRequest,
       reportNotice: () => undefined,
     }).openClient(fetch);
 
@@ -250,7 +274,7 @@ describe('the scopes of a run', () =>
 
   it.each(
     [
-      { origin: 'login', text: 'bell login' },
+      { origin: 'login', text: SPEC_LOGIN_CALL },
       { origin: 'environment-token', text: 'RATTLEBELL_TOKEN' },
     ] as const,
   )('are none after a refused token of the origin $origin, told once a run', async ({ origin, text }) =>
@@ -302,12 +326,12 @@ describe('a private package', () =>
   {
     const { client, reading } = openSpecReading();
     expect(reading.findVisibility(secretName)).toBeNull();
-    expect(reading.mayBePrivate(secretName)).toBe(true);
+    expect(reading.canBePrivate(secretName)).toBe(true);
 
     expect(getSpecValue(await client.packages.getPackageDocument({ name: secretName })).name).toBe(secretName);
 
     expect(reading.findVisibility(secretName)).toBe('private');
-    expect(reading.mayBePrivate(secretName)).toBe(true);
+    expect(reading.canBePrivate(secretName)).toBe(true);
     expect(listSpecRequestedPaths()).toEqual([SPEC_MEMBER_SCOPES_PATH, secretDocumentPath]);
   });
 
@@ -357,38 +381,44 @@ describe('a private package', () =>
     expect(fakeRegistry.requests).toEqual([]);
   });
 
-  it('is no word of a public search', async () =>
-  {
-    const { client } = openSpecReading();
-
-    for (const text of ['@acme/secret', 'http acme__secret'])
+  it.each(['@acme/secret', 'http acme__secret', '@acme/secret@1.0.0', '"@acme/secret"', '@acme/secret,'])(
+    'is named in no public search, as in %s',
+    async (text) =>
     {
+      const { client } = openSpecReading();
+
       const page = await client.search.findPackages({ query: packageSearchTextSchema.parse(text) });
 
       expect(getSpecValue(page)).toEqual({ packages: [], nextCursor: null, similarPackages: [] });
-    }
+      expect(listSpecRequestedPaths()).toEqual([SPEC_MEMBER_SCOPES_PATH, secretDocumentPath]);
+    },
+  );
 
-    expect(listSpecPublicRequests(secretName)).toEqual([]);
-    expect(listSpecRequestedPaths()).not.toContain('/api/v1/package-search');
-  });
-
-  it('is nothing a public search of functions asks for', async () =>
+  it.each([
+    { query: functionSearchTextSchema.parse('open acme__secret') },
+    { query: functionSearchTextSchema.parse('acme__secret___internal') },
+    { takes: functionTypeTextSchema.parse('&acme__secret') },
+    { returns: functionTypeTextSchema.parse('Option<acme__secret>') },
+  ])('is named in no public search of functions, as in %o', async (search) =>
   {
     const { client } = openSpecReading();
-    const searches = [
-      { query: functionSearchTextSchema.parse('open acme__secret') },
-      { takes: functionTypeTextSchema.parse('&acme__secret') },
-      { returns: functionTypeTextSchema.parse('Option<acme__secret>') },
-    ];
 
-    for (const search of searches)
-    {
-      const page = await client.search.findFunctions(search);
+    const page = await client.search.findFunctions(search);
 
-      expect(getSpecValue(page)).toEqual({ functions: [], isPartial: false, nextCursor: null });
-    }
+    expect(getSpecValue(page)).toEqual({ functions: [], isPartial: false, nextCursor: null });
+    expect(listSpecRequestedPaths()).toEqual([SPEC_MEMBER_SCOPES_PATH, secretDocumentPath]);
+  });
 
-    expect(listSpecRequestedPaths()).not.toContain('/api/v1/function-search');
+  it.each([
+    { text: 'open @acme/secret file', isPrivate: true, paths: [SPEC_MEMBER_SCOPES_PATH, secretDocumentPath] },
+    { text: '@other/secret', isPrivate: false, paths: [SPEC_MEMBER_SCOPES_PATH] },
+    { text: 'acme secret', isPrivate: false, paths: [] },
+  ])('is found by hasPrivateName in "$text": $isPrivate', async ({ text, isPrivate, paths }) =>
+  {
+    const { client } = openSpecReading();
+
+    expect(getSpecValue(await client.hasPrivateName(text))).toBe(isPrivate);
+    expect(listSpecRequestedPaths()).toEqual(paths);
   });
 
   it('stands before a public package of the same name', async () =>
@@ -430,6 +460,30 @@ describe('the tarball of a private package', () =>
         redirect: 'error',
       },
     ]);
+  });
+
+  it('is repeated by the fetch of another host alone, since the one of the registry repeats already', async () =>
+  {
+    const { client, repeatedUrls } = openSpecReading();
+    const registryFilePath = '/files/secret.tgz';
+
+    getSpecValue(await client.fetchTarball(secretTarball));
+
+    expect(repeatedUrls).toEqual([`https://storage.test${secretFilePath}?signature=${SPEC_SIGNATURE}`]);
+
+    fakeRegistry.answerRoute(`GET ${secretTarballPath}`, [
+      buildJsonAnswer(200, {
+        url: `${SPEC_REGISTRY_URL}${registryFilePath}?signature=${SPEC_SIGNATURE}`,
+        expiresAt: '2026-12-31T12:00:00.000Z',
+        integrity: `sha256-${'A'.repeat(43)}=`,
+      }),
+    ]);
+    fakeRegistry.answerRoute(`GET ${registryFilePath}`, [buildBytesAnswer(200, Buffer.from('tarball'))]);
+
+    getSpecValue(await client.fetchTarball(secretTarball));
+
+    expect(listSpecRequestedPaths().at(-1)).toBe(registryFilePath);
+    expect(repeatedUrls).toHaveLength(1);
   });
 
   it('gets one new address after a refused one', async () =>
@@ -483,15 +537,16 @@ describe('a program of a private package', () =>
       throw new Error('The document lists no program with a file.');
     }
 
-    return { program: program, text: 'program serve of @acme/secret 1.0.0' };
+    return { name: secretName, program: program, text: 'program serve of @acme/secret 1.0.0' };
   };
 
   beforeEach(() =>
   {
     serveSpecMemberScopes(['acme']);
-    serveSpecPrivateDocument(secretName, [
-      buildSpecProgramCheck([{ dependencies: {}, programs: [signSpecProgram(serve)] }]),
-    ]);
+    serveSpecPrivateReleases(secretName, [{
+      version: '1.0.0',
+      platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [signSpecProgram(serve)] }])],
+    }]);
   });
 
   it('leaves the client without a signature, and is downloaded at a fresh one without the token', async () =>
@@ -526,7 +581,7 @@ describe('a program of a private package', () =>
   {
     const { client, downloads } = openRecordedReading();
     const file = await readProgram(client);
-    serveSpecPrivateDocument(secretName);
+    serveSpecPrivateReleases(secretName, [{ version: '1.0.0' }]);
 
     expect(getSpecError(await client.fetchProgram(file)).code).toBe('program-unavailable');
     expect(downloads).toEqual([]);
@@ -548,7 +603,7 @@ describe('a public package of a scope the run reads', () =>
 
     getSpecValue(await client.packages.getPackageDocument({ name: publicName }));
     expect(reading.findVisibility(publicName)).toBe('public');
-    expect(reading.mayBePrivate(publicName)).toBe(false);
+    expect(reading.canBePrivate(publicName)).toBe(false);
     getSpecValue(await client.fetchTarball({ name: publicName, version: firstVersion, isCi: false }));
 
     expect(listSpecRequestedPaths()).toEqual([
@@ -556,6 +611,37 @@ describe('a public package of a scope the run reads', () =>
       buildSpecMemberDocumentPath(publicName),
       `/api/v1/packages/${publicName}/document`,
       buildTarballPath(publicName, firstVersion),
+    ]);
+  });
+
+  it('gives its programs at the path of the public document', async () =>
+  {
+    const [program] = listServedPrograms(buildSpecPackageDocumentFromVersions({
+      name: publicName,
+      versions: [buildSpecPackageVersion({
+        name: publicName,
+        version: firstVersion,
+        platform: [
+          buildSpecProgramCheck([{ dependencies: {}, programs: [buildSpecServedProgram({ name: 'serve' })] }]),
+        ],
+      })],
+    }));
+
+    if (program === undefined)
+    {
+      throw new Error('The document lists no program with a file.');
+    }
+
+    fakeRegistry.answerRoute(`GET ${program.path}`, [buildBytesAnswer(200, Buffer.from('program'))]);
+    const { client } = openSpecReading();
+
+    getSpecValue(await client.fetchProgram({ name: publicName, program: program, text: 'program serve' }));
+
+    expect(listSpecRequestedPaths()).toEqual([
+      SPEC_MEMBER_SCOPES_PATH,
+      buildSpecMemberDocumentPath(publicName),
+      `/api/v1/packages/${publicName}/document`,
+      program.path,
     ]);
   });
 
@@ -575,11 +661,11 @@ describe('a public package of a scope the run reads', () =>
   it('is learned from its tarball alone too, where the run reads no private package of the scope', async () =>
   {
     const { client, reading } = openSpecReading(null);
-    expect(reading.mayBePrivate(publicName)).toBe(true);
+    expect(reading.canBePrivate(publicName)).toBe(true);
 
     getSpecValue(await client.fetchTarball({ name: publicName, version: firstVersion, isCi: false }));
 
-    expect(reading.mayBePrivate(publicName)).toBe(false);
+    expect(reading.canBePrivate(publicName)).toBe(false);
   });
 
   it('may stand in a search, beside a name nobody published', async () =>
@@ -613,8 +699,9 @@ describe('a missing package', () =>
     expect(error).toEqual({
       code: 'not-found',
       message: 'The registry answered not-found.',
-      fix: `Fix not-found. ${PRIVATE_PACKAGE_HINT}`,
+      fix: `Fix not-found. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}`,
     });
+    expect(error.fix).toContain(`log in with \`${SPEC_LOGIN_CALL}\``);
   });
 
   it('has no such fix without a scope, or once the run read the package', async () =>
@@ -630,7 +717,7 @@ describe('a missing package', () =>
 
     expect(flat.fix).toBe('Fix not-found.');
     expect(tarball.code).toBe('not-found');
-    expect(tarball.fix).not.toContain(PRIVATE_PACKAGE_HINT);
+    expect(tarball.fix).not.toContain('If the package is private');
   });
 });
 

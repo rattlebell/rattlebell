@@ -129,7 +129,6 @@ const listPrivatePackages = async (registry: RegistryClient, params: {
   keyword: Keyword | null;
 }): Promise<BellResult<MemberPackageListing[]>> =>
 {
-  const { query, keyword } = params;
   const readable = await registry.members.listMemberScopes({});
 
   if (!readable.success)
@@ -148,8 +147,8 @@ const listPrivatePackages = async (registry: RegistryClient, params: {
     {
       return page.packages.filter((listing) =>
       {
-        return (query === null || isMatchingSearch(listing, query))
-          && (keyword === null || listing.keywords.includes(keyword));
+        return (params.query === null || isMatchingSearch(listing, params.query))
+          && (params.keyword === null || listing.keywords.includes(params.keyword));
       });
     },
   });

@@ -1,7 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
 import type { ParseArgsOptionDescriptor, ParseArgsOptionsConfig } from 'node:util';
 
-import type { RegistryClient } from '@rattlebell/contract/client';
 import type { CommandError } from '@rattlebell/contract/command-json';
 import type {
   CommandCatalogue,
@@ -26,6 +25,7 @@ import type { ProgramStore } from './lib/program-store.ts';
 import type { PackageStore } from './lib/store.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { ErrorView } from './output/error-view.ts';
+import type { ReadingClient } from './private-packages/reading-client.ts';
 import type { RegistryReading } from './private-packages/registry-reading.ts';
 import type { CompilerCommandText, CompilerRoute, HostUser, PythonProbe } from './toolchain/host.ts';
 
@@ -137,7 +137,7 @@ export type CommandContext = {
   registryUrl: string;
   // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one. It comes from
   // registryReading.
-  registry: RegistryClient;
+  registry: ReadingClient;
   // Opens every other client that reads packages in this run, and says which of them are private.
   registryReading: RegistryReading;
   // The token registry carries; null when there is none.
