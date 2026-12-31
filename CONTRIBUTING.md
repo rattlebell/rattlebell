@@ -157,7 +157,7 @@ Then run the specs again without `--update`, since one document has to hold for 
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
-Two more specs need `RATTLE_RELEASE_PATH`, and have no recordings. The first holds `take-crates.py`, with which a proof takes crates from the files an earlier one built, against the real tool. The second does the same for the prover of the checker, and downloads a few published packages from the registry. Each takes some minutes:
+Two more specs need `RATTLE_RELEASE_PATH`, and have no recordings. The first holds `take-crates.py`, with which a proof takes crates from the files an earlier one built, against the real tool. The second does the same for the prover of the checker, and downloads a few published packages from the registry. Both fit one release alone, the one whose `cargo_rattle.py` has the hash `crateTakingToolIntegrity` in `src/cargo-rattle/built-crates.ts`; with any other tool, a proof takes no crate. For a new release, compare the method `take-crates.py` replaces with the one of the new tool, and change that hash only once both specs pass against it. Each takes some minutes:
 
 ```sh
 RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/taken-crates.conformance.spec.ts

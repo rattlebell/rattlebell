@@ -351,16 +351,30 @@ const checkIncludedFiles = async (params: {
   });
 };
 
-// The program that has the tool of the toolchain take built crates; null for a tool it was not written for, or a host
-// without it.
-const findCrateTakerPath = async (host: ToolHost, run: RunFolders): Promise<BellResult<string | null>> =>
+const NO_CRATE_TAKEN_LINE =
+  'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
+
+// The path of the program that has the tool of the toolchain take built crates; null where there is none to take. Where
+// the host names no program or the tool is not the known one, the run reports NO_CRATE_TAKEN_LINE first.
+const findCrateTakerPath = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  builtCrates: BuiltCrate[];
+}): Promise<BellResult<string | null>> =>
 {
-  if (host.crateTakerPath === null)
+  if (params.builtCrates.length === 0)
   {
     return { success: true, value: null };
   }
 
-  const toolPath = join(run.toolchain.folderPath, CRATE_TAKING_TOOL_FILE_NAME);
+  if (params.host.crateTakerPath === null)
+  {
+    params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
+
+    return { success: true, value: null };
+  }
+
+  const toolPath = join(params.run.toolchain.folderPath, CRATE_TAKING_TOOL_FILE_NAME);
   const toolBytes = await attemptReadTolerating({
     subject: 'the tool',
     path: toolPath,
@@ -375,56 +389,26 @@ const findCrateTakerPath = async (host: ToolHost, run: RunFolders): Promise<Bell
 
   const isKnownTool = toolBytes.value !== null && computeIntegrity(toolBytes.value) === crateTakingToolIntegrity;
 
-  return { success: true, value: isKnownTool ? host.crateTakerPath : null };
-};
-
-const NO_CRATE_TAKEN_LINE =
-  'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
-
-type CrateTaking = {
-  builtCrates: BuiltCrate[];
-  crateTakerPath: string;
-};
-
-// How the proof takes the built crates of the run; null where it was handed none, or can take none.
-const findCrateTaking = async (params: {
-  host: ToolHost;
-  run: ProofRun;
-  builtCrates: BuiltCrate[];
-}): Promise<BellResult<CrateTaking | null>> =>
-{
-  if (params.builtCrates.length === 0)
-  {
-    return { success: true, value: null };
-  }
-
-  const crateTakerPath = await findCrateTakerPath(params.host, params.run);
-
-  if (!crateTakerPath.success)
-  {
-    return crateTakerPath;
-  }
-
-  if (crateTakerPath.value === null)
+  if (!isKnownTool)
   {
     params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
 
     return { success: true, value: null };
   }
 
-  return { success: true, value: { builtCrates: params.builtCrates, crateTakerPath: crateTakerPath.value } };
+  return { success: true, value: params.host.crateTakerPath };
 };
 
 // Hands the built crates over to the project, and answers what starts the tool over them.
 const prepareCrateTaking = async (params: {
   host: ToolHost;
   run: ProofRun;
-  taking: CrateTaking;
+  builtCrates: BuiltCrate[];
+  crateTakerPath: string;
   prepared: PreparedProject;
 }): Promise<BellResult<string[]>> =>
 {
-  const { builtCrates, crateTakerPath } = params.taking;
-  const nameFault = findNamedCrateFault(params.prepared.toolProject, builtCrates);
+  const nameFault = findNamedCrateFault(params.prepared.toolProject, params.builtCrates);
 
   if (nameFault !== null)
   {
@@ -433,11 +417,11 @@ const prepareCrateTaking = async (params: {
 
   const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
   const written = await writeBuiltCrates({
-    builtCrates: builtCrates,
+    builtCrates: params.builtCrates,
     orders: buildTakeOrders({
       toolPath: joinToolPath(toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME),
       builtCratesFolderPath: folders.builtCratesFolderPath,
-      builtCrates: builtCrates,
+      builtCrates: params.builtCrates,
     }),
     folders: params.prepared.folders,
   });
@@ -445,7 +429,7 @@ const prepareCrateTaking = async (params: {
   return written.success
     ? {
       success: true,
-      value: [crateTakerPath, joinToolPath(folders.builtCratesFolderPath, TAKE_ORDERS_FILE_NAME)],
+      value: [params.crateTakerPath, joinToolPath(folders.builtCratesFolderPath, TAKE_ORDERS_FILE_NAME)],
     }
     : written;
 };
@@ -484,13 +468,14 @@ const runProof = async (params: {
     return { success: false, error: proofKitError };
   }
 
-  const taking = await findCrateTaking(params);
+  const crateTakerPath = await findCrateTakerPath(params);
 
-  if (!taking.success)
+  if (!crateTakerPath.success)
   {
-    return taking;
+    return crateTakerPath;
   }
 
+  const handedCrates = crateTakerPath.value === null ? [] : params.builtCrates;
   const prepared = await prepareProject(buildProofToolProject(params.run.project), params.run);
 
   if (!prepared.success)
@@ -514,12 +499,13 @@ const runProof = async (params: {
     };
   }
 
-  const takingCommand = taking.value === null
+  const takingCommand = crateTakerPath.value === null
     ? null
     : await prepareCrateTaking({
       host: params.host,
       run: params.run,
-      taking: taking.value,
+      builtCrates: params.builtCrates,
+      crateTakerPath: crateTakerPath.value,
       prepared: prepared.value,
     });
 
@@ -528,7 +514,6 @@ const runProof = async (params: {
     return takingCommand;
   }
 
-  const handedCrates = taking.value?.builtCrates ?? [];
   const proof = await runReportingTool({
     host: params.host,
     run: params.run,
@@ -638,15 +623,17 @@ const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<Bell
   }
 
   const { crates, proofInputDigest, truncatedErrors } = outcome.value;
-
-  return {
-    success: true,
-    value: {
-      crates: crates,
-      proofInputDigest: proofInputDigest,
-      ...(truncatedErrors === undefined ? {} : { truncatedErrors: truncatedErrors }),
-    },
+  const detailed: DetailedProofOutcome = {
+    crates: crates,
+    proofInputDigest: proofInputDigest,
   };
+
+  if (truncatedErrors !== undefined)
+  {
+    detailed.truncatedErrors = truncatedErrors;
+  }
+
+  return { success: true, value: detailed };
 };
 
 type ToolMode = {
