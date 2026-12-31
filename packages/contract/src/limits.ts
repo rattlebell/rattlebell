@@ -153,3 +153,12 @@ export const PACKAGE_SEARCH_OFFSET_MAX = 200;
 export const PACKAGE_RANKING_PAGE_SIZE = 50;
 // Where the last page of a ranking starts, so no request makes the registry skip more.
 export const PACKAGE_RANKING_OFFSET_MAX = 10_000;
+
+export const FUNCTION_SEARCH_TEXT_MAX_LENGTH = 200;
+export const FUNCTION_SEARCH_WORD_MAX_COUNT = 8;
+export const FUNCTION_TYPE_TEXT_MAX_LENGTH = 100;
+// The functions in one answer of findFunctions and the clauses of each, bound by no schema either.
+export const FUNCTION_SEARCH_PAGE_SIZE = 20;
+export const FOUND_CLAUSE_MAX_COUNT = 3;
+// Where the last page of a search starts, so no request makes the registry rank and skip more.
+export const FUNCTION_SEARCH_OFFSET_MAX = 200;
