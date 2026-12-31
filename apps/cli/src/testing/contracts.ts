@@ -23,18 +23,27 @@ export const buildSpecContractsDocument = (identity: { name: string; version: st
   return contractsDocumentSchema.parse({ ...specBuiltDocument, ...identity });
 };
 
-export const buildSpecContractsRoute = (name: string, version: string): string =>
+export const SPEC_PACKAGES_PATH = '/api/v1/packages/';
+
+type SpecContractsVersion = {
+  name: string;
+  version: string;
+  // The folder of the route; SPEC_PACKAGES_PATH where it is left out.
+  packagesPath?: string;
+};
+
+export const buildSpecContractsRoute = (version: SpecContractsVersion): string =>
 {
-  return `GET /api/v1/packages/${name}/versions/${version}/contracts`;
+  return `GET ${version.packagesPath ?? SPEC_PACKAGES_PATH}${version.name}/versions/${version.version}/contracts`;
 };
 
 // null serves the answer of a registry that holds no document of the version.
 export const serveSpecContracts = (
-  identity: { name: string; version: string; },
+  version: SpecContractsVersion,
   document: BuiltContractsDocument | ContractsDocument | null,
 ): void =>
 {
   const reading = document === null ? { state: 'none' } : { state: 'available', ...document };
 
-  fakeRegistry.answerRoute(buildSpecContractsRoute(identity.name, identity.version), [buildJsonAnswer(200, reading)]);
+  fakeRegistry.answerRoute(buildSpecContractsRoute(version), [buildJsonAnswer(200, reading)]);
 };

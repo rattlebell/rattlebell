@@ -24,6 +24,7 @@ import { knownProofSchema } from '../resolve/known-proof.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
+  closeFolderIfCanBePrivate,
   createFolder,
   deleteEntry,
   deleteFolder,
@@ -125,10 +126,17 @@ export type PackageStore = {
     version: Version;
     archive: Readable;
     expectedIntegrity: Integrity;
+    // With true, the store closes itself to other users before it takes the package.
+    canBePrivate: boolean;
   }) => Promise<BellResult<{ folderPath: string; }>>;
   getPackageFolderPath: (key: LockedRegistryVersion) => string;
   // Takes a whole tree just unpacked by add in a fresh store on the same volume, for the identical key.
-  restorePackage: (key: LockedRegistryVersion, checkedFolderPath: string) => Promise<BellResult<null>>;
+  restorePackage: (params: {
+    key: LockedRegistryVersion;
+    checkedFolderPath: string;
+    // As for add.
+    canBePrivate: boolean;
+  }) => Promise<BellResult<null>>;
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
@@ -779,9 +787,19 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   };
 
   // Never unpack over a live version. Keep the old folder until the checked one has taken its place.
-  const restorePackage: PackageStore['restorePackage'] = async (key, checkedFolderPath) =>
+  const restorePackage: PackageStore['restorePackage'] = async (params) =>
   {
-    const folderPath = getPackageFolderPath(key);
+    const closed = await closeFolderIfCanBePrivate({
+      folderPath: rootFolderPath,
+      canBePrivate: params.canBePrivate,
+    });
+
+    if (!closed.success)
+    {
+      return closed;
+    }
+
+    const folderPath = getPackageFolderPath(params.key);
     const parent = dirname(folderPath);
     const created = await createFolder({ folderPath: parent });
 
@@ -806,14 +824,14 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       },
       run: async () =>
       {
-        const fresh = await loadRealFolderStats(checkedFolderPath);
+        const fresh = await loadRealFolderStats(params.checkedFolderPath);
 
         if (!fresh.success)
         {
           return fresh;
         }
 
-        const readings = await deleteCapabilityReadings(key);
+        const readings = await deleteCapabilityReadings(params.key);
 
         if (!readings.success)
         {
@@ -822,7 +840,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
         const prior = await withStoredFolder(folderPath, async (stats) =>
         {
-          const moved = await moveVersionToRemains({ name: key.name, folderPath: folderPath, stats: stats });
+          const moved = await moveVersionToRemains({ name: params.key.name, folderPath: folderPath, stats: stats });
 
           return moved.success ? { success: true, value: { path: moved.value, mode: stats.mode } } : moved;
         });
@@ -833,7 +851,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
         }
 
         const placed = await moveStoreFolderAside({
-          folderPath: checkedFolderPath,
+          folderPath: params.checkedFolderPath,
           stats: fresh.value,
           asideFolderPath: folderPath,
         });
@@ -943,6 +961,18 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     has: versions.has,
     add: async (params) =>
     {
+      const closed = await closeFolderIfCanBePrivate({
+        folderPath: rootFolderPath,
+        canBePrivate: params.canBePrivate,
+      });
+
+      if (!closed.success)
+      {
+        params.archive.destroy();
+
+        return closed;
+      }
+
       return versions.add({
         key: { name: params.name, version: params.version, integrity: params.expectedIntegrity },
         archive: params.archive,

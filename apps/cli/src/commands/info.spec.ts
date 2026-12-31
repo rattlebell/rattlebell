@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { VersionCheckState } from '@rattlebell/contract/checks';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
+import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
@@ -21,10 +23,17 @@ import {
 } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import type { CommandContext } from '../command.ts';
 import type { InfoResult } from './info.ts';
 
+import { buildPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import {
+  buildRecordingSpecContext,
+  countTerminalWrites,
+  listSpecNoticeTexts,
+  SPEC_LOGIN_CALL,
+} from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
@@ -64,6 +73,12 @@ const DOWNLOADS_URL = 'https://r.test/api/v1/packages/acme__file_path/downloads'
 // The version of the document at the time of the specs, which is the time it was published.
 const youngVersion = { version: '1.2.3', comesOfAgeAt: '2026-01-04T00:00:00.000Z', remainingMs: 259_200_000 };
 
+// A context whose run read that every package lives there; null for one that read nothing, as offline.
+const withSpecVisibility = (context: CommandContext, visibility: PackageVisibility | null): CommandContext =>
+{
+  return { ...context, registryReading: { ...context.registryReading, findVisibility: () => visibility } };
+};
+
 const runInfo = async (positionals: string[], answers: Response[], cwd = '/project'): Promise<{
   outcome: Awaited<ReturnType<typeof infoCommand.run>>;
   requestedUrls: string[];
@@ -71,7 +86,10 @@ const runInfo = async (positionals: string[], answers: Response[], cwd = '/proje
 }> =>
 {
   const spec = buildRecordingSpecContext({ cwd: cwd, answers: answers });
-  const outcome = await infoCommand.run({ options: { stats: false }, positionals: positionals }, spec.context);
+  const outcome = await infoCommand.run(
+    { options: { stats: false }, positionals: positionals },
+    withSpecVisibility(spec.context, 'public'),
+  );
 
   return {
     outcome: outcome,
@@ -226,13 +244,15 @@ describe('bell info', () =>
     });
     const info = getSpecValue(
       await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
-        ...spec.context,
+        ...withSpecVisibility(spec.context, null),
         offline: { getOldestLoadTime: () => null },
       }),
     );
 
     expect(info.versionDetail).toEqual({ version: '1.2.3', latestCheck: null });
+    expect(info.visibility).toBeNull();
     expect(drawSpecResult(infoCommand, info).plain).toContain('refused');
+    expect(drawSpecResult(infoCommand, info).plain).not.toContain('Visibility');
     expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     expect(listSpecNoticeTexts(spec.reportedEvents)).toEqual([]);
   });
@@ -245,7 +265,13 @@ describe('bell info', () =>
 
       expect(run.outcome).toEqual({
         success: true,
-        value: { document: document, servesAdvisories: true, weeklyDownloads: 1234, tooYoung: [youngVersion] },
+        value: {
+          document: document,
+          visibility: 'public',
+          servesAdvisories: true,
+          weeklyDownloads: 1234,
+          tooYoung: [youngVersion],
+        },
       });
       expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     },
@@ -264,7 +290,13 @@ describe('bell info', () =>
 
     expect(run.outcome).toEqual({
       success: true,
-      value: { document: document, servesAdvisories: true, weeklyDownloads: null, tooYoung: [youngVersion] },
+      value: {
+        document: document,
+        visibility: 'public',
+        servesAdvisories: true,
+        weeklyDownloads: null,
+        tooYoung: [youngVersion],
+      },
     });
   });
 
@@ -367,7 +399,7 @@ describe('bell info', () =>
 
     expect(getSpecError(run.outcome)).toEqual({
       ...error,
-      fix: 'Check the name. Did you mean @acme/file_paths or file_path?',
+      fix: `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)} Did you mean @acme/file_paths or file_path?`,
     });
     expect(run.requestedUrls).toEqual([
       DOCUMENT_URL,
@@ -392,7 +424,10 @@ describe('bell info', () =>
       answer,
     ]);
 
-    expect(run.outcome).toEqual({ success: false, error: error });
+    expect(run.outcome).toEqual({
+      success: false,
+      error: { ...error, fix: `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}` },
+    });
     expect(run.requestedUrls).toHaveLength(3);
   });
 
@@ -412,7 +447,10 @@ describe('bell info', () =>
         offline: offline ? { getOldestLoadTime: () => null } : null,
       });
 
-      expect(getSpecError(outcome)).toEqual(error);
+      expect(getSpecError(outcome)).toEqual({
+        ...error,
+        fix: offline ? `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}` : 'Log in.',
+      });
       expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     }
   });
@@ -543,6 +581,48 @@ describe('bell info --stats', () =>
     expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package bells +0\n/u);
   });
 
+  it('marks a private package, and names neither downloads nor bells, which it does not have', async () =>
+  {
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(document), Response.json(score)],
+    });
+    const context = withSpecVisibility(spec.context, 'private');
+    // The reading client answers these calls itself for a private package.
+    const refuseCall = (): Promise<BellResult<never>> =>
+    {
+      return Promise.resolve({
+        success: false,
+        error: { code: 'invalid-request', message: 'A private package has none.', fix: '' },
+      });
+    };
+    const info = getSpecValue(
+      await infoCommand.run(input, {
+        ...context,
+        registry: {
+          ...context.registry,
+          downloads: { ...context.registry.downloads, getPackageDownloads: refuseCall },
+          stars: { ...context.registry.stars, getPackageStars: refuseCall },
+        },
+      }),
+    );
+
+    expect(spec.requestedUrls).toEqual([DOCUMENT_URL, 'https://r.test/api/v1/packages/acme__file_path/score']);
+    expect(info).toMatchObject({
+      visibility: 'private',
+      weeklyDownloads: null,
+      stats: { score: score, bellCount: null, starCount: null },
+    });
+    const drawn = drawSpecResult(infoCommand, info);
+
+    for (const text of [drawn.plain, drawn.person])
+    {
+      expect(text).toMatch(/Owner +acme\n +Visibility +private\n|Owner +acme\nVisibility +private\n/u);
+      expect(text).toMatch(/Contract score +87\.4/u);
+      expect(text).not.toMatch(/downloads|bells|unavailable/u);
+    }
+  });
+
   it('does not request the optional readings offline', async () =>
   {
     const spec = buildRecordingSpecContext({
@@ -571,6 +651,7 @@ const drawInfo = (
       ...buildInfoDocument(versions),
       versions: versions.map((version) => ({ ...version, advisories: version.advisories ?? [] })),
     },
+    visibility: 'public',
     servesAdvisories: true,
     weeklyDownloads: null,
     tooYoung: [],

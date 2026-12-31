@@ -23,7 +23,7 @@ export const buildInterruptibleContext = (context: CommandContext): Interruptibl
 
   const access = openRegistryAccess({
     registryUrl: context.registryUrl,
-    token: context.token,
+    registryReading: context.registryReading,
     fetch: buildEndingFetch(context.fetch, interrupt.signal),
     now: context.now,
     report: context.report,

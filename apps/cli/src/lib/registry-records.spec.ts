@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +14,9 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { deleteEntry } from './file-system.ts';
+import { closeFolderIfCanBePrivate, deleteEntry } from './file-system.ts';
 import { loadJsonFile, saveJsonFile } from './json-file.ts';
 import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
 
@@ -28,8 +29,10 @@ const EARLIER = new Date('2026-12-20T14:03:00.000Z');
 const LATER = new Date('2026-12-27T08:00:00.000Z');
 const FUTURE = new Date('2027-03-01T00:00:00.000Z');
 
-const name = packageNameSchema.parse('acme__http');
+const name = packageNameSchema.parse('http');
+const scopedName = packageNameSchema.parse('acme__http');
 const document = buildSpecAgedPackageDocument({ name: name, now: NOW, versions: [{ version: '1.2.0' }] });
+const scopedDocument = buildSpecAgedPackageDocument({ name: scopedName, now: NOW, versions: [{ version: '1.2.0' }] });
 
 const refusedWrite: BellError = { code: 'file-system-failed', message: 'The disk is full.', fix: 'Free some space.' };
 const refusedDeletion: BellError = { code: 'file-system-failed', message: 'It stays.', fix: 'Delete it.' };
@@ -55,12 +58,19 @@ const openSpecRecords = async (registryUrl = SPEC_REGISTRY_URL) =>
   const storeFolderPath = await createTemporaryFolder();
   const records = createRegistryRecords({ storeFolderPath: storeFolderPath, registryUrl: registryUrl });
   const folderPath = join(storeFolderPath, '.registry', encodeURIComponent(registryUrl));
+  const documentAnswers = records.getPackageDocumentAnswers(name);
 
   return {
     storeFolderPath: storeFolderPath,
     records: records,
-    savedAnswers: records.getPackageDocumentAnswers(name),
-    getFilePath: (loadedAt: Date) => join(folderPath, 'packages', 'acme__http', `${loadedAt.getTime()}.json`),
+    savedAnswers: {
+      load: documentAnswers.load,
+      save: (saved: SavedAnswer<PackageDocument>, now: () => Date) =>
+      {
+        return documentAnswers.save({ ...saved, canBePrivate: false, now: now });
+      },
+    },
+    getFilePath: (loadedAt: Date) => join(folderPath, 'packages', 'http', `${loadedAt.getTime()}.json`),
   };
 };
 
@@ -86,7 +96,7 @@ describe('createRegistryRecords', () =>
     };
 
     expect(await savedAnswers.save(buildFound(EARLIER), getNow)).toBeNull();
-    expect(await records.toolchainListAnswers.save(savedList, getNow)).toBeNull();
+    expect(await records.toolchainListAnswers.save({ ...savedList, canBePrivate: false, now: getNow })).toBeNull();
 
     expect(getSpecValue(await savedAnswers.load())).toEqual(buildFound(EARLIER));
     expect(getSpecValue(await records.toolchainListAnswers.load())).toEqual(savedList);
@@ -337,6 +347,94 @@ describe('createRegistryRecords', () =>
     await savedAnswers.save(buildFound(EARLIER), getNow);
 
     expect(getSpecValue(await others.getPackageDocumentAnswers(name).load())).toBeNull();
+  });
+});
+
+describe('the document of a scoped name', () =>
+{
+  const openScopedRecords = async () =>
+  {
+    const { storeFolderPath, records } = await openSpecRecords();
+    const savedAnswers = records.getPackageDocumentAnswers(scopedName);
+
+    await chmod(storeFolderPath, 0o755);
+
+    return {
+      storeFolderPath: storeFolderPath,
+      load: savedAnswers.load,
+      save: (saved: SavedAnswer<PackageDocument>, canBePrivate = true) =>
+      {
+        return savedAnswers.save({ ...saved, canBePrivate: canBePrivate, now: getNow });
+      },
+    };
+  };
+
+  const buildScopedFound = (loadedAt: Date): SavedAnswer<PackageDocument> =>
+  {
+    return { loadedAt: loadedAt, answer: { success: true, value: scopedDocument } };
+  };
+
+  it('stays where the registry answers not-found later, which a missing right gives too', async () =>
+  {
+    const { save, load } = await openScopedRecords();
+    await save(buildScopedFound(EARLIER));
+
+    expect(await save(buildNotFound(LATER))).toBeNull();
+    expect(getSpecValue(await load())).toEqual(buildScopedFound(EARLIER));
+  });
+
+  it('gives way to a later document, also after a not-found nothing stood for', async () =>
+  {
+    const { save, load } = await openScopedRecords();
+
+    await save(buildNotFound(EARLIER));
+
+    expect(getSpecValue(await load())).toEqual(buildNotFound(EARLIER));
+
+    await save(buildNotFound(LATER));
+
+    expect(getSpecValue(await load())).toEqual(buildNotFound(LATER));
+
+    await save(buildScopedFound(NOW));
+
+    expect(getSpecValue(await load())).toEqual(buildScopedFound(NOW));
+  });
+
+  it('answers the fault of a record nobody can read, and deletes nothing', async () =>
+  {
+    const { save } = await openScopedRecords();
+    await save(buildScopedFound(EARLIER));
+    vi.mocked(deleteEntry).mockClear();
+    vi.mocked(loadJsonFile).mockResolvedValueOnce({ kind: 'unreadable', systemCode: 'EACCES' });
+
+    expect(await save(buildNotFound(LATER))).toMatchObject({
+      error: { code: 'file-system-failed' },
+      isOlderRecordLeft: false,
+    });
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === 'win32')('closes the store for a document alone that may be private', async () =>
+  {
+    const { storeFolderPath, save } = await openScopedRecords();
+
+    await save(buildNotFound(EARLIER));
+    await save(buildScopedFound(LATER), false);
+
+    expect(await loadPermissionBits(storeFolderPath)).toBe(0o755);
+
+    await save(buildScopedFound(NOW));
+
+    expect(await loadPermissionBits(storeFolderPath)).toBe(0o700);
+  });
+
+  it('is no answer of a run offline where the store does not close', async () =>
+  {
+    const { save, load } = await openScopedRecords();
+    vi.mocked(closeFolderIfCanBePrivate).mockResolvedValueOnce({ success: false, error: refusedWrite });
+
+    expect(await save(buildScopedFound(LATER))).toEqual({ error: refusedWrite, isOlderRecordLeft: false });
+    expect(getSpecValue(await load())).toBeNull();
   });
 });
 

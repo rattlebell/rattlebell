@@ -55,7 +55,7 @@ A package can bring [several programs](/docs/manifest#programs). `--bin` names t
 - the name, the version, and the owner of the package;
 - whether the program is proved, and whether it runs in Docker;
 - when the version was published, and which packages below it are younger than 72 hours;
-- its license, with a link to the license texts of everything the program is built from;
+- its license, with a link to the license texts of everything the program is built from; for a [private package](/docs/installing#private-packages) the link is left out, since it opens only with a signature;
 - a link to its source;
 - the registry, where it is not `https://rattlebell.com`;
 - the newest version it did not take, with the reason;
@@ -130,7 +130,7 @@ On the old machine, save the list of packages, their versions and your choices o
 bell ls -g --export > programs.json
 ```
 
-Check that the command succeeded before you copy the file. The export reads the records offline. A broken record stops the export. The file names the registries, including private ones. It carries no tokens, approvals, paths or executable files.
+Check that the command succeeded before you copy the file. The export reads the records offline. A broken record stops the export. The file names the registries and the packages, including private ones. It carries no tokens, approvals, paths or executable files.
 
 On the new machine, read the file before you use it, then run
 
@@ -221,7 +221,7 @@ A kept command starts without `bell`. That differs from `bell x`:
 
 - `bell` compares the SHA-256 of the file when it makes the link, not at each start. A file changed after that runs as it is.
 - No start asks a question, or looks for a yank or a newer version.
-- The program gets all variables of your shell, those of `bell` such as `RATTLEBELL_TOKEN` included.
+- The program gets all variables of your shell, those of `bell` such as `RATTLEBELL_TOKEN` and `RATTLEBELL_READ_TOKEN` included.
 
 ## What "proved" says
 
@@ -233,7 +233,7 @@ It is no judgment of what the program does. A proved program can still crash, gi
 
 - The document of the package lists the size and the SHA-256 of each file. `bell` stops a download that grows past that size, compares the SHA-256 before the file can be executed, and moves it into place in one step. A file that differs ends the command with `integrity-mismatch` and leaves nothing behind.
 - Before each start, `bell x` reads the stored file again and compares its SHA-256. A changed file is refused with `integrity-mismatch`, and the fix names the file to delete. A command `bell add -g` keeps [has no such check at its start](#what-a-start-does-not-check).
-- The download carries no token, neither to the registry nor to another host the registry sends it on to.
+- The download carries no token, neither to the registry nor to another host the registry sends it on to. For a private package, `bell` first asks the registry, with your token, for a [signed address](/docs/security#private-packages).
 
 The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/programs/`, each in a folder named by its SHA-256, so a second run downloads nothing. With [--offline](/docs/offline), a program that was downloaded before runs without a network, and any other ends with `not-stored` before the question. The files of kept commands stand there too. After an update, the file of an older version stays. [`bell store prune --programs --dry-run`](/docs/installing#the-program-store) shows how much space the programs take and which files can go. Leave out `--dry-run` to remove those files while keeping the files of global commands.
 

@@ -1273,8 +1273,14 @@ export const commandCatalogue = {
     group: 'publish',
     alias: null,
     summary: 'Pack the project and publish it to the registry.',
-    usage: 'bell publish [--dry-run] [--wait]',
+    usage: 'bell publish [--private | --public] [--dry-run] [--wait]',
     options: {
+      'private': {
+        type: 'boolean',
+        default: false,
+        description: 'Publish a new package for the readers of its scope alone, a beta by invitation.',
+      },
+      'public': { type: 'boolean', default: false, description: 'Publish a new package for everybody.' },
       'dry-run': { type: 'boolean', default: false, description: 'Pack and check the package and publish nothing.' },
       'wait': {
         type: 'boolean',
@@ -1285,7 +1291,7 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: publishingGuide,
     note:
-      'With --wait, a published version without an acceptance gives exit status 2. The version is already published. A dry run skips the wait.',
+      'With --wait, a published version without an acceptance gives exit status 2. The version is already published. A dry run skips the wait. A package keeps the visibility of its first version, so a later publish needs neither --private nor --public.',
   },
   unpublish: {
     group: 'publish',

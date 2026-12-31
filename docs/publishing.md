@@ -1,6 +1,6 @@
 # Publishing
 
-This page explains what `bell publish` packs, the limits of a package, and the checks a publish must pass.
+This page explains what `bell publish` packs, how you publish a private package and who can read it, the limits of a package, and the checks a publish must pass.
 
 ## bell publish
 
@@ -21,6 +21,8 @@ Use `--wait` in a release job that needs the [platform check](/docs/platform-che
 An accepted version gives exit status 0. **Exit status 2 means publication succeeded but acceptance could not be confirmed.** This includes a refusal, a timeout and an error reading the check. Run the suggested [`bell info <name>@<version>`](/docs/finding-packages#the-check-of-one-version) command to see the latest check. A second publish cannot reuse the version number.
 
 With `--json`, the [publication result](/docs/json-output#the-result-of-bell-publish) keeps its receipt in either case. Without `--wait`, the command ends as soon as the registry confirms publication. A dry run always skips the wait.
+
+To wait for a [private package](#private-packages), the call needs a [token that reads its scope](/docs/logging-in#tokens-that-read-private-packages). Without one it ends with `not-logged-in` before the upload.
 
 ## Publish a command
 
@@ -53,6 +55,59 @@ bell x @acme/hello_bell@0.1.0
 ```
 
 For a fresh version you trust, [`--allow-young`](/docs/published-programs#a-version-younger-than-72-hours) goes before the package name. On x86-64 Linux with AVX2, `bell x` runs the proved file directly. On a Mac it runs that file in Docker by default. See [Where a program runs](/docs/published-programs#where-a-program-runs) for the native Mac build and other systems.
+
+## Private packages
+
+Only the members of its scope can find, read, and install a private package: the owners of the scope, its readers, and its read tokens. Private packages are a beta by invitation: the registry switches them on for a scope.
+
+This has nothing to do with `"private": true` in `rattlebell.json`. That [key](/docs/manifest#private) keeps a project out of the registry altogether, so remove it before you publish the project as a private package.
+
+### Publish a private package
+
+```sh
+bell publish --private
+```
+
+The name needs a scope, such as `@acme/billing`. A flat name is always public.
+
+In a scope that is switched on, the first publish of a new name says who can read the package: `--private` for the members of the scope, `--public` for everybody. If you name neither at a terminal and your login reads the scope, `bell` asks. Without a person to answer, such as in CI, name the option.
+
+Every later version keeps the visibility of the package, so it needs neither option. If you name one that differs from what the registry would do, `bell publish` ends with an error and uploads nothing. So you can leave `--private` in a script as a safeguard.
+
+A public package cannot depend on a private one: the registry refuses it with `dependency-unsatisfied`.
+
+### Who may do what
+
+| Who                                                                                    | Reads and installs                 | Publishes | Manages readers and read tokens |
+| -------------------------------------------------------------------------------------- | ---------------------------------- | --------- | ------------------------------- |
+| An [owner](/docs/package-names#who-owns-a-name) of the scope                           | Every private package of the scope | Yes       | Yes, on the website             |
+| A reader                                                                               | Every private package of the scope | No        | No                              |
+| A read token                                                                           | Every private package of its scope | No        | No                              |
+| A [CI token](/docs/ci#the-ci-token) or a [trusted publisher](/docs/trusted-publishing) | No private package                 | Yes       | No                              |
+
+An owner adds a reader by the GitHub login. There is no right to a single package: whoever reads one private package of a scope reads them all.
+
+A read token is for a machine, such as a CI job. It belongs to one scope, lives from 1 to 365 days, and is shown once, when an owner creates it. [Installing](/docs/installing#private-packages) explains how a reader and a machine install, and [CI](/docs/ci#private-packages) shows the jobs.
+
+For the scope of an organization, adding a reader, creating a read token, and making a package public need a current [check of your organizations](/docs/package-names#the-scope-of-an-organization). Removing a reader and revoking a read token do not wait for one.
+
+### Make a private package public
+
+An owner makes a private package public on the website. This holds for every version of it, once and for good. Nothing makes a public package private, so look through the files of the older versions first.
+
+### What others can see
+
+Whoever has no right to a private package gets the same `not-found` as for a name that does not exist. These things can still give it away:
+
+- The name of a scope is public, and so is every public package in it.
+- `rattlebell.json` and `rattlebell.lock` name the private packages a project uses, so a public repository shows their names.
+- The log of a CI job can name a package and its files.
+
+A private package has no [downloads](/docs/downloads), no [bells](/docs/finding-packages#the-bells-of-a-package), and no [advisories](/docs/advisories#private-packages).
+
+### Limits of the beta
+
+A scope holds at most 50 private packages, 50 readers, and 20 read tokens, and publishes at most 30 private versions a day. A publish over the daily limit fails with `rate-limited`.
 
 ## Raise the version
 
@@ -127,17 +182,17 @@ The pack moves `unsafeDependencies` into `dependencies`, so a project that insta
 
 ## Limits
 
-A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files.
+A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files. For private packages, the [limits of the beta](#limits-of-the-beta) count too.
 
 ## Checks
 
 - Choose a [crate name the compiler takes](/docs/package-names#reserved-names). In `specs/`, `lemmas/` and `proofs/`, no part of the path of an `.antt` file may start with `-` or `@`. This applies to programs below `bins/` and to internal crates below `crates/` too.
 - A project with an entry in `failedProofDependencies` is refused with `version-not-accepted`; see [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
-- A manifest with `"private": true` is refused: a private package is never published. One with `"private": false` publishes, and the packed `rattlebell.json` leaves the key out. See [Manifest](/docs/manifest#private).
+- A manifest with `"private": true` is refused: the key marks a project that is never published, not a [private package](#private-packages). One with `"private": false` publishes, and the packed `rattlebell.json` leaves the key out. See [Manifest](/docs/manifest#private).
 - A `readme` that names a file the package does not carry, or one that is no Markdown file, is refused with `invalid-manifest`. See [Manifest](/docs/manifest#readme).
 - A path dependency without a range is refused. One that names a range, such as `{ "path": "../strings", "version": "^2.1.0" }`, is published as that range, once its folder holds a version the range takes; see [Dependencies](/docs/dependencies). `--dry-run` packs the same bytes a publish sends.
 - A fault in the folder of the package is refused with `invalid-package-folder`; see [The folder of the package](#the-folder-of-the-package).
-- Each dependency must have a published version that satisfies its range and is not [yanked](/docs/unpublishing#yanking).
+- Each dependency must have a published version that satisfies its range and is not [yanked](/docs/unpublishing#yanking). For a public package, that version must be public too.
 - A version number is never used again, even after the version was [unpublished](/docs/unpublishing). To publish a change, raise `version` in [rattlebell.json](/docs/manifest) with `bell version`.
 
 ### The folder of the package

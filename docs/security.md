@@ -38,7 +38,7 @@ It protects against an install script that runs the code of a package on your ma
 
 `bell add`, `bell update`, and `bell audit --fix` run no code of a package either. But where the pinned toolchain is on the machine, they start its compiler, which reads the sources of the changed packages to [warn of a gained capability](/docs/capabilities#the-warning-of-a-gained-capability). [Building and proving a package](#building-and-proving-a-package) says what a source written to exploit the compiler could do. `bell install` and `bell remove` start no compiler.
 
-A script you call runs with the rights of your user, and everything it starts can read `RATTLEBELL_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
+A script you call runs with the rights of your user, and everything it starts can read `RATTLEBELL_TOKEN` and `RATTLEBELL_READ_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
 
 ## The project folder
 
@@ -87,7 +87,7 @@ It protects against a program that is not the one the platform proved, and again
 
 `bell x` takes only versions `bell install` would take, with the minimum release age of 72 hours unless the call holds `--allow-young`, and asks before it downloads the program of a version for the first time. A yes counts for the program files the registry listed for the version at that moment, by their SHA-256, so `bell x` asks again [when the files of the version change](/docs/published-programs#when-the-files-of-a-version-change), and `bell update -g` asks before it moves a kept command to another file of its version. A yes to a run in Docker is none to a run outside of it. Without a person at a terminal it stops, unless the call holds `--yes`.
 
-[bell add -g](/docs/published-programs#keep-a-program-as-a-command) takes the same versions, asks the same question, and compares the SHA-256 before it links a program as a command. After that the command runs without `bell`: no start asks a question or compares the file again, so whatever can write to your files can change what it runs. The program also gets every variable of your shell, `RATTLEBELL_TOKEN` included. A kept version stays when its owner yanks it, until `bell update -g` moves it. No command of others is replaced: a name that is taken fails with `command-taken`.
+[bell add -g](/docs/published-programs#keep-a-program-as-a-command) takes the same versions, asks the same question, and compares the SHA-256 before it links a program as a command. After that the command runs without `bell`: no start asks a question or compares the file again, so whatever can write to your files can change what it runs. The program also gets every variable of your shell, `RATTLEBELL_TOKEN` and `RATTLEBELL_READ_TOKEN` included. A kept version stays when its owner yanks it, until `bell update -g` moves it. No command of others is replaced: a name that is taken fails with `command-taken`.
 
 The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell add -g` and `bell x --target aarch64-darwin` build the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
 
@@ -135,12 +135,26 @@ It protects against someone else publishing under your name, and against whoever
 
 Only an account that owns the scope of a package publishes or unpublishes it; any other fails with `scope-not-owned` or `name-taken`. Which account owns which scope is explained in [Package names](/docs/package-names#who-owns-a-name).
 
+## Private packages
+
+It protects against a public package that takes the place of a private one, and against private code that leaks from your machine.
+
+- **No public stand-in.** For a scoped name whose scope you read, `bell` asks the private side of the registry first. Only when that side answers that it has no such package does `bell` ask for a public one, and it takes only one that the same scope owns. When the private side does not answer, the install fails and never falls back to a public package. With [a login the registry refuses](/docs/logging-in#tokens-that-read-private-packages), `bell` says so and reads public packages alone; there too, only an owner of the scope could have published under the name. A flat name is always public.
+- **What leaves the machine.** Once `bell` knows that a package is private, it reads the package through the routes for members alone, and sends the name in no public search. What changes the package, such as `bell publish` or `bell yank`, goes to the registry with your token. The token goes to the registry alone. No lockfile, error, or `--json` result holds it.
+- **Signed downloads.** The registry gives `bell` a signed address for each private download, which ends soon. Until then, whoever holds the address can load the file, so `bell` shows and stores it nowhere. The download carries no token, that of a tarball follows no redirect, and `bell` checks [the integrity](#the-integrity-of-a-tarball) as for a public package.
+- **A closed store.** `bell` closes [the store](/docs/installing#the-store) to the other users of the machine once it holds private content. A program that runs with the rights of your user can still read it.
+
+**When a read token leaks**, whoever holds it can read every version of every private package of its scope, until the token expires or is revoked. It publishes nothing, changes nothing, and reads no other scope. An owner of the scope revokes it on the website and creates a new one. What was downloaded before stays with whoever has it, so treat a secret in those sources as leaked too.
+
+A restored cache or an image can hand private packages on without any token; see [CI](/docs/ci#private-packages) and [In a Docker build](/docs/installing#in-a-docker-build). Who may read a private package is explained in [Publishing](/docs/publishing#who-may-do-what).
+
 ## Tokens
 
 They protect against a token that works forever, and a token of CI that can do everything.
 
 - `bell login` gets a token through the browser: you approve its code on the page `/device` within 15 minutes. The token lives 30 days. `bell` stores it in `credentials.json` in `RATTLEBELL_HOME`, a file only your user can read.
-- A CI token, created on the page `/account`, lives from 1 to 365 days, as you choose, and may only publish: it cannot unpublish and cannot read the account.
+- A CI token, created on the page `/account`, lives from 1 to 365 days, as you choose, and may only publish: it cannot unpublish, and cannot read the account or a private package.
+- A read token, created by an owner of a scope, lives from 1 to 365 days and only reads the [private packages](#private-packages) of that scope.
 - The token of a trusted publisher is issued for one job of GitHub Actions in exchange for its OIDC token, publishes one package, and lives 15 minutes. No secret of the repository holds it, so nothing that lasts is stored. Until they expire, it and the OIDC token of the job still publish the package: keep both out of logs, and run no code you do not trust in a job that has `id-token: write`.
 - The registry keeps only the SHA-256 of a token, never the token itself.
 - The page `/account` revokes any token of the account, and `bell logout` revokes the stored token at the registry before it deletes it.

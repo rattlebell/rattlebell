@@ -41,10 +41,9 @@ describe('buildInterruptibleContext', () =>
       response.write('the start of a tarball');
     });
     const machine = await createSpecMachine({ cwd: '/project' });
-    const { context, interrupt } = buildInterruptibleContext({
-      ...machine.buildContext({ isOffline: false, fetch: fetch }),
-      registryUrl: new URL(url).origin,
-    });
+    const { context, interrupt } = buildInterruptibleContext(
+      machine.buildContext({ isOffline: false, fetch: fetch, registryUrl: new URL(url).origin }),
+    );
     const tarball = getSpecValue(await context.registry.fetchTarball(geometryTarball));
     const unansweredList = context.registry.toolchains.getToolchainList({});
 

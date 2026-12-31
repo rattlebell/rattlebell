@@ -249,7 +249,10 @@ const listVersionFacts = (params: VersionToConfirm): Fact[] =>
 {
   const { resolved, sourceUrl } = params.loaded;
   const { registryUrl } = params.context;
-  const licensesPaths = new Set(params.supplies.map((supply) => findLicensesPath(resolved, supply)));
+  // The address of the texts of a private program opens only with a signature, which the document no longer holds.
+  const licensesPaths = params.context.registryReading.canBePrivate(resolved.name)
+    ? []
+    : new Set(params.supplies.map((supply) => findLicensesPath(resolved, supply)));
   const newestPassedOver = resolved.passedOver[0];
 
   return [
@@ -457,6 +460,7 @@ const downloadProgram = async (params: {
 
   const content = toServedFileStream({
     answer: await params.context.registry.fetchProgram({
+      name: params.resolved.name,
       program: params.program,
       text: `program ${programText}`,
     }),
@@ -468,6 +472,7 @@ const downloadProgram = async (params: {
       program: params.program,
       sizeBytes: params.program.sizeBytes,
       content: content.value,
+      canBePrivate: params.context.registryReading.canBePrivate(params.resolved.name),
     })
     : content;
 };

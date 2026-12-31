@@ -25,6 +25,7 @@ import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
+  closeFolderIfCanBePrivate,
   createFileWhole,
   createFolder,
   createProjectFolder,
@@ -216,6 +217,74 @@ describe('createFolder', () =>
 
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toBe(`rattlebell could not create the folder ${filePath}: the file system answered EEXIST.`);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('closeFolderIfCanBePrivate', () =>
+{
+  it('creates a missing folder closed to other users', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+
+    expect(await closeFolderIfCanBePrivate({ folderPath: folderPath, canBePrivate: true })).toEqual({
+      success: true,
+      value: null,
+    });
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
+  });
+
+  it('closes a folder that stands open, and changes no mode of a closed one', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+    await mkdir(folderPath);
+    await chmod(folderPath, 0o755);
+
+    getSpecValue(await closeFolderIfCanBePrivate({ folderPath: folderPath, canBePrivate: true }));
+
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
+
+    vi.mocked(chmod).mockClear();
+    getSpecValue(await closeFolderIfCanBePrivate({ folderPath: folderPath, canBePrivate: true }));
+
+    expect(chmod).not.toHaveBeenCalled();
+  });
+
+  it('takes no step for content that is public: it creates no folder and changes no mode', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+    const missingFolderPath = join(testFolderPath, 'missing');
+    await mkdir(folderPath);
+    await chmod(folderPath, 0o755);
+    vi.mocked(chmod).mockClear();
+
+    expect(await closeFolderIfCanBePrivate({ folderPath: folderPath, canBePrivate: false })).toEqual({
+      success: true,
+      value: null,
+    });
+    expect(await closeFolderIfCanBePrivate({ folderPath: missingFolderPath, canBePrivate: false })).toEqual({
+      success: true,
+      value: null,
+    });
+
+    expect(chmod).not.toHaveBeenCalled();
+    expect(await loadPermissionBits(folderPath)).toBe(0o755);
+    expect(await isPathPresent(missingFolderPath)).toBe(false);
+  });
+
+  it('answers file-system-failed for the folder of another user, with a way out in its fix', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+    await mkdir(folderPath);
+    await chmod(folderPath, 0o755);
+    vi.mocked(chmod).mockRejectedValueOnce(buildSystemError('EPERM'));
+
+    const error = getSpecError(await closeFolderIfCanBePrivate({ folderPath: folderPath, canBePrivate: true }));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(
+      `rattlebell could not close to other users the folder ${folderPath}: the file system answered EPERM.`,
+    );
+    expect(error.fix).toContain('RATTLEBELL_HOME');
   });
 });
 

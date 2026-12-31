@@ -1,16 +1,30 @@
 import type { PackageSort } from '@rattlebell/contract/package-search';
+import type { MemberPackageListing } from '@rattlebell/contract/routes/members';
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
 import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { toKeyword } from '@rattlebell/contract/keywords';
+import { membersRoutes } from '@rattlebell/contract/routes/members';
 import { packageListingSchema } from '@rattlebell/contract/routes/packages';
 
 import type { SearchResult } from './search.ts';
 
-import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import {
+  buildFakeRegistrySpecContext,
+  buildRecordingSpecContext,
+  countTerminalWrites,
+} from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import {
+  listSpecRequestedPaths,
+  serveSpecMemberScopes,
+  SPEC_MEMBER_SCOPES_PATH,
+  SPEC_READ_TOKEN,
+} from '../testing/private-packages.ts';
 import { searchCommand } from './search.ts';
 
 // A listing as bell search prints it.
@@ -83,8 +97,167 @@ const runSearch = async (params: {
 
 const buildSearchResult = (result: Partial<SearchResult>): SearchResult =>
 {
-  return { query: 'file', keyword: null, packages: [], hasMorePackages: false, similarPackages: [], ...result };
+  return {
+    query: 'file',
+    keyword: null,
+    privatePackages: [],
+    packages: [],
+    hasMorePackages: false,
+    similarPackages: [],
+    ...result,
+  };
 };
+
+const MEMBER_PACKAGES_PATH = '/api/v1/members/packages';
+const PACKAGE_SEARCH_PATH = '/api/v1/package-search';
+const PACKAGE_LIST_PATH = '/api/v1/search';
+const RANKINGS_PATH = '/api/v1/package-rankings';
+
+const emptyPage = buildJsonAnswer(200, { packages: [], similarPackages: [], nextCursor: null });
+
+const buildPrivateListing = (
+  fields: { name: string; description: string; keywords?: string[]; },
+): MemberPackageListing =>
+{
+  return membersRoutes.listMemberPackages.response.shape.packages.element.parse({
+    owner: 'acme',
+    latestVersion: '1.0.0',
+    latestVersionCheckState: 'accepted',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...fields,
+  });
+};
+
+const ledgerListing = buildPrivateListing({
+  name: 'acme__ledger',
+  description: 'Books of the team.',
+  keywords: ['money'],
+});
+const payrollListing = buildPrivateListing({ name: 'acme__payroll', description: 'Pays the team.' });
+
+// The scope acme with two private packages on two pages, beside a registry without a public match.
+const serveMemberRoutes = (): void =>
+{
+  serveSpecMemberScopes(['acme']);
+  fakeRegistry.answerRoute(`GET ${MEMBER_PACKAGES_PATH}`, [
+    buildJsonAnswer(200, { packages: [ledgerListing], nextCursor: 'page-2' }),
+    buildJsonAnswer(200, { packages: [payrollListing], nextCursor: null }),
+  ]);
+
+  for (const path of [PACKAGE_SEARCH_PATH, PACKAGE_LIST_PATH, RANKINGS_PATH])
+  {
+    fakeRegistry.answerRoute(`GET ${path}`, [emptyPage]);
+  }
+};
+
+const runMemberSearch = (params: {
+  positionals?: string[];
+  keyword?: string;
+  sort?: string;
+  all?: boolean;
+  env?: Record<string, string>;
+}): ReturnType<typeof searchCommand.run> =>
+{
+  const { context } = buildFakeRegistrySpecContext({ env: params.env ?? { RATTLEBELL_READ_TOKEN: SPEC_READ_TOKEN } });
+
+  return searchCommand.run({
+    options: { keyword: params.keyword ?? null, sort: params.sort ?? null, all: params.all ?? false },
+    positionals: params.positionals ?? [],
+  }, context);
+};
+
+describe('the private packages of bell search', () =>
+{
+  beforeEach(() =>
+  {
+    fakeRegistry.reset();
+    serveMemberRoutes();
+  });
+
+  it.each([
+    { title: 'a word', input: { positionals: ['team'] }, found: [ledgerListing, payrollListing] },
+    { title: 'the start of a name', input: { positionals: ['pay'] }, found: [payrollListing] },
+    { title: 'a word none matches', input: { positionals: ['http'] }, found: [] },
+    { title: 'a word with --all', input: { positionals: ['team'], all: true }, found: [ledgerListing, payrollListing] },
+    { title: 'a word and a keyword', input: { positionals: ['team'], keyword: 'Money' }, found: [ledgerListing] },
+    { title: 'a keyword alone', input: { keyword: 'money' }, found: [ledgerListing] },
+    // As the public search, which takes the keyword whole.
+    { title: 'the start of a keyword', input: { keyword: 'mon' }, found: [] },
+    { title: 'neither', input: {}, found: [ledgerListing, payrollListing] },
+  ])('come from every page, matched by $title', async ({ input, found }) =>
+  {
+    const result = getSpecValue(await runMemberSearch(input));
+
+    expect(result.privatePackages).toEqual(found);
+    expect(result.packages).toEqual([]);
+    expect(listSpecRequestedPaths().toSorted()).toEqual([
+      MEMBER_PACKAGES_PATH,
+      MEMBER_PACKAGES_PATH,
+      SPEC_MEMBER_SCOPES_PATH,
+      'positionals' in input ? PACKAGE_SEARCH_PATH : PACKAGE_LIST_PATH,
+    ].toSorted());
+  });
+
+  it('are left out of a ranking, with no request to a member route', async () =>
+  {
+    expect(getSpecValue(await runMemberSearch({ sort: 'bells' })).privatePackages).toEqual([]);
+    expect(listSpecRequestedPaths()).toEqual([RANKINGS_PATH]);
+  });
+
+  it('cost a run without a login no request', async () =>
+  {
+    expect(getSpecValue(await runMemberSearch({ positionals: ['team'], env: {} })).privatePackages).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([{ method: 'GET', path: PACKAGE_SEARCH_PATH, authorization: null }]);
+  });
+
+  it('are not asked for where the run reads no scope', async () =>
+  {
+    serveSpecMemberScopes([]);
+
+    expect(getSpecValue(await runMemberSearch({ positionals: ['team'] })).privatePackages).toEqual([]);
+    expect(listSpecRequestedPaths().toSorted()).toEqual([SPEC_MEMBER_SCOPES_PATH, PACKAGE_SEARCH_PATH]);
+  });
+
+  it.each([SPEC_MEMBER_SCOPES_PATH, MEMBER_PACKAGES_PATH])('fail the command with the error of %s', async (path) =>
+  {
+    const error = { code: 'internal', message: 'The registry failed.', fix: 'Run the command again later.' };
+
+    fakeRegistry.answerRoute(`GET ${path}`, [buildJsonAnswer(500, error)]);
+
+    expect(getSpecError(await runMemberSearch({ positionals: ['team'] }))).toEqual(error);
+  });
+
+  it('stand in a section before the public matches', () =>
+  {
+    const result = buildSearchResult({ privatePackages: [ledgerListing], packages: [fileListing] });
+
+    expect(drawSpecResult(searchCommand, result)).toEqual({
+      person: `
+  Private packages
+    @acme/ledger   1.0.0   Books of the team.
+
+  @acme/file_path   1.2.3   Paths of files.
+`,
+      plain: `Private packages:
+  @acme/ledger  1.0.0  Books of the team.
+
+@acme/file_path  1.2.3  Paths of files.
+`,
+    });
+  });
+
+  it.each([
+    { query: '', keyword: null, text: 'The registry has no public packages' },
+    { query: 'team', keyword: null, text: 'No public package matches "team"' },
+    { query: '', keyword: toKeyword('money'), text: 'No public package has the keyword "money"' },
+    { query: 'team', keyword: toKeyword('money'), text: 'No public package with the keyword "money" matches "team"' },
+  ])('leave "$text" to say of the public ones', ({ query, keyword, text }) =>
+  {
+    const result = buildSearchResult({ query: query, keyword: keyword, privatePackages: [ledgerListing] });
+
+    expect(drawSpecResult(searchCommand, result).plain).toContain(`\n${text}\n`);
+  });
+});
 
 describe('bell search', () =>
 {
@@ -121,6 +294,7 @@ describe('bell search', () =>
         query: '',
         keyword: null,
         ranking: sort,
+        privatePackages: [],
         packages: [ranked],
         hasMorePackages: true,
         similarPackages: [],
@@ -182,6 +356,7 @@ describe('bell search', () =>
         query: '',
         keyword: 'machine-learning',
         ranking: 'newest',
+        privatePackages: [],
         packages: [first, ranked],
         hasMorePackages: false,
         similarPackages: [],

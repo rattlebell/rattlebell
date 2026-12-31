@@ -1,17 +1,15 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
-import type { BellResult, Result } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { Readable } from 'node:stream';
 
 import type { MemberAccess } from './checker/environment.ts';
 import type { PackageSource } from './package-source.ts';
 import type { RegistryObjectLoad } from './platform-check-storage.ts';
 
-import { PassThrough } from 'node:stream';
-
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { createRegistryClient, fetchServedFile } from '@rattlebell/contract/client';
+import { downloadSignedFile, loadMembersFirst } from '@rattlebell/contract/member-reading';
 import { getPackageScope } from '@rattlebell/contract/names';
 
 import { createRoutePackageSource } from './route-package-source.ts';
@@ -20,22 +18,9 @@ import { createRoutePackageSource } from './route-package-source.ts';
 const DOWNLOAD_FIX =
   'Queue the check again; if it keeps failing, report this message to the maintainers of rattlebell.';
 
-type SignedDownloadFailure = {
-  // The registry named no URL, the storage gave no answer, or it answered with a status other than ok.
-  kind: 'url-unavailable' | 'unanswered' | 'refused';
-  message: string;
-};
-
-type SignedDownload = Result<Response, SignedDownloadFailure>;
-
-const isNotFound = (result: BellResult<unknown>): boolean =>
+const fetchSignedFile = (fetchWithoutRedirect: typeof fetch, signedUrl: string): Promise<BellResult<Response>> =>
 {
-  return !result.success && result.error.code === 'not-found';
-};
-
-const fetchSignedFile = async (fetchWithoutRedirect: typeof fetch, signedUrl: string): Promise<SignedDownload> =>
-{
-  const answer = await fetchServedFile({
+  return fetchServedFile({
     fetch: fetchWithoutRedirect,
     url: signedUrl,
     buildUnansweredError: (address) =>
@@ -55,40 +40,6 @@ const fetchSignedFile = async (fetchWithoutRedirect: typeof fetch, signedUrl: st
       };
     },
   });
-
-  if (answer.success)
-  {
-    return answer;
-  }
-
-  // The two codes are those the callbacks above give.
-  return {
-    success: false,
-    error: {
-      kind: answer.error.code === 'registry-unreachable' ? 'unanswered' : 'refused',
-      message: answer.error.message,
-    },
-  };
-};
-
-// Words the fault of a body itself, since the reader puts the message of the error it meets into the reason of the
-// check, and one of the connection could quote the signed URL.
-const relayBody = (body: Readable): Readable =>
-{
-  const relayed = new PassThrough();
-
-  body.on('error', () =>
-  {
-    relayed.destroy(new Error('the connection of the download broke off'));
-  });
-  // An error event before the caller reads would end the process; the stream still answers the error to its reader.
-  relayed.on('error', () => null);
-  relayed.on('close', () =>
-  {
-    body.destroy();
-  });
-
-  return body.pipe(relayed);
 };
 
 const loadMemberTarball = async (params: {
@@ -98,7 +49,7 @@ const loadMemberTarball = async (params: {
   version: Version;
 }): Promise<RegistryObjectLoad> =>
 {
-  const loadSignedFile = async (): Promise<SignedDownload> =>
+  const loadAddress = async (): Promise<BellResult<string>> =>
   {
     const tarball = await params.memberClient.members.getVersionTarball({ name: params.name, version: params.version });
 
@@ -107,29 +58,22 @@ const loadMemberTarball = async (params: {
       return {
         success: false,
         error: {
-          kind: 'url-unavailable',
+          code: tarball.error.code,
           message: `the registry answered the request for its address with the error ${tarball.error.code}`,
+          fix: DOWNLOAD_FIX,
         },
       };
     }
 
-    return fetchSignedFile(params.fetchWithoutRedirect, tarball.value.url);
+    return { success: true, value: tarball.value.url };
   };
-  const firstDownload = await loadSignedFile();
-  // The storage refuses a URL that ran out, so a refused download gets one more.
-  const isRefused = !firstDownload.success && firstDownload.error.kind === 'refused';
-  const download = isRefused ? await loadSignedFile() : firstDownload;
-
-  if (!download.success)
-  {
-    return { success: false, error: download.error.message };
-  }
-
+  const download = await downloadSignedFile({
+    loadAddress: loadAddress,
+    download: (signedUrl) => fetchSignedFile(params.fetchWithoutRedirect, signedUrl),
+  });
   const stream = toServedFileStream({ answer: download, fileText: 'the tarball' });
 
-  return stream.success
-    ? { success: true, value: relayBody(stream.value) }
-    : { success: false, error: stream.error.message };
+  return stream.success ? stream : { success: false, error: stream.error.message };
 };
 
 // Reads the packages of one scope as its members do, private ones among them, and every other package from the public
@@ -176,9 +120,14 @@ export const createMemberPackageSource = (params: {
         return params.publicSource.loadCheckRun(identity);
       }
 
-      const checkRun = await memberSource.loadCheckRun(identity);
+      const checkRun = await loadMembersFirst({
+        loadForMembers: () => memberSource.loadCheckRun(identity),
+        loadForEverybody: () => params.publicSource.loadCheckRun(identity),
+        // A check run names no owner; loadPackage refuses a package of another scope.
+        isOfScope: () => true,
+      });
 
-      return isNotFound(checkRun) ? params.publicSource.loadCheckRun(identity) : checkRun;
+      return checkRun.result;
     },
     loadPackage: async (name) =>
     {
@@ -187,19 +136,13 @@ export const createMemberPackageSource = (params: {
         return params.publicSource.loadPackage(name);
       }
 
-      const memberPackage = await memberSource.loadPackage(name);
+      const sourcedPackage = await loadMembersFirst({
+        loadForMembers: () => memberSource.loadPackage(name),
+        loadForEverybody: () => params.publicSource.loadPackage(name),
+        isOfScope: (sourced) => sourced.document.owner === params.memberAccess.scope,
+      });
 
-      if (!isNotFound(memberPackage))
-      {
-        return memberPackage;
-      }
-
-      const publicPackage = await params.publicSource.loadPackage(name);
-
-      // A name of the scope that another scope owns is not the package the check asks for.
-      return publicPackage.success && publicPackage.value.document.owner !== params.memberAccess.scope
-        ? memberPackage
-        : publicPackage;
+      return sourcedPackage.result;
     },
   };
 };

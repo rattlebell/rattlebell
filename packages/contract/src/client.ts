@@ -49,9 +49,11 @@ export type RegistryClient = RouteGroupClients & {
   // The answer whose body is the build archive or the proof kit of a compiler, as getToolchainList names it.
   // With an offset, the caller checks whether the server sent the requested range or the whole file.
   fetchCompilerArchive: (archive: CompilerArchive, offsetBytes?: number) => Promise<BellResult<Response>>;
-  // The answer whose body is the file of a program. It takes the parsed entry of a package document, so no path that
-  // nobody parsed reaches the address; text is what an error calls the file, such as `program serve of acme__http 1.2.0`.
-  fetchProgram: (params: { program: ServedProgram; text: string; }) => Promise<BellResult<Response>>;
+  // The answer whose body is the file of a program of the package. It takes the parsed entry of a package document, so no
+  // path that nobody parsed reaches the address; text is what an error calls the file, such as
+  // `program serve of acme__http 1.2.0`. createRegistryClient reads no name; a client that leads each call to where the
+  // package lives needs it.
+  fetchProgram: (params: { name: PackageName; program: ServedProgram; text: string; }) => Promise<BellResult<Response>>;
 };
 
 type RegistryClientParams = {
@@ -445,9 +447,9 @@ type RedirectedFile = {
   unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable' | 'program-unavailable';
 };
 
-// The address of a file as an error names it: without its query, which carries a signature where the registry sent the
-// download on and where a document names the file of a private package.
-const removeUrlQuery = (url: string): string =>
+// The URL or the path of a file as an output may name it: without its query, which carries a signature where the registry
+// sent the download on and where a document names the file of a private package.
+export const removeUrlQuery = (url: string): string =>
 {
   return url.replace(/[?#].*$/su, '');
 };

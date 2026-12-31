@@ -97,6 +97,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
   "result": {
     "query": "file",
     "keyword": null,
+    "privatePackages": [],
     "packages": [
       {
         "name": "file_path",
@@ -121,6 +122,8 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
 The number of [bells](/docs/finding-packages#the-bells-of-a-package) of a package stands in `bellCount`. The field `starCount` is its older name and stays, with the same value.
 
 With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking`, the value you gave the option, and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
+
+`privatePackages` lists the [private packages](/docs/finding-packages#private-packages-in-a-search) you may read that match. It is empty with `--sort`, and when you may read none. Its entries have no `bellCount`, no `starCount`, and no `weeklyDownloads`.
 
 A command that fails prints `ok: false` and its `error`, with a stable `code`, a `message`, and a `fix`, the ready prompt that names the fix:
 
@@ -295,6 +298,8 @@ The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell ou
 ```
 
 In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
+
+The `visibility` in the result of `bell info` is `public` or `private`, and `null` offline. A [private package](/docs/publishing#private-packages) has no downloads and no bells.
 
 Only [bell info --stats](/docs/finding-packages#score-and-bells) adds `stats` with `score`, `bellCount`, and `starCount`, the older name of `bellCount`. Each field is `null` if its request failed. All of them are `null` offline. The `state` of a score is `scored`, `no-public-functions` or `not-scored`. The first two name the `version` the platform measured, which may differ from the version you asked for. A `scored` reading also gives the whole part in `score`, the score in tenths in `scoreTenths`, the time in `measuredAt`, the `dimensions` and the [levels of the four metrics](/docs/package-scores).
 
@@ -1063,7 +1068,9 @@ With [bell pack --verify](/docs/publishing#compare-a-saved-tarball), `fileName` 
 
 ## The result of bell publish
 
-The result holds `name`, `version`, `integrity`, `sizeBytes` and `isDryRun`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
+The result holds `name`, `version`, `integrity`, `sizeBytes`, `isDryRun` and `visibility`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
+
+The `visibility` of a publication is `public` or `private`, as the version was published. A dry run asks no registry, so it gives what [`--private` or `--public`](/docs/publishing#publish-a-private-package) asks for, or `null` without either.
 
 With [bell publish --wait](/docs/publishing#wait-for-the-platform-check), a publication also gives `platformCheck`. Its `infoCommand` names the same version and registry for a later lookup. Its `state` is the [state of the check](/docs/platform-checks#the-states) once it leaves `pending`, or one of the following.
 

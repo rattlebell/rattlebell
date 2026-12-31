@@ -11,11 +11,22 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import type { AdvisoryFieldTexts } from '../lib/advisory-fields.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 
+import { addPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { noAdvisoryFieldTexts } from '../testing/advisory-field-texts.ts';
 import { getSpecError } from '../testing/bell-result.ts';
-import { buildFakeRegistrySpecContext, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import {
+  buildFakeRegistrySpecContext,
+  buildSpecPerson,
+  SPEC_LOGIN_CALL,
+  SPEC_REGISTRY_URL,
+} from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import {
+  listSpecPublicRequests,
+  serveSpecMemberScopes,
+  serveSpecPrivateReleases,
+} from '../testing/private-packages.ts';
 import {
   advisoryChangeCommand,
   advisoryFileCommand,
@@ -130,6 +141,7 @@ beforeEach(() =>
 {
   // fakeRegistry records no body.
   vi.spyOn(fakeRegistry, 'fetch');
+  serveSpecMemberScopes([]);
 });
 
 afterEach(() =>
@@ -280,7 +292,10 @@ File it? [y/N]`]);
     fakeRegistry.answerRoute(DOCUMENT_ROUTE, [buildJsonAnswer(404, unknownError)]);
     fakeRegistry.answerRoute(LIST_ROUTE, [buildJsonAnswer(404, { ...unknownError, message: 'No list.' })]);
 
-    expect(await runSpecFile({ yes: true })).toEqual({ success: false, error: unknownError });
+    expect(await runSpecFile({ yes: true })).toEqual({
+      success: false,
+      error: addPrivatePackageHint(unknownError, SPEC_LOGIN_CALL),
+    });
     expect(listWrites()).toEqual([]);
   });
 
@@ -309,6 +324,18 @@ File it? [y/N]`]);
     fakeRegistry.answerRoute(FILE_ROUTE, [buildJsonAnswer(200, advisory)]);
 
     expect(await runSpecFile({ yes: true, texts: { affected: '>=1.4.0 <1.4.2' } })).toMatchObject({ success: true });
+  });
+
+  it('refuses a private package, which has no advisories, and names it to no public route', async () =>
+  {
+    serveSpecMemberScopes(['acme']);
+    serveSpecPrivateReleases('acme__file_path', [{ version: '1.0.0' }]);
+
+    expect(getSpecError(await runSpecFile({ yes: true }))).toMatchObject({
+      code: 'invalid-request',
+      message: expect.stringContaining('@acme/file_path is a private package') as unknown,
+    });
+    expect(listSpecPublicRequests('acme__file_path')).toEqual([]);
   });
 });
 
@@ -391,11 +418,11 @@ describe('bell advisory withdraw', () =>
 
 describe('bell advisory ls', () =>
 {
-  const runSpecLs = (): ReturnType<typeof advisoryLsCommand.run> =>
+  const runSpecLs = (token: string | null = null): ReturnType<typeof advisoryLsCommand.run> =>
   {
     return advisoryLsCommand.run(
       { options: {}, positionals: ['@acme/file_path'] },
-      buildFakeRegistrySpecContext({}).context,
+      buildFakeRegistrySpecContext({ token: token }).context,
     );
   };
 
@@ -427,6 +454,18 @@ describe('bell advisory ls', () =>
       message: `The registry ${SPEC_REGISTRY_URL} serves no advisories yet.`,
       fix: REGISTRY_FIX,
     });
+  });
+
+  it('says that a private package has none, and names it to no public route', async () =>
+  {
+    serveSpecMemberScopes(['acme']);
+    serveSpecPrivateReleases('acme__file_path', [{ version: '1.0.0' }]);
+
+    expect(getSpecError(await runSpecLs('bell_cli_secret'))).toMatchObject({
+      code: 'invalid-request',
+      message: expect.stringContaining('A private package has no advisories') as unknown,
+    });
+    expect(listSpecPublicRequests('acme__file_path')).toEqual([]);
   });
 
   it('lists each advisory with when it was withdrawn, in both forms', () =>

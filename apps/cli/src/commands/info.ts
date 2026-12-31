@@ -3,6 +3,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { PackageScoreReading } from '@rattlebell/contract/package-scores';
+import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
@@ -44,7 +45,6 @@ import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
 import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -58,6 +58,7 @@ type InfoDocument = Omit<PackageDocument, 'versions'> & {
 type PackageStats = {
   // Each null means the registry did not answer that request or the command ran offline.
   score: PackageScoreReading | null;
+  // null for a private package too, which has no bells.
   bellCount: number | null;
   // Follows from bellCount, and stays because scripts read it from the --json result.
   starCount: number | null;
@@ -65,9 +66,12 @@ type PackageStats = {
 
 export type InfoResult = {
   document: InfoDocument;
+  // null when the command ran offline.
+  visibility: PackageVisibility | null;
   // false where the registry sent a version without its advisories, so an empty list says nothing about that version.
   servesAdvisories: boolean;
-  // null when the registry did not answer the downloads, such as one that predates their route.
+  // null when the registry did not answer the downloads, such as one that predates their route, and for a private
+  // package, which has none.
   weeklyDownloads: number | null;
   // Only for --stats. A score names the version it measures, even for an enquiry about another version.
   stats?: PackageStats;
@@ -126,17 +130,20 @@ const formatScoreReading = (reading: PackageScoreReading | null): string =>
   }
 };
 
-const listStatsRows = (stats: PackageStats | undefined): string[][] =>
+const listStatsRows = (result: InfoResult): string[][] =>
 {
+  const { stats } = result;
+
   if (stats === undefined)
   {
     return [];
   }
 
-  return [
-    ['Contract score', formatScoreReading(stats.score)],
-    ['Package bells', stats.bellCount === null ? 'unavailable' : formatNumber(stats.bellCount)],
-  ];
+  const scoreRow = ['Contract score', formatScoreReading(stats.score)];
+
+  return result.visibility === 'private'
+    ? [scoreRow]
+    : [scoreRow, ['Package bells', stats.bellCount === null ? 'unavailable' : formatNumber(stats.bellCount)]];
 };
 
 const buildPackageTable = (result: InfoResult): Block =>
@@ -153,9 +160,10 @@ const buildPackageTable = (result: InfoResult): Block =>
     header: null,
     rows: [
       ['Owner', result.document.owner],
+      ...(result.visibility === 'private' ? [['Visibility', result.visibility]] : []),
       ...listCurrentVersionRows(result),
       ...downloadRows,
-      ...listStatsRows(result.stats),
+      ...listStatsRows(result),
     ],
   };
 };
@@ -458,10 +466,7 @@ const loadPackageError = async (context: CommandContext, name: PackageName, erro
   }
 
   // The missing package is already known. Give a slow search only a short time to add a hint.
-  const client = buildRegistryClient({
-    registryUrl: context.registryUrl,
-    fetch: buildEndingFetch(context.fetch, AbortSignal.timeout(2000)),
-  }, context.token);
+  const client = context.registryReading.openClient(buildEndingFetch(context.fetch, AbortSignal.timeout(2000)));
   const found = await client.search.findPackages({ query: name, keyword: null });
 
   if (!found.success)
@@ -554,6 +559,7 @@ export const infoCommand: Command<'info', InfoResult> = {
         ...selected === null ? {} : { versionDetail: { version: selected.version, latestCheck: latestCheck } },
         ...stats === null ? {} : { stats: stats },
         document: fillAdvisories(shown),
+        visibility: context.registryReading.findVisibility(name),
         servesAdvisories: shown.versions.every((entry) => entry.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
