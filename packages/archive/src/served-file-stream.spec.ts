@@ -54,7 +54,53 @@ describe('toServedFileStream', () =>
 
     expect(emit).toHaveBeenCalledWith('error', expect.any(Error));
     expect(emit.mock.results.filter((result) => result.type === 'throw')).toEqual([]);
-    await expect(buffer(stream.value)).rejects.toThrow('connection reset');
+    await expect(buffer(stream.value)).rejects.toThrow(/^the connection of the download broke off$/u);
+  });
+
+  it('words a body that breaks off during the read itself, without the message of the connection', async () =>
+  {
+    const chunks = [Buffer.from('file')];
+    const body = new ReadableStream<Uint8Array>({
+      pull: (controller) =>
+      {
+        const chunk = chunks.shift();
+
+        if (chunk === undefined)
+        {
+          controller.error(new Error('The connection to https://storage.example.com/file?signature=secret broke.'));
+        }
+        else
+        {
+          controller.enqueue(chunk);
+        }
+      },
+    });
+    const stream = streamResponse(new Response(body));
+
+    if (!stream.success)
+    {
+      throw new Error(stream.error.message);
+    }
+
+    await expect(buffer(stream.value)).rejects.toThrow(/^the connection of the download broke off$/u);
+  });
+
+  it('cancels the body when the reader destroys the stream', async () =>
+  {
+    const cancel = vi.fn<() => void>();
+    const stream = streamResponse(new Response(new ReadableStream({ cancel: cancel })));
+
+    if (!stream.success)
+    {
+      throw new Error(stream.error.message);
+    }
+
+    stream.value.destroy();
+
+    await vi.waitFor(() =>
+    {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
   });
 
   it('answers internal for a response without a body, naming the file', () =>

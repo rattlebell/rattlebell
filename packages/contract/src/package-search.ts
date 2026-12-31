@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import type { PackageName } from './names.ts';
+import type { PackageListing } from './routes/packages.ts';
+
 import { formatChoices } from './format-choices.ts';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from './limits.ts';
 import { toPackageNamePrefix } from './names.ts';
@@ -26,6 +29,7 @@ export const toPackageRanking = (sort: PackageSort): PackageRanking =>
 
 const whitespaceRunExpression = /\s+/u;
 const leadingAtSignsExpression = /^@+/u;
+const nameWordExpression = /[^_]+/gu;
 
 // The words of a text in which a package is searched, each in the form of a crate name, so my-json and my_json are one
 // word. The registry maps the terms it searches the same way. A mapped word maps to itself, since a text passes here in
@@ -62,3 +66,24 @@ export const packageSearchTextSchema = buildNormalTextSchema({
   .brand<'PackageSearchText'>();
 
 export type PackageSearchText = z.infer<typeof packageSearchTextSchema>;
+
+// The name from the start of each of its words on: acme__file_path, file_path, and path for acme__file_path. So a word
+// of a query that holds an underscore can start at any of them.
+const listNameEndings = (name: PackageName): string[] =>
+{
+  return [...name.matchAll(nameWordExpression)].map((word) => name.slice(word.index));
+};
+
+// Whether every word of the query starts a word of the name, a keyword, the owner, or a word of the description.
+export const isMatchingSearch = (
+  listing: Pick<PackageListing, 'name' | 'owner' | 'keywords' | 'description'>,
+  query: PackageSearchText,
+): boolean =>
+{
+  const terms = [
+    ...listNameEndings(listing.name),
+    ...[...listing.keywords, listing.owner, listing.description].flatMap(toPackageSearchWords),
+  ];
+
+  return toPackageSearchWords(query).every((word) => terms.some((term) => term.startsWith(word)));
+};
