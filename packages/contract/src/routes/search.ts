@@ -27,10 +27,9 @@ const packageSearchResultSchema = packageListingPageSchema.extend({
 export type PackageSearchResult = z.infer<typeof packageSearchResultSchema>;
 
 export { packageRankings };
+export type { PackageRanking } from '../package-search.ts';
 
 const packageRankingSchema = z.enum(packageRankings);
-
-export type PackageRanking = z.infer<typeof packageRankingSchema>;
 
 const packageRankingPageSchema = z.object({
   // At most PACKAGE_RANKING_PAGE_SIZE.

@@ -501,14 +501,14 @@ describe('bell info --stats', () =>
       'https://r.test/api/v1/packages/acme__file_path/score',
       'https://r.test/api/v1/packages/acme__file_path/stars',
     ]);
-    expect(info.stats).toEqual({ score: score, starCount: 1234 });
+    expect(info.stats).toEqual({ score: score, bellCount: 1234, starCount: 1234 });
     expect(info.versionDetail?.version).toBe('1.2.3');
     const drawn = drawSpecResult(infoCommand, info);
 
     for (const text of [drawn.plain, drawn.person])
     {
       expect(text).toMatch(/Contract score +87\.4 \(1\.2\.0\)/u);
-      expect(text).toMatch(/Package stars +1,234/u);
+      expect(text).toMatch(/Package bells +1,234/u);
     }
   });
 
@@ -526,12 +526,12 @@ describe('bell info --stats', () =>
     const info = getSpecValue(await infoCommand.run(input, spec.context));
     const plain = drawSpecResult(infoCommand, info).plain;
 
-    expect(info.stats).toEqual({ score: reading, starCount: null });
+    expect(info.stats).toEqual({ score: reading, bellCount: null, starCount: null });
     expect(plain).toContain(text);
-    expect(plain).toMatch(/Package stars +unavailable/u);
+    expect(plain).toMatch(/Package bells +unavailable/u);
   });
 
-  it('keeps zero stars when the score cannot be read', async () =>
+  it('keeps zero bells when the score cannot be read', async () =>
   {
     const spec = buildRecordingSpecContext({
       cwd: '/project',
@@ -539,8 +539,8 @@ describe('bell info --stats', () =>
     });
     const info = getSpecValue(await infoCommand.run(input, spec.context));
 
-    expect(info.stats).toEqual({ score: null, starCount: 0 });
-    expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package stars +0\n/u);
+    expect(info.stats).toEqual({ score: null, bellCount: 0, starCount: 0 });
+    expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package bells +0\n/u);
   });
 
   it('does not request the optional readings offline', async () =>
@@ -556,7 +556,7 @@ describe('bell info --stats', () =>
       }),
     );
 
-    expect(info.stats).toEqual({ score: null, starCount: null });
+    expect(info.stats).toEqual({ score: null, bellCount: null, starCount: null });
     expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
   });
 });

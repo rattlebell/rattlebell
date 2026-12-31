@@ -58,6 +58,8 @@ type InfoDocument = Omit<PackageDocument, 'versions'> & {
 type PackageStats = {
   // Each null means the registry did not answer that request or the command ran offline.
   score: PackageScoreReading | null;
+  bellCount: number | null;
+  // Follows from bellCount, and stays because scripts read it from the --json result.
   starCount: number | null;
 };
 
@@ -133,7 +135,7 @@ const listStatsRows = (stats: PackageStats | undefined): string[][] =>
 
   return [
     ['Contract score', formatScoreReading(stats.score)],
-    ['Package stars', stats.starCount === null ? 'unavailable' : formatNumber(stats.starCount)],
+    ['Package bells', stats.bellCount === null ? 'unavailable' : formatNumber(stats.bellCount)],
   ];
 };
 
@@ -484,18 +486,16 @@ const loadPackageStats = async (context: CommandContext, name: PackageName): Pro
 {
   if (context.offline !== null)
   {
-    return { score: null, starCount: null };
+    return { score: null, bellCount: null, starCount: null };
   }
 
   const [score, stars] = await Promise.all([
     context.registry.packages.getPackageScore({ name: name }),
     context.registry.stars.getPackageStars({ name: name }),
   ]);
+  const bellCount = stars.success ? stars.value.starCount : null;
 
-  return {
-    score: score.success ? score.value : null,
-    starCount: stars.success ? stars.value.starCount : null,
-  };
+  return { score: score.success ? score.value : null, bellCount: bellCount, starCount: bellCount };
 };
 
 export const infoCommand: Command<'info', InfoResult> = {

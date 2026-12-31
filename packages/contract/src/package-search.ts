@@ -1,13 +1,28 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import { formatChoices } from './format-choices.ts';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from './limits.ts';
 import { toPackageNamePrefix } from './names.ts';
 import { buildNormalTextSchema } from './normal-text.ts';
 
-// In the order the website shows them.
+// As the registry knows them, in the order the website shows them.
 export const packageRankings = ['stars', 'score', 'newest', 'weekly-downloads'] as const;
-export const packageRankingChoices = formatChoices(packageRankings);
+
+export type PackageRanking = (typeof packageRankings)[number];
+
+// The rankings as bell search offers them behind --sort. A reader knows the stars of the registry as bells.
+export const packageSorts = packageRankings.map((ranking) => ranking === 'stars' ? 'bells' : ranking);
+export const packageSortChoices = formatChoices(packageSorts);
+
+// Also takes stars, the older name of bells, because scripts pass it.
+export const packageSortSchema = z.enum([...packageSorts, 'stars']);
+
+export type PackageSort = z.infer<typeof packageSortSchema>;
+
+export const toPackageRanking = (sort: PackageSort): PackageRanking =>
+{
+  return sort === 'bells' ? 'stars' : sort;
+};
 
 const whitespaceRunExpression = /\s+/u;
 const leadingAtSignsExpression = /^@+/u;
