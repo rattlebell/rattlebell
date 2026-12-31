@@ -52,7 +52,7 @@ const findCommandFolderPath = (env: Record<string, string>): string =>
 export type RunSettings = Pick<CommandContext, 'env' | 'registryUrl' | 'bellVersion'> & {
   isOffline: boolean;
   rattlebellHomePath: string;
-  // A call of a client reads private packages too, though it carries no token that changes anything.
+  // A tool call of bell mcp reads private packages with it too, though its context carries no token that can change one.
   readingToken: ReadingToken | null;
 };
 

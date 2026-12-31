@@ -119,7 +119,8 @@ const fetchSignedTarball = (params: {
 };
 
 // Leads each read of a package to where the package lives: a private one to the routes of the members, every other one
-// to those of everybody. No name of a private package reaches a route of everybody.
+// to those of everybody, so no read sends the name of a private package to a route everybody may ask. What changes a
+// package, such as its yank, goes to the routes of publish, which answer nobody without a token.
 export const createReadingClient = (params: ReadingClientParams): ReadingClient =>
 {
   const repeatingFetch = params.buildRepeatingFetch(params.fetch);
