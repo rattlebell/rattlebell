@@ -1,4 +1,4 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 
@@ -16,6 +16,9 @@ export type TarballFetchContext = Pick<CommandContext, 'registry' | 'store' | 'e
 export type DownloadContext = TarballFetchContext & Pick<CommandContext, 'report' | 'offline'>;
 
 const TARBALL_FETCH_CONCURRENCY = 8;
+
+// Of the store, which no other address of the tarball mends.
+const machineFaultCodes: BellErrorCode[] = ['disk-space-insufficient', 'file-system-failed'];
 
 // A version the store holds under another integrity counts as missing: its archive is not the one the caller asks for.
 export const findMissingTarballs = async (
@@ -89,9 +92,10 @@ export const fetchTarballIntoStore = async (params: {
   {
     const marked = await fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: true });
 
-    // The mark serves the count of downloads alone, so no failure of it may fail an install. Any failure counts, since a
-    // registry can fail to serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200.
-    if (marked.success)
+    // The mark serves the count of downloads alone, so no failure of it may fail an install, and a registry can fail to
+    // serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200. After a fault of this machine
+    // a second download would fail as well, and count as one without CI.
+    if (marked.success || machineFaultCodes.includes(marked.error.code))
     {
       return marked;
     }
