@@ -42,6 +42,10 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   `bell update` now asks the registry for the contracts of both versions of each package it moves. The warning changes neither the update nor its exit status; see the [docs](https://rattlebell.com/docs/installing#contracts-that-got-weaker).
 
+- find a function of any published package by its contract, its name, or its types with `bell functions` (#388)
+
+  Ask it before you write a function yourself, since a proved one may exist: `bell functions closest --returns "Option<usize>"`. The tool `search_functions` of `bell mcp` gives an agent the same search. It compares texts, so read the whole contract with `bell docs` before you rely on a function.
+
 - preview an update with `bell update --dry-run`, or fail a job when one is due with `--check` (#260, #312)
 - find contracts that allow different results for the same input with `bell strength` (#320, #323, #343)
 - list the public functions without a contract with `bell docs --contract-coverage` (#365)
