@@ -9,7 +9,7 @@ import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.
 
 import '../testing/dependency-command-mocks.ts';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -119,6 +119,25 @@ describe('a young version that closes an advisory', () =>
 warning  Skipped the minimum release age to close an advisory: 1 package
   json 1.0.1, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.
 `);
+  });
+
+  it('stays at once for the project that locks the yanked affected version, and waits for a new install', async () =>
+  {
+    publishSpecAgedPackage('json', [
+      { ...affectedJson, yank: { message: 'It leaks.', yankedAt: '2025-12-31T22:00:00.000Z' } },
+      youngJson,
+    ]);
+
+    const added = await runSpecAdd({ context: buildSpecCommandContext(), positionals: ['json'] });
+
+    expect(getSpecError(added).code).toBe('release-age-unmet');
+
+    lockJson('1.0.0');
+
+    const updated = getSpecValue(await runSpecUpdate({ context: buildSpecCommandContext() }));
+
+    expect(updated.youngFixes).toEqual([youngJsonFix]);
+    expect(listLockedVersions()).toEqual({ json: '1.0.1' });
   });
 
   it('is named by a frozen install too, also once a further advisory reaches it and the older version is yanked', async () =>

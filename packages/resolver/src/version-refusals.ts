@@ -195,6 +195,9 @@ export const buildYoungVersionRule = (params: {
   return params.isYoungTaken ? { kind: 'take' } : { kind: 'offer', callText: params.takingCallText };
 };
 
+// The versions a caller leaves out for a reason of its own. They still count where another version is judged.
+export type IsVersionHidden = (name: PackageName, version: PackageVersion) => boolean;
+
 // What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
   root: SearchRoot;
@@ -210,14 +213,7 @@ export type CandidateContext = {
   // Beside those of locked, whose yank a lock lifts, such as that of an earlier lockfile; empty for a project of one
   // lockfile.
   yankLiftedVersions: DependencyCombination;
-  // The versions a caller leaves out for a reason of its own. They still count where another version is judged.
-  isVersionHidden: (name: PackageName, version: PackageVersion) => boolean;
-};
-
-// Those of a project that sets none, and of a command outside a project.
-export const defaultReleaseAgeSettings: ReleaseAgeSettings = {
-  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
-  minimumReleaseAgeExclude: [],
+  isVersionHidden: IsVersionHidden;
 };
 
 // For a package that no project asks for.
@@ -226,11 +222,15 @@ export const projectlessRoot: SearchRoot = {
   unsafeDependencies: {},
   failedProofDependencies: {},
   overrides: {},
-  ...defaultReleaseAgeSettings,
+  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  minimumReleaseAgeExclude: [],
 };
 
 // For a caller that offers every published version.
-export const hideNoVersion: CandidateContext['isVersionHidden'] = () => false;
+export const hideNoVersion: IsVersionHidden = () =>
+{
+  return false;
+};
 
 // An omitted field takes the value for a package that no project asks for. By default, a version that is too young or
 // yanked is not taken.
@@ -656,6 +656,16 @@ const isLockedVersion = (params: VersionToJudge): boolean =>
   return findLockedRegistryPackage(params.context.locked, params.document.name)?.version === params.version.version;
 };
 
+const isAgeMet = (params: VersionToJudge): boolean =>
+{
+  return findOwnEntry(params.context.ageMetVersions, params.document.name) === params.version.version;
+};
+
+const isHeldVersion = (params: VersionToJudge): boolean =>
+{
+  return isLockedVersion(params) || isAgeMet(params);
+};
+
 const findOwnReleaseAgeWait = (params: VersionToJudge): ReleaseAgeWait | null =>
 {
   return findReleaseAgeWait({
@@ -685,16 +695,26 @@ const findNearestRival = (params: VersionToJudge): PackageVersion | null =>
   return findNewestVersion(rivals);
 };
 
-// The older versions an advisory reaches that the project would else keep or take, newest first. Where the lock holds
-// the version, the project left them behind already, so what became of them does not count.
+// The versions between the nearest rival and this one that an advisory reaches and the project would else keep or take,
+// newest first. Where the lock holds this one, the project left them behind already, so what became of them does not
+// count.
 const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
 {
   const isLocked = isLockedVersion(params);
+  const rival = findNearestRival(params);
+  // A project goes from the rival, a release, to a prerelease only where its range names one, which nothing here tells.
+  const isPrereleaseTaken = isLocked || rival === null || isPrerelease(params.version.version);
   const affectedVersions = params.document.versions.filter((other) =>
   {
+    const isHeld = isHeldVersion({ ...params, version: other });
+    // What the project or this machine holds, it keeps although it was yanked since.
+    const kept: PackageVersion = isHeld ? { ...other, yank: null } : other;
+
     return compareVersions(other.version, params.version.version) < 0
+      && (rival === null || compareVersions(other.version, rival.version) > 0)
       && isVersionAffected(other)
-      && (isLocked || findCandidateRefusal({ ...params, version: other }) === null);
+      && (isPrereleaseTaken || !isPrerelease(other.version) || isHeld)
+      && (isLocked || findCandidateRefusal({ ...params, version: kept }) === null);
   });
 
   return sortVersionsNewestFirst(affectedVersions);
@@ -721,9 +741,7 @@ export const findYoungFix = (params: VersionToJudge): YoungFix | null =>
     return null;
   }
 
-  const rival = findNearestRival(params);
   const leftBehind = listAffectedVersionsBelow(params)
-    .filter((affected) => rival === null || compareVersions(affected.version, rival.version) > 0)
     .flatMap((affected) => listAdvisoriesLeftBehind(affected, params.version));
   // One advisory reaches several versions.
   const closedAdvisories = [...new Map(leftBehind.map((advisory) => [advisory.id, advisory])).values()];
@@ -772,10 +790,7 @@ export const findCandidateRefusal = (params: VersionToJudge): CandidateRefusal |
     return acceptanceRefusal;
   }
 
-  if (
-    params.context.young.kind === 'take'
-    || findOwnEntry(params.context.ageMetVersions, name) === params.version.version
-  )
+  if (params.context.young.kind === 'take' || isAgeMet(params))
   {
     return null;
   }

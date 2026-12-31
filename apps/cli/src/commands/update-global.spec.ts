@@ -863,7 +863,10 @@ describe('bell update -g --dry-run', () =>
 
 describe('bell update -g of a package with a security advisory', () =>
 {
-  it('moves off an affected version that is young itself to its young fix, and names the fix', async () =>
+  it.each([
+    { title: 'that is young itself', yank: null },
+    { title: 'that is young itself and was yanked since', yank: SPEC_YANK },
+  ])('moves off an affected version $title to its young fix, and names the fix', async ({ yank }) =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
     const advisory = buildSpecVersionAdvisory();
@@ -872,7 +875,7 @@ describe('bell update -g of a package with a security advisory', () =>
     published.republish({
       files: [httpFile, newHttpFile],
       programs: [httpFile.program],
-      versionFields: { ...SPEC_YOUNG_FIELDS, advisories: [advisory] },
+      versionFields: { ...SPEC_YOUNG_FIELDS, advisories: [advisory], yank: yank },
       otherVersions: [{
         version: '1.3.0',
         publishedAt: '2025-12-31T22:00:00.000Z',

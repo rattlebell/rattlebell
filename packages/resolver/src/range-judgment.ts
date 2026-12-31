@@ -107,6 +107,8 @@ export const orderCandidates = (params: {
   });
 };
 
+export type MoveContext = Pick<CandidateContext, 'root' | 'compiler' | 'now'>;
+
 // Of the versions a package may move to from the one it holds, which stands in neither part.
 type OrderedMoves = {
   newer: PackageVersion[];
@@ -117,7 +119,7 @@ type OrderedMoves = {
 // newer ones that are too young by their age alone after the others. Only a waived package has several platform tiers,
 // and an install takes its accepted versions first.
 export const orderMoves = (params: {
-  context: Pick<CandidateContext, 'root' | 'compiler' | 'now'>;
+  context: MoveContext;
   name: PackageName;
   versions: PackageVersion[];
   heldVersion: Version;

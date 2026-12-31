@@ -1,5 +1,5 @@
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { defaultReleaseAgeSettings, projectlessRoot } from '@rattlebell/resolver/version-refusals';
+import { projectlessRoot } from '@rattlebell/resolver/version-refusals';
 import { describe, expect, it } from 'vitest';
 
 import type { ManifestReading, TextSpan } from './manifest-text.ts';
@@ -49,7 +49,7 @@ describe('readManifestText', () =>
     expect(reading.rules).toEqual({
       kind: 'readable',
       root: {
-        ...defaultReleaseAgeSettings,
+        ...projectlessRoot,
         dependencies: { acme__http: '^1.0.0', strings: { path: '../strings' } },
         unsafeDependencies: { lexer: '~1.2.0' },
         failedProofDependencies: { parser: '1.0.0' },

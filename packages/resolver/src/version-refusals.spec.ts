@@ -211,6 +211,7 @@ describe('findYoungFix', () =>
   const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0001' });
   const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
   const affected: SpecAnsweredVersion = { version: '1.4.0', advisories: [first] };
+  const candidate: SpecAnsweredVersion = { version: '1.4.0-rc.1', advisories: [first] };
   const young: SpecAnsweredVersion = { version: '1.4.2', isYoung: true };
   const withdrawnAdvisory = buildSpecAdvisory({ withdrawnAt: '2026-12-03T10:00:00.000Z' });
 
@@ -232,6 +233,11 @@ describe('findYoungFix', () =>
       context: { ageMetVersions: { [FILE_PATH]: versionSchema.parse('1.4.0') } },
     },
     {
+      title: 'a version above a yanked one whose age counts as met',
+      versions: [{ ...affected, yankedFor: 'Broken.' }, young],
+      context: { ageMetVersions: { [FILE_PATH]: versionSchema.parse('1.4.0') } },
+    },
+    {
       title: 'a version past a yanked rival',
       versions: [affected, { version: '1.4.1', yankedFor: 'Broken.' }, young],
     },
@@ -240,6 +246,17 @@ describe('findYoungFix', () =>
       versions: [affected, { version: '1.4.1', platform: 'pending' }, young],
     },
     { title: 'a release past a prerelease', versions: [affected, { version: '1.4.1-rc.1' }, young] },
+    { title: 'the first release above a prerelease', versions: [candidate, young] },
+    {
+      title: 'a release above a prerelease the lock holds',
+      versions: [{ version: '1.3.0' }, candidate, young],
+      context: { locked: buildFilePathLockfile('1.4.0-rc.1') },
+    },
+    {
+      title: 'a release above a prerelease whose age counts as met',
+      versions: [{ version: '1.3.0' }, candidate, young],
+      context: { ageMetVersions: { [FILE_PATH]: versionSchema.parse('1.4.0-rc.1') } },
+    },
     {
       title: 'a version that is still to come by the clock of this machine',
       versions: [affected, { version: '1.4.2', publishedAt: '2026-06-01T05:00:00.000Z' }],
@@ -300,6 +317,10 @@ describe('findYoungFix', () =>
       title: 'above an affected one the platform has not accepted',
       versions: [{ ...affected, platform: 'pending' }, young],
     },
+    {
+      title: 'above an affected prerelease while an older release stands',
+      versions: [{ version: '1.3.0' }, candidate, young],
+    },
     { title: 'below the affected one', versions: [{ version: '1.5.0', advisories: [first] }, young] },
     { title: 'behind a rival that is old enough', versions: [affected, { version: '1.4.1' }, young] },
     { title: 'behind a nearer young one', versions: [affected, { version: '1.4.1', isYoung: true }, young] },
@@ -345,6 +366,10 @@ describe('findYoungFix', () =>
       {
         title: 'the affected version is yanked since',
         versions: [{ ...affected, yankedFor: 'Broken.' }, lockedVersion],
+      },
+      {
+        title: 'the affected version was a prerelease beside an older release',
+        versions: [{ version: '1.3.0' }, candidate, lockedVersion],
       },
       {
         title: 'a nearer version came of age since',

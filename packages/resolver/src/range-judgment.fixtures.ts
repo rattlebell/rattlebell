@@ -1,5 +1,5 @@
-import type { PackageVersion, VersionAdvisory } from '@rattlebell/contract/package-document';
-import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
+import type { PackageVersion } from '@rattlebell/contract/package-document';
+import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 
 import { buildSpecPackageVersion, specDeprecation } from '@rattlebell/contract/package-document.fixtures';
 
@@ -7,22 +7,17 @@ import { buildSpecPackageVersion, specDeprecation } from '@rattlebell/contract/p
 export const SPEC_NOW = new Date('2026-06-01T00:00:00.000Z');
 
 // What the registry says of a version, in the words a judgment turns on.
-export type SpecAnsweredVersion = {
-  version: string;
-  // Accepted when left out.
-  platform?: SpecPlatform;
-  description?: string;
-  // The message of its yank.
-  yankedFor?: string;
-  // The message of its deprecation.
-  deprecatedFor?: string;
-  // Published one hour before SPEC_NOW, when no publishedAt says otherwise.
-  isYoung?: boolean;
-  publishedAt?: string;
-  isUnpublished?: boolean;
-  // None when left out; null for a registry that sends no word on them.
-  advisories?: VersionAdvisory[] | null;
-};
+export type SpecAnsweredVersion =
+  & Pick<SpecPackageVersionParams, 'version' | 'platform' | 'description' | 'publishedAt' | 'advisories'>
+  & {
+    // The message of its yank.
+    yankedFor?: string;
+    // The message of its deprecation.
+    deprecatedFor?: string;
+    // Published one hour before SPEC_NOW, when no publishedAt says otherwise.
+    isYoung?: boolean;
+    isUnpublished?: boolean;
+  };
 
 export const buildSpecAnsweredVersion = (name: string, answered: SpecAnsweredVersion): PackageVersion =>
 {
