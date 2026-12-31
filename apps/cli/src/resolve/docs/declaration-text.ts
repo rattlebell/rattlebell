@@ -1,5 +1,5 @@
 import type { OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
-import type { WritableClause } from '@rattlebell/contracts-comparison/contract-text';
+import type { PrintableClause } from '@rattlebell/contracts-comparison/contract-text';
 
 import {
   formatClauseName,
@@ -57,7 +57,7 @@ const listBracedLines = (params: {
 };
 
 // Such as `ensures positive { result ≥ 1 }`, or `ensures* { … }` for one on raw memory.
-export const formatClause = (clause: WritableClause): string =>
+export const formatClause = (clause: PrintableClause): string =>
 {
   const place = clause.place ?? null;
 

@@ -242,6 +242,7 @@ const buildFunctionBlock = (found: FoundFunction): Block =>
           ...listStandingMarks(found),
           ...found.isComplete ? [] : [INCOMPLETE_CONTRACT_MARK],
         ],
+        // Left to bell docs, which the last line names, since a line for each would push the next match out of sight.
         findings: [],
         comment: found.docComment === null ? null : toShortLine(found.docComment),
       }),
