@@ -273,7 +273,8 @@ export const functionsCommand: Command<'functions', FunctionsResult> = {
     }
 
     const pages = await context.registry.searchPublicly<FunctionSearchPage[]>({
-      // The words as typed, since the form a search is sent in splits a name into words the client cannot join.
+      // The words as typed, since the form they are sent in splits a name into words the client cannot join. The form of
+      // --takes and --returns keeps a name whole, so findFunctions of the client finds one there itself.
       text: input.positionals.join(' '),
       emptyPage: [],
       askEverybody: () => loadPages({ context: context, search: search.value, all: input.options.all }),

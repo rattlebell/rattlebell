@@ -177,7 +177,8 @@ export const createReadingClient = (params: ReadingClientParams): ReadingClient 
     return pendingMemberScopes;
   };
 
-  // Of a package the run read nothing of yet. Where it lives says more than the hint does.
+  // Adds the hint to the not-found of a scoped name. Once the run read where the package lives, the not-found is about
+  // something else, such as a missing version, and gets none.
   const explainMissingPackage = <T>(name: PackageName, answer: BellResult<T>): BellResult<T> =>
   {
     const isMissing = !answer.success
