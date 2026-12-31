@@ -69,7 +69,7 @@ The command with its arguments can have 32,766 characters there. A longer one en
 
 ### Variables of a script
 
-A script gets all variables of your shell, those of `bell` included, so that a `bell publish` in it finds its token and its registry. The price is that everything a script starts, and what that starts in turn, can read `RATTLEBELL_TOKEN`. That holds in a project you cloned from a stranger too, so read its scripts before you run one.
+A script gets all variables of your shell, those of `bell` included, so that a `bell publish` in it finds its token and its registry. The price is that everything a script starts, and what that starts in turn, can read `RATTLEBELL_TOKEN` and `RATTLEBELL_READ_TOKEN`. That holds in a project you cloned from a stranger too, so read its scripts before you run one.
 
 A program started through `bell run` never gets the variables of `bell`, also from inside a script; see [Variables of the program](#variables-of-the-program).
 

@@ -60,7 +60,7 @@ The log of a [private package](#private-packages) says less.
 
 ## Private packages
 
-The registry offers private packages in a later release. The checker can check one already: the registry then gives it a read token of the scope of the package, in the variable `PLATFORM_CHECK_READ_TOKEN`. The token alone makes a check private. An empty or malformed one, and one beside a name without a scope, ends the check before it starts, with the name of the variable in the log and never its value.
+The registry offers [private packages](/docs/publishing#private-packages) as a beta by invitation. To check one, the registry gives the checker a read token of the scope of the package, in the variable `PLATFORM_CHECK_READ_TOKEN`. The token alone makes a check private. An empty or malformed one, and one beside a name without a scope, ends the check before it starts, with the name of the variable in the log and never its value.
 
 **What it reads, and where.** For the check and every package of that scope, the checker asks the routes for members first, with the token. Only where they answer `not-found` does it ask the public routes, and it takes no package there that another scope owns. It never asks the routes for members about a package outside the scope. The tarball of a private package comes from a signed URL, which the checker asks the registry for and loads without the token. Where the storage refuses that URL, it asks for one more, once. It follows no redirect with the token or with a signed URL. The proof and the form of the answer are those of a public package.
 
@@ -156,7 +156,7 @@ tar -xf rattle-x86_64-linux.tar.xz
 (cd rattle-x86_64-linux && sha256sum --check --quiet SHA256SUMS)
 ```
 
-Unpack the version and each version below it, at the exact versions of the check, into a folder of its name. Add a program that does nothing, which stands above the library:
+Unpack the version and each version below it, at the exact versions of the check, into a folder of its name. These addresses serve public packages alone; the files of a private one stand in [the store](/docs/installing#the-store) after an install. Add a program that does nothing, which stands above the library:
 
 ```sh
 mkdir -p project/bell_example_greeting project/bell_example_shout project/proof_root/src
