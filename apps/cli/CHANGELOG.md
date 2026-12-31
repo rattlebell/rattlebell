@@ -79,7 +79,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - name packed files from `node_modules/` and `target/`, and those Git ignores, before a publish (#244, #385)
 - run and keep published programs on a Mac with an unpacked compiler, through `--compiler` in `bell x`, `bell add -g`, and `bell update -g` (#366, #370)
 - offer to start Colima, OrbStack, or Podman on a Mac where Docker uses it (#239)
-- resume an interrupted download of a toolchain, also with the next command, and show its progress (#233, #240, #243)
+- resume an interrupted download of a toolchain, also with the next command, and show its progress (#233, #240, #243, #394)
 - choose what `bell fetch` prepares with `--target`, `--packages-only`, and `--build-only` (#322, #348, #351)
 - check with `bell doctor --project` whether a project can work offline, for one target with `--target` and with an unpacked Mac compiler with `--compiler` (#252, #350, #352)
 - list the stored packages with `bell store ls`, and check or repair them with `bell store verify` (#247, #264)
