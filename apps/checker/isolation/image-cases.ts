@@ -175,7 +175,7 @@ const holdProverDrop = async (user: CheckerUser): Promise<void> =>
   });
 
   assert.deepEqual({ uid: run.prover?.uid, gid: run.prover?.gid }, { uid: user.uid, gid: user.gid });
-  assert.deepEqual(run.savedPrograms.map((program) => program.name), ['serve']);
+  assert.deepEqual(run.savedObjects.map((object) => object.path), ['programs/serve', 'result.json']);
   assert.deepEqual(run.savedDocuments.map((document) => document.unsavedPrograms), [['migrate']]);
 };
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
-import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
+import { buildReportedProgram, listSavedTexts, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 
 // What the runner promises of each check, on any machine and without root. A name goes into the recipe, so a case that
 // promises something else takes a new one.
@@ -45,10 +45,8 @@ export const runnerCases: Record<string, () => Promise<void>> = {
       onProcessesEnd: (programsFolderPath) => writeFile(join(programsFolderPath, 'serve'), 'the bytes after the end'),
     });
 
-    assert.deepEqual(run.atProcessesEnd, { hasProverRun: true, hasSavedDocument: false });
-    assert.deepEqual(run.savedPrograms, [
-      { name: 'serve', text: 'the bytes after the end', isAfterDocument: false },
-    ]);
+    assert.deepEqual(run.atProcessesEnd, { hasProverRun: true, hasSavedObject: false });
+    assert.deepEqual(listSavedTexts(run), [{ path: 'programs/serve', text: 'the bytes after the end' }]);
     assert.deepEqual(run.savedDocuments.map((document) => document.answer.state), ['accepted']);
   },
   'nothing-is-taken-while-processes-live-on': async () =>
@@ -59,7 +57,7 @@ export const runnerCases: Record<string, () => Promise<void>> = {
       processes: { kind: 'own', end: { kind: 'timed-out', exitCode: null } },
     });
 
-    assert.deepEqual(run.savedPrograms, []);
+    assert.deepEqual(listSavedTexts(run), []);
     assert.deepEqual(run.savedDocuments.map((document) => document.answer), [
       {
         state: 'undecided',
