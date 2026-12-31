@@ -1,5 +1,6 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult, Result } from '@rattlebell/contract/errors';
+import type { CrateName } from '@rattlebell/contract/names';
 import type { FunctionStrength } from '@rattlebell/contract/strength-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -106,7 +107,12 @@ import {
 } from './cargo-rattle/project-folder.ts';
 import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
-import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
+import {
+  BUILT_CRATES_PATH,
+  parseProofRecord,
+  PROOF_RECORD_PATH,
+  PROVED_PROGRAMS_PATH,
+} from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import { keepOwnStrengthMarks } from './cargo-rattle/strength-marks.ts';
 import { readStrengthEntry } from './cargo-rattle/strength-report.ts';
@@ -147,6 +153,12 @@ export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview
 
 // The first tool with strength and its JSON answers.
 export const cargoRattleFirstStrengthVersion = versionSchema.parse('0.1.0-preview.4');
+
+// The folder a proof leaves the artifacts of one library crate in, below the work folder of its run.
+export const getBuiltCrateFolderPath = (workFolderPath: string, crateName: CrateName): string =>
+{
+  return join(getToolFolders(workFolderPath, join).targetFolderPath, BUILT_CRATES_PATH, crateName);
+};
 
 // A compiler without a version counts as too old.
 export const canCompilerRunTests = (compilerVersion: Version | null): boolean =>

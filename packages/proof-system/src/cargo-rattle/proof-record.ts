@@ -11,6 +11,9 @@ export const PROOF_RECORD_PATH = 'prove/record.json';
 // Relative to the target folder too, where the tool leaves each program it proved, by the name of its crate.
 export const PROVED_PROGRAMS_PATH = 'prove/bin';
 
+// Relative to the target folder too, where the tool leaves what it built of each crate, in a folder of its name.
+export const BUILT_CRATES_PATH = 'prove/crates';
+
 const PROOF_RECORD_FORMAT = 1;
 
 const proofRecordSchema = z.object({

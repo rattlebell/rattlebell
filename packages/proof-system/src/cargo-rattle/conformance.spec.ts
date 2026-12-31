@@ -6,18 +6,29 @@ import type { InstalledProofToolchain, ProvedProgram } from '../proof-system.ts'
 import type { RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SampleOutcome } from './sample-runs.fixtures.ts';
 
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
+import { createCargoRattle, getBuiltCrateFolderPath, startNativeTool } from '../cargo-rattle.ts';
+import { listPackageCrates } from '../proof-project.ts';
 import { loadReleaseToolchain, releaseFolderPath, releasePythonPath } from '../release.fixtures.ts';
+import { listBuiltFileNames } from './built-crates.ts';
 import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import { createRunRecorder, replayRecordedRun } from './recorded-runs.fixtures.ts';
-import { buildSpecHost, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { greetingPackage, shoutWithInternalCratesPackage } from './sample-packages.fixtures.ts';
+import {
+  buildSpecHost,
+  createSampleProofSystem,
+  createSampleRun,
+  isSampleRunOfVersion,
+  RUN_TIMEOUT_SECONDS,
+  runSample,
+  sampleRuns,
+} from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with.
 const shouldRecord = process.env['RATTLE_RECORD_OUTPUT'] === '1';
@@ -95,6 +106,36 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       }
     });
   }
+
+  it('leaves the required artifacts of every library crate', { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+  {
+    const run = await createSampleRun({
+      packages: [greetingPackage, shoutWithInternalCratesPackage],
+      toolchain: toolchain,
+      buildMode: 'development',
+      timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    });
+    const proofSystem = createSampleProofSystem({
+      workFolderPath: run.workFolderPath,
+      pythonPath: releasePythonPath,
+      startTool: startNativeTool,
+    });
+
+    await proofSystem.proveProject(run);
+
+    const crateNames = run.project.crates.flatMap(listPackageCrates).map((crate) => crate.name);
+    const missingFilePaths: string[] = [];
+
+    for (const crateName of crateNames)
+    {
+      const fileNames = await readdir(getBuiltCrateFolderPath(run.workFolderPath, crateName));
+
+      missingFilePaths.push(...listBuiltFileNames(crateName).filter((fileName) => !fileNames.includes(fileName)));
+    }
+
+    expect(crateNames).toHaveLength(5);
+    expect(missingFilePaths).toEqual([]);
+  });
 
   it('formats sources with both formatters and the operators of the proof kit', async () =>
   {
