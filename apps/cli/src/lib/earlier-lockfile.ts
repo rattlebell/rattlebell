@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { GitObjectId } from '@rattlebell/contract/git-source';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
@@ -9,7 +10,7 @@ import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { quoteForeignText } from '@rattlebell/contract/foreign-text';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
-import type { CommittedFileUnsuccessful, GitObjectId } from './committed-file.ts';
+import type { CommittedFileUnsuccessful } from './committed-file.ts';
 import type { FoundJsonFileOutcome } from './json-file.ts';
 import type { LockfileWording } from './lockfile.ts';
 

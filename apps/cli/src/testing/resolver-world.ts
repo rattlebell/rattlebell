@@ -13,6 +13,7 @@ import type { LoadDocument, LocalPackage } from '../resolve/resolve.ts';
 import type { SpecAgedVersion } from './package-documents.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { lockToolchains } from '../resolve/toolchain-lock.ts';
 import { toSpecName } from './dependency-commands.ts';
 import { buildSpecAgedPackageDocument, buildSpecIntegrity } from './package-documents.ts';
 
@@ -84,7 +85,7 @@ export const listSpecPublishedVersions = (documents: PackageDocument[]): SpecPub
   });
 };
 
-export type SpecLockedToolchains = Partial<Pick<LockfileFormat2, 'formatVersion' | 'toolchain' | 'macToolchain'>>;
+export type SpecLockedToolchains = Partial<Pick<LockfileFormat2, 'toolchain' | 'macToolchain'>>;
 
 // A version that published lacks takes the integrity of buildSpecIntegrity and no dependencies.
 export const buildSpecVersionsLockfile = (params: {
@@ -115,10 +116,14 @@ export const buildSpecVersionsLockfile = (params: {
     }];
   });
 
-  return lockfileFormat2Schema.parse({
+  const graph = lockfileFormat2Schema.parse({
     formatVersion: 2,
-    ...params.toolchains,
     packages: Object.fromEntries([...registryEntries, ...pathEntries]),
+  });
+
+  return lockToolchains(graph, {
+    toolchain: params.toolchains.toolchain ?? null,
+    macToolchain: params.toolchains.macToolchain ?? null,
   });
 };
 

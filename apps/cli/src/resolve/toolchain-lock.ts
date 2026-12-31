@@ -136,8 +136,7 @@ export const formatLostMacToolchain = (previous: LockfileFormat2 | null, saved: 
   }, so ${LOCKFILE_FILE_NAME} locks none any more.`;
 };
 
-// The lockfile with these toolchains in place of its own, in the format that goes with them. Without a toolchain of the
-// pin it takes none for a Mac either.
+// The lockfile with these toolchains in place of its own. Without a toolchain of the pin it takes none for a Mac either.
 export const lockToolchains = (
   lockfile: LockfileFormat2,
   toolchains: { toolchain: LockedCompilerToolchain | null; macToolchain: LockedCompilerToolchain | null; },
@@ -153,12 +152,12 @@ export const lockToolchains = (
 
   if (toolchain === null)
   {
-    return { formatVersion: 2, ...graph };
+    return graph;
   }
 
   return macToolchain === null
-    ? { formatVersion: 2, toolchain: toolchain, ...graph }
-    : { formatVersion: 3, toolchain: toolchain, macToolchain: macToolchain, ...graph };
+    ? { ...graph, toolchain: toolchain }
+    : { ...graph, toolchain: toolchain, macToolchain: macToolchain };
 };
 
 export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerToolchain =>

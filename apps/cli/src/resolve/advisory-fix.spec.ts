@@ -431,11 +431,10 @@ describe('planAdvisoryFix', () =>
       project: { dependencies: { json: '^1.0.0' } },
       packages: { json: [buildAffected('1.0.0'), { version: '1.1.0' }] },
       locked: { json: '1.0.0' },
-      toolchains: { formatVersion: 3, toolchain: specLockedRelease, macToolchain: specLockedMacBuild },
+      toolchains: { toolchain: specLockedRelease, macToolchain: specLockedMacBuild },
     });
 
     expect(fix.lockfile).toMatchObject({
-      formatVersion: 3,
       toolchain: specLockedRelease,
       macToolchain: specLockedMacBuild,
       packages: { json: { version: '1.1.0' } },

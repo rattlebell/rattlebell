@@ -850,7 +850,7 @@ describe('loadLockedReadings', () =>
   it('names the missing pin of a project without one, whose packages no reading is kept of', async () =>
   {
     const review = await setUpReview();
-    const nextLockfile: LockfileFormat2 = { formatVersion: 2, packages: laterLockfile.packages };
+    const nextLockfile: LockfileFormat2 = { packages: laterLockfile.packages };
 
     const readings = await review.read({
       manifest: { ...specAppManifest, rattle: null },

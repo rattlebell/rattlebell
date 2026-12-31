@@ -1,20 +1,17 @@
+import type { Capability } from './capability-names.ts';
 import type { SourcePlace } from './checks.ts';
 import type { PackageName } from './names.ts';
 
 import { z } from 'zod';
 
+import { capabilitySchema } from './capability-names.ts';
 import { declarationPlaceSchema } from './contracts-document.ts';
 import { foreignLineSchema } from './foreign-text.ts';
 import { packageNameSchema } from './names.ts';
 
-// What a package may do to the machine, as the compiler lists its functions. The compiler names nothing narrower than any
-// IO, and says nothing at all of the environment and of threads.
+export type { Capability };
 
-// any-io: files, the network, processes, everything. contract-io: IO within a clause Rattle names `io`, whose text does
-// not say reliably which. foreign-code: a function whose body does not stand in the Rattle sources of the package.
-export const capabilitySchema = z.enum(['any-io', 'contract-io', 'foreign-code']);
-
-export type Capability = z.infer<typeof capabilitySchema>;
+export { capabilitySchema };
 
 const capabilityFunctionSchema = z.object({
   // As the compiler names it.

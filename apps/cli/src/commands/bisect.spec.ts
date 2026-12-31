@@ -358,7 +358,7 @@ describe('bell bisect', () =>
       {
         const lockfile = lockfileFormat2Schema.parse(content);
 
-        return { ...lockfile, packages: { ...lockfile.packages, algebra: lockfile.packages[toSpecName('json')] } };
+        return { ...content, packages: { ...lockfile.packages, algebra: lockfile.packages[toSpecName('json')] } };
       },
     });
 

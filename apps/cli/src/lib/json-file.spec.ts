@@ -7,7 +7,7 @@ import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildUnreadableFileError, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { buildUnreadableFileError, loadJsonFile, saveJsonFile } from './json-file.ts';
 
 describe('loadJsonFile', () =>
 {
@@ -108,16 +108,6 @@ describe('buildUnreadableFileError', () =>
       message: 'rattlebell could not read its list /store/file.json: the file system answered EACCES.',
       fix: 'Delete /store/file.json, then run the same command again.',
     });
-  });
-});
-
-describe('sortKeysByCodeUnit', () =>
-{
-  it('orders the keys by code unit, not by locale, and keeps the values', () =>
-  {
-    const sorted = sortKeysByCodeUnit({ beta: 2, alpha_two: 3, Zeta: 4, alpha: 1 });
-
-    expect(Object.entries(sorted)).toEqual([['Zeta', 4], ['alpha', 1], ['alpha_two', 3], ['beta', 2]]);
   });
 });
 

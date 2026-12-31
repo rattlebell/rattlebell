@@ -483,6 +483,21 @@ describe('parsePublishedManifestText', () =>
     expect(parsed.success ? null : parsed.error.code).toBe('path-dependency-refused');
   });
 
+  it('answers path-dependency-refused naming each path that no pack replaced by its range', () =>
+  {
+    const manifest = {
+      ...PACKAGE_MANIFEST,
+      dependencies: {
+        acme__other: { path: '../x', version: '^1.0.0' },
+        acme__strings: { path: '../y', version: '^2.0.0' },
+      },
+    };
+    const parsed = parsePublishedManifestText(JSON.stringify(manifest));
+
+    expect(parsed.success ? null : parsed.error.code).toBe('path-dependency-refused');
+    expect(parsed.success ? null : parsed.error.message).toContain('acme__other, acme__strings');
+  });
+
   it('answers private-package-refused naming the key for "private": true', () =>
   {
     const parsed = parsePublishedManifestText(JSON.stringify({ ...PACKAGE_MANIFEST, private: true }));

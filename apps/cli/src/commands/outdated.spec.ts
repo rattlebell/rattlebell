@@ -215,7 +215,6 @@ json             direct      1.0.0   1.2.0   2.0.0
     publishSpecPackage('json', ['1.0.0']);
     specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' });
     specWorld.lockfile = {
-      formatVersion: 3,
       toolchain: { ...specLockedRelease, compiler: specOtherCompiler },
       macToolchain: { ...specLockedMacBuild, compiler: { ...specOtherCompiler, target: 'aarch64-darwin' } },
       packages: { [toSpecName('json')]: buildLockedRegistryPackage('json', '1.0.0') },

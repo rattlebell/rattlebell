@@ -7,6 +7,7 @@ import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { unsupportedManifestForms } from '@rattlebell/contract/manifest.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -483,6 +484,17 @@ describe('bell pack', () =>
 
     expect(error.code).toBe('archive-entry-refused');
     expect(error.message).toContain('"src/a=b.rt" is refused: the path holds an equals sign');
+    expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'src']);
+  });
+
+  it.each(unsupportedManifestForms)('refuses $keyText as not supported yet and writes no file', async (testCase) =>
+  {
+    const folderPath = await createProjectFolder({ ...manifestFields, ...testCase.fields });
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+    const error = getSpecError(run.outcome);
+
+    expect(error.code).toBe('invalid-manifest');
+    expect(error.message).toContain(`${testCase.keyText}, which this version of bell does not support yet`);
     expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'src']);
   });
 

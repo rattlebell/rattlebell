@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { buildBoundedListSchema } from './bounded-collections.ts';
+import { isJsonObject } from './json-text.ts';
 
 // A released bell reads documents of a newer registry, so a value of a kind it does not know must not refuse the whole
 // document. The marker holds the fields that name the kind: a value it refuses is unknown, and a known one is parsed in
@@ -80,11 +81,6 @@ type DroppedFields = {
   keys: string[];
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-{
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-};
-
 // The fields of the input the output of its schema lacks, at any depth, an outer object before the ones in it. The schema
 // must keep the names of its fields and the order and the count of each array.
 export const listDroppedFields = (params: {
@@ -104,7 +100,7 @@ export const listDroppedFields = (params: {
     });
   }
 
-  if (!isRecord(params.input) || !isRecord(output))
+  if (!isJsonObject(params.input) || !isJsonObject(output))
   {
     return [];
   }

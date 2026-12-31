@@ -135,7 +135,7 @@ describe('bell doctor --project', () =>
     expect(ready.plain).not.toContain('bell fetch --no-offline');
     expect(ready.person).toContain('The store holds the offline files for app');
 
-    const [first] = listLockedRegistryVersions({ formatVersion: 2, packages: fetched.packages });
+    const [first] = listLockedRegistryVersions({ packages: fetched.packages });
     const context = machine.buildContext({ isOffline: false });
 
     if (first === undefined)

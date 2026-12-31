@@ -183,6 +183,12 @@ The description of a key stands word for word in the section of its top-level ke
 
 [The docs](docs/manifest.md#completion-in-an-editor) point editors at the file on `main`. So a change reaches them with the merge, before a release of `bell` knows it, and the file keeps its path, which stands in the settings of the people who use it.
 
+### A key for a feature to come
+
+Every released `bell` refuses a key it does not know, in `rattlebell.json` and in `rattlebell.lock` alike. So the form of a new key can be laid down before the feature behind it is built. `packages/contract/src/feature-support.ts` lists each such feature and whether `bell` acts on it. While its line is `false`, `bell` refuses the key with an error that says that this version does not support it yet, the types do not hold it, and the JSON Schema does not offer it.
+
+The change that builds the feature sets the line to `true`, and nothing else switches the form on. The type check then names code that has to decide over the new form, and the specs ask for the JSON Schema and for the passage in `docs/manifest.md`. Neither finds code that passes over the form in silence, so also read each place that walks the dependencies of a manifest or the packages of a lockfile.
+
 ## Changing the platform checker
 
 `apps/checker/recipe.json` holds the recipe, a fingerprint of what the checker hands to `cargo-rattle` and of the names of its isolation cases in `apps/checker/isolation`. No code stores a result under its recipe yet. The recipe is there so that an accepted result can be reused later, as long as the recipe it was made under still stands, so a change that matters to a result has to change it. Two checks hold that:

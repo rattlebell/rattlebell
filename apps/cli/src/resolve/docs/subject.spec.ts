@@ -142,7 +142,7 @@ describe('findDocsSubject', () =>
     {
       title: 'the published version for a locked one in a project without a toolchain to read it with',
       name: 'geometry',
-      files: { ...projectFiles, lockfile: { formatVersion: 2, packages: projectLockfile.packages } },
+      files: { ...projectFiles, lockfile: { packages: projectLockfile.packages } },
       expected: { kind: 'published', name: packageNameSchema.parse('geometry'), version: versionSchema.parse('1.2.0') },
     },
     {

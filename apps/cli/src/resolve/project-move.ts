@@ -5,6 +5,7 @@ import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { JsonFileSchema } from './json-text.ts';
 
 import { compilerCommitSchema } from '@rattlebell/contract/compilers';
+import { isJsonObject } from '@rattlebell/contract/json-text';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { parseJsonValue } from './json-text.ts';
@@ -31,11 +32,6 @@ type ProjectFileOutcomes = {
 
 type ProjectMovePlan = ProjectFileOutcomes & {
   move: ProjectMove;
-};
-
-const isJsonObject = (json: unknown): json is Record<string, unknown> =>
-{
-  return typeof json === 'object' && json !== null && !Array.isArray(json);
 };
 
 const removeManifestPin = (json: unknown): unknown =>

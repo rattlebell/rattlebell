@@ -1,9 +1,8 @@
-import type { JSONSchema } from 'vscode-json-languageservice';
-
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 
-import { createJsonSchemaService } from './json-schema.fixtures.ts';
+import type { SchemaRuleCase, SchemaVerdict } from './json-schema.fixtures.ts';
+
+import { createSchemaEditor, listRuleVerdicts, listSchemaExamples } from './json-schema.fixtures.ts';
 import { MANIFEST_DESCRIPTION_MAX_LENGTH, MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
 import {
   compilerPinTexts,
@@ -18,32 +17,12 @@ import {
 import { projectManifestSchema } from './manifest.ts';
 import { VERSION_PART_MAX } from './versions.ts';
 
-const manifestJsonSchema = z.toJSONSchema(projectManifestSchema, { io: 'input', target: 'draft-7' });
-const manifestJsonSchemaText = `${JSON.stringify(manifestJsonSchema, null, 2)}\n`;
-
-// JSON.parse returns any; the text is a JSON Schema of draft 7, which the language service takes.
-const editorJsonSchema = JSON.parse(manifestJsonSchemaText) as JSONSchema;
-const editor = createJsonSchemaService(editorJsonSchema);
-
-type Verdict = {
-  isTakenByBell: boolean;
-  isTakenByEditor: boolean;
-};
-
-const judgeManifest = async (manifest: unknown): Promise<Verdict> =>
-{
-  const marks = await editor.findMarks(manifest);
-
-  return {
-    isTakenByBell: projectManifestSchema.safeParse(manifest).success,
-    isTakenByEditor: marks.length === 0,
-  };
-};
+const editor = createSchemaEditor(projectManifestSchema);
 
 // Every refused range but the empty one is a difference of its own below, since the JSON Schema does not parse a range.
 const unparsableRanges = rangeTexts.refused.filter((text) => text !== '');
 
-const ruleCases: { rule: string; accepted: unknown[]; refused: unknown[]; build: (value: unknown) => unknown; }[] = [
+const ruleCases: SchemaRuleCase[] = [
   {
     rule: 'the package name',
     accepted: packageNameTexts.accepted,
@@ -145,20 +124,12 @@ const ruleCases: { rule: string; accepted: unknown[]; refused: unknown[]; build:
   },
 ];
 
-const sharedVerdicts = ruleCases.flatMap((ruleCase) =>
-{
-  return [
-    ...ruleCase.accepted.map((value) => ({ value: value, isTaken: true })),
-    ...ruleCase.refused.map((value) => ({ value: value, isTaken: false })),
-  ].map((verdict) => ({ ...verdict, rule: ruleCase.rule, manifest: ruleCase.build(verdict.value) }));
-});
-
-const missedByEditorVerdict: Verdict = { isTakenByBell: false, isTakenByEditor: true };
-const markedByEditorVerdict: Verdict = { isTakenByBell: true, isTakenByEditor: false };
+const missedByEditorVerdict: SchemaVerdict = { isTakenByBell: false, isTakenByEditor: true };
+const markedByEditorVerdict: SchemaVerdict = { isTakenByBell: true, isTakenByEditor: false };
 
 // The two judge every other manifest alike. bell has the last word, so an editor may miss a fault, or mark a manifest
 // that bell takes.
-const differences: { difference: string; verdict: Verdict; manifests: unknown[]; }[] = [
+const differences: { difference: string; verdict: SchemaVerdict; manifests: unknown[]; }[] = [
   {
     difference: 'a range that does not parse',
     verdict: missedByEditorVerdict,
@@ -208,15 +179,15 @@ describe('schema/rattlebell.json', () =>
 {
   it('is the JSON Schema of projectManifestSchema', async () =>
   {
-    await expect(manifestJsonSchemaText).toMatchFileSnapshot('../schema/rattlebell.json');
+    await expect(editor.jsonSchemaText).toMatchFileSnapshot('../schema/rattlebell.json');
   });
 });
 
 describe('the JSON Schema of the manifest in an editor', () =>
 {
-  it.each(sharedVerdicts)('judges $rule as bell does: $value, taken $isTaken', async (testCase) =>
+  it.each(listRuleVerdicts(ruleCases))('judges $rule as bell does: $value, taken $isTaken', async (testCase) =>
   {
-    expect(await judgeManifest(testCase.manifest)).toEqual({
+    expect(await editor.judgeValue(testCase.document)).toEqual({
       isTakenByBell: testCase.isTaken,
       isTakenByEditor: testCase.isTaken,
     });
@@ -226,7 +197,7 @@ describe('the JSON Schema of the manifest in an editor', () =>
   {
     for (const manifest of testCase.manifests)
     {
-      expect(await judgeManifest(manifest)).toEqual(testCase.verdict);
+      expect(await editor.judgeValue(manifest)).toEqual(testCase.verdict);
     }
   });
 
@@ -261,27 +232,17 @@ describe('the examples of the manifest', () =>
   const proofShape = proof.unwrap().unwrap().shape;
   const pathDependencyShape = dependencies.unwrap().valueType.options[1].shape;
 
-  const exampleSources: { shape: Record<string, z.ZodType>; build: (field: Record<string, unknown>) => unknown; }[] = [
+  const examples = listSchemaExamples([
     { shape: projectManifestSchema.shape, build: (field) => ({ ...specManifestFields, ...field }) },
     { shape: proofShape, build: (field) => ({ ...specManifestFields, proof: { proved: true, ...field } }) },
     {
       shape: pathDependencyShape,
       build: (field) => ({ ...specManifestFields, dependencies: { acme__strings: { path: '../strings', ...field } } }),
     },
-  ];
-
-  const examples = exampleSources.flatMap((source) =>
-  {
-    return Object.entries(source.shape).flatMap(([key, schema]) =>
-    {
-      const values = z.array(z.unknown()).parse(schema.meta()?.examples ?? []);
-
-      return values.map((value) => ({ key: key, value: value, manifest: source.build({ [key]: value }) }));
-    });
-  });
+  ]);
 
   it.each(examples)('pass bell and the editor: $key as $value', async (testCase) =>
   {
-    expect(await judgeManifest(testCase.manifest)).toEqual({ isTakenByBell: true, isTakenByEditor: true });
+    expect(await editor.judgeValue(testCase.document)).toEqual({ isTakenByBell: true, isTakenByEditor: true });
   });
 });

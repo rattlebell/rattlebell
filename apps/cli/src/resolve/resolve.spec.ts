@@ -293,7 +293,6 @@ describe('resolveDependencies', () =>
     });
 
     expect(expectResolution(result)).toEqual({
-      formatVersion: 2,
       packages: {
         file_path: {
           source: 'registry',
