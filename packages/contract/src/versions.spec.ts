@@ -11,6 +11,7 @@ import {
   findNewestVersion,
   integritySchema,
   integrityToHexDigest,
+  isPrerelease,
   isVersionSatisfying,
   raiseVersion,
   rangeSchema,
@@ -168,6 +169,18 @@ describe('isVersionSatisfying', () =>
   ])('answers whether %s satisfies %s', (version, range, satisfying) =>
   {
     expect(isVersionSatisfying(versionSchema.parse(version), rangeSchema.parse(range))).toBe(satisfying);
+  });
+});
+
+describe('isPrerelease', () =>
+{
+  it.each([
+    { version: '1.4.0', expected: false },
+    { version: '0.0.1', expected: false },
+    { version: '1.4.0-rc.1', expected: true },
+  ])('answers $expected for $version', ({ version, expected }) =>
+  {
+    expect(isPrerelease(versionSchema.parse(version))).toBe(expected);
   });
 });
 

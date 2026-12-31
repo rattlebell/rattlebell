@@ -224,7 +224,7 @@ export const fetchCommand: Command<'fetch', FetchResult> = {
         ],
         body: [],
       },
-      ...listInstallAttentionBlocks({ ...result, passedOver: [], releaseAgeExclusion: null }),
+      ...listInstallAttentionBlocks({ ...result, passedOver: [], releaseAgeExclusion: null, waitingFixes: [] }),
       ...listGapBlocks(result),
     ];
   },

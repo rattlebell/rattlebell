@@ -43,18 +43,19 @@ import type { PackageStore } from '../lib/store.ts';
 import type { CapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import type { LockedVersionReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
-import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
+import type { LocalPackage, PassedOverPackage, ReleaseAgeHold, WaitingFix } from '../resolve/resolve.ts';
 import type { ReviewingCommandText } from '../toolchain/host.ts';
+import type { SpecAgedVersion } from './package-documents.ts';
 
 import { buildNotStoredError, formatDocumentText } from '../lib/offline.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
-import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
+import { buildSpecCommandContextFromFetch, readFixedSpecTime, SPEC_REGISTRY_URL } from './command-context.ts';
 import { specListedRelease, specLockedRelease } from './compiler-release.ts';
 import { specOfflineRun } from './offline-run.ts';
-import { buildSpecIntegrity } from './package-documents.ts';
+import { buildSpecAgedPackageDocument, buildSpecIntegrity } from './package-documents.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -91,6 +92,8 @@ type SpecWorld = {
   resolutionPassedOver: PassedOverPackage[];
   // What it answers as held back by the minimum release age, for the same reason.
   resolutionReleaseAgeHold: ReleaseAgeHold | null;
+  // And as the fixes that wait.
+  resolutionWaitingFixes: WaitingFix[];
   documents: PackageDocument[];
   toolchains: ListedToolchain[];
   toolchainListReadCount: number;
@@ -137,6 +140,7 @@ export const emptyLockedVersionReport: LockedVersionReport = {
   yanks: { yanked: [], unchecked: [] },
   deprecated: [],
   advisories: { affected: [], unserved: [], fixCommand: null },
+  youngFixes: [],
   platform: { unsafe: [] },
 };
 
@@ -145,6 +149,7 @@ export const emptyInstallReport: InstallReport = {
   ...emptyLockedVersionReport,
   passedOver: [],
   releaseAgeExclusion: null,
+  waitingFixes: [],
 };
 
 export type SpecWaivingLists = {
@@ -192,6 +197,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     resolutionError: null,
     resolutionPassedOver: [],
     resolutionReleaseAgeHold: null,
+    resolutionWaitingFixes: [],
     documents: [],
     toolchains: [specListedRelease],
     toolchainListReadCount: 0,
@@ -336,6 +342,12 @@ export const buildSpecPackageDocument = (
 export const publishSpecPackage = (name: string, versions: string[], details: SpecPackageDocumentDetails = {}): void =>
 {
   specWorld.documents.push(buildSpecPackageDocument(name, versions, details));
+};
+
+// Adds a document whose versions have an age by the clock of buildSpecCommandContext.
+export const publishSpecAgedPackage = (name: string, versions: SpecAgedVersion[]): void =>
+{
+  specWorld.documents.push(buildSpecAgedPackageDocument({ name: name, now: readFixedSpecTime(), versions: versions }));
 };
 
 // http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
@@ -497,6 +509,7 @@ export const fakeResolveModule: Pick<
         requirements: [],
         passedOver: specWorld.resolutionPassedOver,
         releaseAgeHold: specWorld.resolutionReleaseAgeHold,
+        waitingFixes: specWorld.resolutionWaitingFixes,
       },
     };
   },

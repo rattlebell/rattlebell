@@ -1,33 +1,56 @@
 import type { DependencyCombination } from '@rattlebell/contract/checks';
-import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
 
+import { buildSpecAdvisory } from '@rattlebell/contract/advisories.fixtures';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { listVersionAdvisories } from '@rattlebell/contract/package-document';
 import {
+  buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
-import { versionSchema } from '@rattlebell/contract/versions';
+import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { SpecAnsweredVersion } from './range-judgment.fixtures.ts';
-import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
+import type {
+  CandidateContext,
+  CandidateRefusal,
+  RefusedVersion,
+  ReleaseAgeWait,
+  VersionRefusalNotAccepted,
+  YoungFix,
+  YoungVersion,
+  YoungVersions,
+} from './version-refusals.ts';
 
 import { buildSpecAnsweredVersion, SPEC_NOW } from './range-judgment.fixtures.ts';
 import { specAcceptedElsewhereRefusal } from './version-refusals.fixtures.ts';
 import {
   buildCandidateContext,
+  findBindingReleaseAgeWait,
   findCandidateRefusal,
+  findYoungFix,
   formatRefusedVersion,
+  formatTakenFrom,
   formatUnprovedVersion,
   getHelpingList,
+  getVersionAgeMs,
   isVersionWaived,
   judgeHeldBackVersions,
+  listCandidateVersions,
+  projectlessRoot,
 } from './version-refusals.ts';
 
 type NotAcceptedState = Exclude<VersionRefusalNotAccepted['state'], 'accepted-elsewhere'>;
+
+const FILE_PATH = packageNameSchema.parse('file_path');
 
 const provedWithOtherCompiler: RefusedVersion<VersionRefusalNotAccepted> = {
   version: versionSchema.parse('1.5.0'),
@@ -41,7 +64,49 @@ const buildRefusedVersion = (state: NotAcceptedState): RefusedVersion<VersionRef
 
 const buildFilePathVersion = (version: string, platform: SpecPlatform): PackageVersion =>
 {
-  return buildSpecPackageVersion({ name: 'file_path', version: version, platform: platform });
+  return buildSpecPackageVersion({ name: FILE_PATH, version: version, platform: platform });
+};
+
+const buildFilePathDocument = (versions: SpecAnsweredVersion[]): PackageDocument =>
+{
+  return buildSpecPackageDocumentFromVersions({
+    name: FILE_PATH,
+    versions: versions.map((version) => buildSpecAnsweredVersion(FILE_PATH, version)),
+  });
+};
+
+const buildFilePathLockfile = (version: string): LockfileFormat2 =>
+{
+  return lockfileFormat2Schema.parse({
+    formatVersion: 2,
+    packages: {
+      [FILE_PATH]: { source: 'registry', version: version, integrity: `sha256-${'A'.repeat(43)}=`, dependencies: [] },
+    },
+  });
+};
+
+// The last of the versions with the document of all of them.
+const buildLastVersionToJudge = (
+  versions: SpecAnsweredVersion[],
+): { document: PackageDocument; version: PackageVersion; } =>
+{
+  const document = buildFilePathDocument(versions);
+  const version = document.versions.at(-1);
+
+  if (version === undefined)
+  {
+    throw new Error('A case names no version to judge.');
+  }
+
+  return { document: document, version: version };
+};
+
+const findFix = (versions: SpecAnsweredVersion[], context: Partial<CandidateContext> = {}): YoungFix | null =>
+{
+  return findYoungFix({
+    context: buildCandidateContext({ now: SPEC_NOW, ...context }),
+    ...buildLastVersionToJudge(versions),
+  });
 };
 
 // What the registry says of version 1.5.0 of file_path for it to read as each state in a project of specCompiler.
@@ -93,7 +158,7 @@ describe('isVersionWaived', () =>
       const isWaived = isVersionWaived({
         root: root,
         compiler: specCompiler,
-        name: packageNameSchema.parse('file_path'),
+        name: FILE_PATH,
         version: buildFilePathVersion('1.5.0', platform),
       });
 
@@ -106,7 +171,6 @@ describe('isVersionWaived', () =>
 
 describe('findCandidateRefusal', () =>
 {
-  const name = packageNameSchema.parse('file_path');
   const context = buildCandidateContext({
     root: projectManifestSchema.parse({ name: 'app', version: '1.0.0', description: 'An app.', license: 'MIT' }),
     compiler: specCompiler,
@@ -119,8 +183,7 @@ describe('findCandidateRefusal', () =>
   {
     const refusal = findCandidateRefusal({
       context: yankLiftedVersions === undefined ? context : { ...context, yankLiftedVersions: yankLiftedVersions },
-      name: name,
-      version: buildSpecAnsweredVersion('file_path', { version: '1.5.0', yankedFor: 'Broken.', ...answered }),
+      ...buildLastVersionToJudge([{ version: '1.5.0', yankedFor: 'Broken.', ...answered }]),
     });
 
     return refusal?.kind ?? null;
@@ -128,8 +191,8 @@ describe('findCandidateRefusal', () =>
 
   it('takes a yanked version whose yank a further lock lifts, and no other one', () =>
   {
-    expect(findRefusalKind({}, { [name]: versionSchema.parse('1.5.0') })).toBeNull();
-    expect(findRefusalKind({}, { [name]: versionSchema.parse('1.4.0') })).toBe('yanked');
+    expect(findRefusalKind({}, { [FILE_PATH]: versionSchema.parse('1.5.0') })).toBeNull();
+    expect(findRefusalKind({}, { [FILE_PATH]: versionSchema.parse('1.4.0') })).toBe('yanked');
     expect(findRefusalKind({}, { [packageNameSchema.parse('json')]: versionSchema.parse('1.5.0') })).toBe('yanked');
     expect(findRefusalKind({})).toBe('yanked');
   });
@@ -139,7 +202,293 @@ describe('findCandidateRefusal', () =>
     { kind: 'too-young', answered: { isYoung: true } },
   ])('refuses such a version that is $kind', ({ kind, answered }) =>
   {
-    expect(findRefusalKind(answered, { [name]: versionSchema.parse('1.5.0') })).toBe(kind);
+    expect(findRefusalKind(answered, { [FILE_PATH]: versionSchema.parse('1.5.0') })).toBe(kind);
+  });
+});
+
+describe('findYoungFix', () =>
+{
+  const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0001' });
+  const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+  const affected: SpecAnsweredVersion = { version: '1.4.0', advisories: [first] };
+  const young: SpecAnsweredVersion = { version: '1.4.2', isYoung: true };
+  const withdrawnAdvisory = buildSpecAdvisory({ withdrawnAt: '2026-12-03T10:00:00.000Z' });
+
+  it.each<{ title: string; versions: SpecAnsweredVersion[]; context?: Partial<CandidateContext>; }>([
+    { title: 'the nearest version no advisory reaches', versions: [affected, young] },
+    {
+      title: 'a version above an unproved one the root waives',
+      versions: [{ ...affected, platform: 'pending' }, young],
+      context: { root: { ...projectlessRoot, unsafeDependencies: { [FILE_PATH]: rangeSchema.parse('^1.0.0') } } },
+    },
+    {
+      title: 'a version above a yanked one the lock holds',
+      versions: [{ ...affected, yankedFor: 'Broken.' }, young],
+      context: { locked: buildFilePathLockfile('1.4.0') },
+    },
+    {
+      title: 'a version above a young one whose age counts as met',
+      versions: [{ ...affected, isYoung: true }, young],
+      context: { ageMetVersions: { [FILE_PATH]: versionSchema.parse('1.4.0') } },
+    },
+    {
+      title: 'a version past a yanked rival',
+      versions: [affected, { version: '1.4.1', yankedFor: 'Broken.' }, young],
+    },
+    {
+      title: 'a version past a rival the platform has not accepted',
+      versions: [affected, { version: '1.4.1', platform: 'pending' }, young],
+    },
+    { title: 'a release past a prerelease', versions: [affected, { version: '1.4.1-rc.1' }, young] },
+    {
+      title: 'a version that is still to come by the clock of this machine',
+      versions: [affected, { version: '1.4.2', publishedAt: '2026-06-01T05:00:00.000Z' }],
+    },
+  ])('finds $title', ({ versions, context }) =>
+  {
+    expect(findFix(versions, context)?.closedAdvisories).toEqual([first]);
+  });
+
+  it.each<{ title: string; versions: SpecAnsweredVersion[]; context?: Partial<CandidateContext>; }>([
+    { title: 'that is old enough by itself', versions: [affected, { version: '1.4.2' }] },
+    {
+      title: 'the settings of the root admit already',
+      versions: [affected, young],
+      context: { root: { ...projectlessRoot, minimumReleaseAgeExclude: [FILE_PATH] } },
+    },
+    {
+      title: 'that a clock ahead makes old enough',
+      versions: [affected, young],
+      context: { now: new Date('2026-06-05T00:00:00.000Z') },
+    },
+    { title: 'of a package no advisory reaches', versions: [{ version: '1.4.0' }, young] },
+    {
+      title: 'whose advisory is withdrawn',
+      versions: [
+        { version: '1.4.0', advisories: listVersionAdvisories(versionSchema.parse('1.4.0'), [withdrawnAdvisory]) },
+        young,
+      ],
+    },
+    {
+      title: 'of a registry that sends no word on advisories',
+      versions: [{ version: '1.4.0', advisories: null }, { ...young, advisories: null }],
+    },
+    {
+      title: 'whose own advisories the registry leaves open',
+      versions: [affected, { ...young, advisories: null }],
+    },
+    { title: 'the same advisory still reaches', versions: [affected, { ...young, advisories: [first] }] },
+    {
+      title: 'that closes one advisory alone while another reaches it',
+      versions: [{ ...affected, advisories: [first, second] }, { ...young, advisories: [second] }],
+    },
+    { title: 'that is yanked', versions: [affected, { ...young, yankedFor: 'Broken.' }] },
+    { title: 'the platform has not accepted', versions: [affected, { ...young, platform: 'pending' }] },
+    {
+      title: 'the root waives and the platform has not accepted',
+      versions: [affected, { ...young, platform: 'pending' }],
+      context: { root: { ...projectlessRoot, unsafeDependencies: { [FILE_PATH]: rangeSchema.parse('^1.0.0') } } },
+    },
+    {
+      title: 'the platform accepted with another compiler',
+      versions: [affected, { ...young, platform: specAcceptedElsewhere }],
+      context: { compiler: specCompiler },
+    },
+    { title: 'above an affected one that is too young itself', versions: [{ ...affected, isYoung: true }, young] },
+    { title: 'above an affected one that is yanked', versions: [{ ...affected, yankedFor: 'Broken.' }, young] },
+    {
+      title: 'above an affected one the platform has not accepted',
+      versions: [{ ...affected, platform: 'pending' }, young],
+    },
+    { title: 'below the affected one', versions: [{ version: '1.5.0', advisories: [first] }, young] },
+    { title: 'behind a rival that is old enough', versions: [affected, { version: '1.4.1' }, young] },
+    { title: 'behind a nearer young one', versions: [affected, { version: '1.4.1', isYoung: true }, young] },
+    {
+      title: 'behind a rival the caller hides',
+      versions: [affected, { version: '1.4.1' }, young],
+      context: { isVersionHidden: (_, { version }) => version === '1.4.1' },
+    },
+  ])('finds no version $title', ({ versions, context }) =>
+  {
+    expect(findFix(versions, context)).toBeNull();
+  });
+
+  it('names its age and each advisory it closes once, that of the nearest version first', () =>
+  {
+    const versions: SpecAnsweredVersion[] = [
+      { version: '1.3.0', advisories: [first] },
+      { version: '1.4.0', advisories: [second, first] },
+      young,
+    ];
+
+    expect(findFix(versions)).toEqual({
+      name: 'file_path',
+      version: '1.4.2',
+      publishedAt: '2026-05-31T23:00:00.000Z',
+      ageMs: 3_600_000,
+      closedAdvisories: [second, first],
+    });
+  });
+
+  describe('for the locked version', () =>
+  {
+    const locked = buildFilePathLockfile('1.4.2');
+    // 71 hours before SPEC_NOW.
+    const lockedVersion: SpecAnsweredVersion = { version: '1.4.2', publishedAt: '2026-05-29T01:00:00.000Z' };
+
+    it.each<{ title: string; versions: SpecAnsweredVersion[]; }>([
+      {
+        title: 'another advisory reaches it since',
+        versions: [{ ...affected, advisories: [first, second] }, { ...lockedVersion, advisories: [second] }],
+      },
+      { title: 'it is yanked since', versions: [affected, { ...lockedVersion, yankedFor: 'Broken.' }] },
+      {
+        title: 'the affected version is yanked since',
+        versions: [{ ...affected, yankedFor: 'Broken.' }, lockedVersion],
+      },
+      {
+        title: 'a nearer version came of age since',
+        versions: [affected, { version: '1.4.1', publishedAt: '2026-05-28T16:00:00.000Z' }, lockedVersion],
+      },
+    ])('stands where $title', ({ versions }) =>
+    {
+      expect(findFix(versions, { locked: locked })?.closedAdvisories).toEqual([first]);
+    });
+
+    it.each<{ title: string; versions: SpecAnsweredVersion[]; }>([
+      { title: 'no advisory stands any more', versions: [{ version: '1.4.0' }, lockedVersion] },
+      {
+        title: 'every advisory of the older version reaches it too',
+        versions: [affected, { ...lockedVersion, advisories: [first] }],
+      },
+      {
+        title: 'a nearer version was old enough when it came out',
+        versions: [affected, { version: '1.4.1' }, lockedVersion],
+      },
+      {
+        title: 'the platform accepts it no longer',
+        versions: [affected, { ...lockedVersion, platform: 'refused' }],
+      },
+    ])('ends where $title', ({ versions }) =>
+    {
+      expect(findFix(versions, { locked: locked })).toBeNull();
+    });
+  });
+});
+
+describe('listCandidateVersions', () =>
+{
+  const listCandidates = (hiddenVersions: string[]): string[] =>
+  {
+    const candidates = listCandidateVersions({
+      context: buildCandidateContext({
+        now: SPEC_NOW,
+        isVersionHidden: (name, { version }) => name === FILE_PATH && hiddenVersions.includes(version),
+      }),
+      document: buildFilePathDocument([
+        { version: '1.4.0', advisories: [buildSpecVersionAdvisory()] },
+        { version: '1.4.1', isYoung: true },
+        { version: '1.4.2', isYoung: true },
+        { version: '1.4.3', isUnpublished: true },
+      ]),
+    });
+
+    return candidates.map((candidate) => candidate.version);
+  };
+
+  it('takes the nearest version that closes an advisory, however young, and no young one behind it', () =>
+  {
+    expect(listCandidates([])).toEqual(['1.4.0', '1.4.1']);
+  });
+
+  it('leaves out what the caller hides, and lets no other young version in for it', () =>
+  {
+    expect(listCandidates(['1.4.1'])).toEqual(['1.4.0']);
+    expect(listCandidates(['1.4.0'])).toEqual(['1.4.1']);
+  });
+});
+
+describe('findBindingReleaseAgeWait', () =>
+{
+  const findWait = (versions: SpecAnsweredVersion[]): ReleaseAgeWait | null =>
+  {
+    return findBindingReleaseAgeWait({
+      context: buildCandidateContext({ now: SPEC_NOW }),
+      ...buildLastVersionToJudge(versions),
+    });
+  };
+
+  it('is null for a version that closes an advisory and for one that is old enough', () =>
+  {
+    const affected: SpecAnsweredVersion = { version: '1.4.0', advisories: [buildSpecVersionAdvisory()] };
+
+    expect(findWait([affected, { version: '1.4.1', isYoung: true }])).toBeNull();
+    expect(findWait([{ version: '1.4.1' }])).toBeNull();
+  });
+
+  it('says until when an install waits for every other version', () =>
+  {
+    expect(findWait([{ version: '1.4.0' }, { version: '1.4.1', isYoung: true }])).toEqual({
+      comesOfAgeAt: '2026-06-03T23:00:00.000Z',
+      remainingMs: 255_600_000,
+    });
+  });
+});
+
+describe('getVersionAgeMs', () =>
+{
+  it.each([
+    { title: 'the time since the publish', publishedAt: '2026-05-31T23:00:00.000Z', ageMs: 3_600_000 },
+    { title: '0 for a publish that is still to come', publishedAt: '2026-06-01T05:00:00.000Z', ageMs: 0 },
+  ])('answers $title', ({ publishedAt, ageMs }) =>
+  {
+    expect(getVersionAgeMs(publishedAt, SPEC_NOW)).toBe(ageMs);
+  });
+});
+
+describe('formatTakenFrom', () =>
+{
+  const buildYoungVersion = (name: string, remainingHours: number): YoungVersion =>
+  {
+    const remainingMs = remainingHours * 3_600_000;
+
+    return {
+      name: packageNameSchema.parse(name),
+      version: versionSchema.parse('1.5.0'),
+      publishedAt: '2026-05-31T23:00:00.000Z',
+      reason: {
+        kind: 'too-young',
+        comesOfAgeAt: new Date(SPEC_NOW.getTime() + remainingMs).toISOString(),
+        remainingMs: remainingMs,
+        acceptanceRefusal: null,
+      },
+    };
+  };
+  const filePath = buildYoungVersion('file_path', 5);
+  const json = buildYoungVersion('json', 10);
+  const yaml = buildYoungVersion('yaml', 3);
+
+  it.each<{ title: string; youngVersions: YoungVersions; text: string; }>([
+    {
+      title: 'the version alone',
+      youngVersions: [filePath],
+      text: 'An install takes it from 2026-06-01T05:00:00.000Z, in 5 hours.',
+    },
+    {
+      title: 'the version and one below it',
+      youngVersions: [filePath, json],
+      text:
+        'An install takes it together with json 1.5.0, which is too young as well, from 2026-06-01T10:00:00.000Z, in 10 hours.',
+    },
+    {
+      title: 'others alone',
+      youngVersions: [yaml, json],
+      text:
+        'An install takes it together with yaml 1.5.0, json 1.5.0, which are too young, from 2026-06-01T10:00:00.000Z, in 10 hours.',
+    },
+  ])('says from when an install takes a version that waits for $title', ({ youngVersions, text }) =>
+  {
+    expect(formatTakenFrom(FILE_PATH, youngVersions)).toBe(text);
   });
 });
 

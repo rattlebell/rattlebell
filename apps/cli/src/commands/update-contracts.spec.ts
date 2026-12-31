@@ -26,6 +26,7 @@ import {
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecOfflineCommandContext,
+  publishSpecAgedPackage,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
@@ -585,6 +586,30 @@ describe('bell update --no-weaker-contracts', () =>
         fixedAdvisories: [{ name: 'json', version: '1.0.0', advisory: advisory }],
       },
     ]);
+  });
+
+  it('lets no farther young version in for the fix of an advisory it holds back, and says that it waits', async () =>
+  {
+    publishSpecAgedPackage('json', [
+      { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+      { version: '1.0.1', hoursAgo: 5 },
+      { version: '1.0.2', hoursAgo: 1 },
+    ]);
+    serveContracts('json', '1.0.0', 'kept');
+    serveContracts('json', '1.0.1', 'weak');
+    serveContracts('json', '1.0.2', 'kept');
+    lockJson('^1.0.0');
+
+    expect(getSpecValue(await runUpdate({ weakerContracts: false }))).toMatchObject({
+      changes: [],
+      heldBack: [{ tookVersion: '1.0.0', heldBackVersion: '1.0.1' }],
+      youngFixes: [],
+      waitingFixes: [{ name: 'json', version: '1.0.2', youngVersions: [{ name: 'json', version: '1.0.2' }] }],
+    });
+    expect(getSpecValue(await runUpdate())).toMatchObject({
+      changes: [{ tookVersion: '1.0.1' }],
+      youngFixes: [{ name: 'json', version: '1.0.1' }],
+    });
   });
 
   it('names a package it keeps at a yanked version, since the older one weakens a contract', async () =>

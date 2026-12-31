@@ -28,6 +28,7 @@ import {
   buildSpecManifest,
   buildSpecOfflineCommandContext,
   emptyInstallReport,
+  publishSpecAgedPackage,
   publishSpecPackage,
   resetSpecWorld,
   setSpecTarballFault,
@@ -38,7 +39,6 @@ import {
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { runSpecUpdate } from '../testing/project-updates.ts';
 import { updateCommand } from './update.ts';
 
@@ -342,11 +342,7 @@ describe('updateCommand', () =>
 
   it('reports the range the newest version outgrew after settling on the newest one old enough', async () =>
   {
-    specWorld.documents.push(buildSpecAgedPackageDocument({
-      name: 'json',
-      now: buildSpecCommandContext().now(),
-      versions: [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', hoursAgo: 1 }],
-    }));
+    publishSpecAgedPackage('json', [{ version: '1.0.0' }, { version: '2.0.0' }, { version: '3.0.0', hoursAgo: 1 }]);
     specWorld.manifest = { ...buildSpecManifest({ json: '^1.0.0' }), minimumReleaseAgeHours: 48 };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
     const updated = getSpecValue(await runUpdate(['json'], { latest: true }));
