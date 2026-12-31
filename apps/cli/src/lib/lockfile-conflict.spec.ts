@@ -85,7 +85,7 @@ describe('mergeLockfileConflict', () =>
     const theirs = JSON.stringify(buildLockfileDocument(specAppMacLockfile));
 
     expect(getSpecError(mergeLockfileConflict(file, conflict(ours, theirs))).message).toBe(
-      'bell cannot settle the merge conflict in rattlebell.lock. The two sides differ in toolchains or overrides.',
+      'bell cannot settle the merge conflict in rattlebell.lock. The two sides differ in more than their packages, such as in toolchains or overrides.',
     );
   });
 
