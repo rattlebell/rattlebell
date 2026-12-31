@@ -20,7 +20,9 @@ import type {
   BuildMode,
   BuildOutcome,
   BuildRun,
+  BuiltCrate,
   BuiltProgram,
+  CheckProofRun,
   ContractsOutcome,
   CrateAnswer,
   CrateFunctionsOutcome,
@@ -40,15 +42,17 @@ import type {
   SourcesRejected,
   StrengthOutcome,
   StrengthRun,
+  TakenCrate,
   TestAnswer,
   TestOutcome,
   TestRun,
   TestShard,
 } from './proof-system.ts';
 
-import { lstat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { stopSignals } from '@rattlebell/child-process/interrupt';
 import { compareVersions, versionSchema } from '@rattlebell/contract/versions';
@@ -60,6 +64,14 @@ import {
   readTestRefusal,
   toSourcesRejected,
 } from './cargo-rattle/build-answer.ts';
+import {
+  buildBuiltCrateError,
+  buildTakeOrders,
+  CRATE_TAKING_TOOL_FILE_NAME,
+  crateTakingToolIntegrity,
+  findNamedCrateFault,
+  TAKE_ORDERS_FILE_NAME,
+} from './cargo-rattle/built-crates.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
 import {
   addDocComments,
@@ -89,6 +101,7 @@ import {
   loadRecipeText,
   loadSourceTexts,
   loadToolText,
+  writeBuiltCrates,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
 import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
@@ -338,12 +351,112 @@ const checkIncludedFiles = async (params: {
   });
 };
 
+// The program that has the tool of the toolchain take built crates; null for a tool it was not written for, or a host
+// without it.
+const findCrateTakerPath = async (host: ToolHost, run: RunFolders): Promise<BellResult<string | null>> =>
+{
+  if (host.crateTakerPath === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const toolPath = join(run.toolchain.folderPath, CRATE_TAKING_TOOL_FILE_NAME);
+  const toolBytes = await attemptReadTolerating({
+    subject: 'the tool',
+    path: toolPath,
+    toleratedSystemCodes: ['ENOENT'],
+    read: () => readFile(toolPath),
+  });
+
+  if (!toolBytes.success)
+  {
+    return toolBytes;
+  }
+
+  const isKnownTool = toolBytes.value !== null && computeIntegrity(toolBytes.value) === crateTakingToolIntegrity;
+
+  return { success: true, value: isKnownTool ? host.crateTakerPath : null };
+};
+
+const NO_CRATE_TAKEN_LINE =
+  'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
+
+type CrateTaking = {
+  builtCrates: BuiltCrate[];
+  crateTakerPath: string;
+};
+
+// How the proof takes the built crates of the run; null where it was handed none, or can take none.
+const findCrateTaking = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  builtCrates: BuiltCrate[];
+}): Promise<BellResult<CrateTaking | null>> =>
+{
+  if (params.builtCrates.length === 0)
+  {
+    return { success: true, value: null };
+  }
+
+  const crateTakerPath = await findCrateTakerPath(params.host, params.run);
+
+  if (!crateTakerPath.success)
+  {
+    return crateTakerPath;
+  }
+
+  if (crateTakerPath.value === null)
+  {
+    params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
+
+    return { success: true, value: null };
+  }
+
+  return { success: true, value: { builtCrates: params.builtCrates, crateTakerPath: crateTakerPath.value } };
+};
+
+// Hands the built crates over to the project, and answers what starts the tool over them.
+const prepareCrateTaking = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  taking: CrateTaking;
+  prepared: PreparedProject;
+}): Promise<BellResult<string[]>> =>
+{
+  const { builtCrates, crateTakerPath } = params.taking;
+  const nameFault = findNamedCrateFault(params.prepared.toolProject, builtCrates);
+
+  if (nameFault !== null)
+  {
+    return { success: false, error: buildBuiltCrateError(nameFault) };
+  }
+
+  const { toolchainFolderPath, folders } = getToolPlaces(params.host, params.run);
+  const written = await writeBuiltCrates({
+    builtCrates: builtCrates,
+    orders: buildTakeOrders({
+      toolPath: joinToolPath(toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME),
+      builtCratesFolderPath: folders.builtCratesFolderPath,
+      builtCrates: builtCrates,
+    }),
+    folders: params.prepared.folders,
+  });
+
+  return written.success
+    ? {
+      success: true,
+      value: [crateTakerPath, joinToolPath(folders.builtCratesFolderPath, TAKE_ORDERS_FILE_NAME)],
+    }
+    : written;
+};
+
 type ProofRunOutcome = Omit<ProofOutcome, 'crates'> & DetailedProofOutcome;
 
 const runProof = async (params: {
   host: ToolHost;
   run: ProofRun;
   options: string[];
+  builtCrates: BuiltCrate[];
 }): Promise<BellResult<ProofRunOutcome>> =>
 {
   const bound = startRunBound(params.run.timeoutSeconds);
@@ -354,7 +467,13 @@ const runProof = async (params: {
   {
     return {
       success: true,
-      value: { crates: unsupportedAnswers, programs: [], findings: unknownFindings, proofInputDigest: null },
+      value: {
+        crates: unsupportedAnswers,
+        programs: [],
+        findings: unknownFindings,
+        proofInputDigest: null,
+        takenCrates: [],
+      },
     };
   }
 
@@ -363,6 +482,13 @@ const runProof = async (params: {
   if (proofKitError !== null)
   {
     return { success: false, error: proofKitError };
+  }
+
+  const taking = await findCrateTaking(params);
+
+  if (!taking.success)
+  {
+    return taking;
   }
 
   const prepared = await prepareProject(buildProofToolProject(params.run.project), params.run);
@@ -383,13 +509,30 @@ const runProof = async (params: {
         programs: [],
         findings: buildRejectedFindings(errors),
         proofInputDigest: proofInputDigest,
+        takenCrates: [],
       },
     };
   }
 
+  const takingCommand = taking.value === null
+    ? null
+    : await prepareCrateTaking({
+      host: params.host,
+      run: params.run,
+      taking: taking.value,
+      prepared: prepared.value,
+    });
+
+  if (takingCommand !== null && !takingCommand.success)
+  {
+    return takingCommand;
+  }
+
+  const handedCrates = taking.value?.builtCrates ?? [];
   const proof = await runReportingTool({
     host: params.host,
     run: params.run,
+    toolCommand: takingCommand?.value,
     toolArguments: ['prove', ...params.options],
     bound: bound,
     reportLine: (line) =>
@@ -425,6 +568,7 @@ const runProof = async (params: {
 
   const answers = readProofAnswers({
     toolProject: toolProject,
+    handedCrateNames: handedCrates.map((builtCrate) => builtCrate.name),
     end: proof.value.end,
     report: proof.value.report,
     check: check?.value ?? null,
@@ -442,9 +586,18 @@ const runProof = async (params: {
     return { ...program, filePath: join(folders.targetFolderPath, PROVED_PROGRAMS_PATH, crateName) };
   });
 
+  const takenCrates = handedCrates
+    .filter((builtCrate) => proof.value.report.findings.takenCrateNames.includes(builtCrate.name))
+    .map((builtCrate): TakenCrate => ({ name: builtCrate.name, version: builtCrate.version }));
+
   return {
     success: true,
-    value: { ...answers.value, programs: programs, proofInputDigest: proofInputDigest },
+    value: {
+      ...answers.value,
+      programs: programs,
+      proofInputDigest: handedCrates.length === 0 ? proofInputDigest : null,
+      takenCrates: takenCrates,
+    },
   };
 };
 
@@ -453,9 +606,14 @@ const NO_UNFOLD_OPTION = '--no-unfold';
 // Without its search for the values that break a goal, which the answer of a check does not hold either.
 const NO_VALUES_OPTION = '--no-values';
 
-const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
+const proveProject = async (host: ToolHost, run: CheckProofRun): Promise<BellResult<ProofOutcome>> =>
 {
-  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION, NO_VALUES_OPTION] });
+  const outcome = await runProof({
+    host: host,
+    run: run,
+    options: [NO_UNFOLD_OPTION, NO_VALUES_OPTION],
+    builtCrates: run.builtCrates ?? [],
+  });
 
   if (!outcome.success)
   {
@@ -472,7 +630,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
 const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>
 {
-  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION] });
+  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION], builtCrates: [] });
 
   if (!outcome.success)
   {

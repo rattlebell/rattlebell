@@ -10,6 +10,8 @@ export const createSpecProverJob = async (params: {
   rootName: ProverJob['rootName'];
   packages: Pick<CheckedPackage, 'name' | 'version' | 'tarball' | 'integrity'>[];
   toolchain: ProverJob['toolchain'];
+  // None when left out.
+  builtCrates?: ProverJob['builtCrates'];
   proofDeadlineMs: number;
 }): Promise<ProverJob> =>
 {
@@ -31,6 +33,7 @@ export const createSpecProverJob = async (params: {
     rootName: params.rootName,
     packages: packages,
     toolchain: params.toolchain,
+    builtCrates: params.builtCrates ?? [],
     workFolderPath: workFolderPath,
     proofDeadlineMs: params.proofDeadlineMs,
     timeoutSeconds: 3600,

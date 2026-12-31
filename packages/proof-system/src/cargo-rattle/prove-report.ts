@@ -105,7 +105,18 @@ const proveFinishedLineSchema = z.object({
 
 export type ProveEnd = z.output<typeof proveFinishedLineSchema>;
 
-const proveLineSchema = z.discriminatedUnion('reason', [goalLineSchema, toolErrorLineSchema, proveFinishedLineSchema]);
+// Written by take-crates.py for each crate that the proof took from built files.
+const crateTakenLineSchema = z.object({
+  reason: z.literal('crate-taken'),
+  crate: z.string(),
+});
+
+const proveLineSchema = z.discriminatedUnion('reason', [
+  goalLineSchema,
+  toolErrorLineSchema,
+  crateTakenLineSchema,
+  proveFinishedLineSchema,
+]);
 
 export type CrateFindingGoal = {
   kind: 'goal';
@@ -171,6 +182,7 @@ export type ProveFindings = {
   findingsByPackage: Map<PackageName, PackageFindings>;
   // With the warnings, as the tool counts.
   errorLineCount: number;
+  takenCrateNames: string[];
 };
 
 export type ProveReport = ToolReport<ProveFindings, ProveEnd>;
@@ -556,7 +568,7 @@ export const buildProveReportReader = (toolProject: ToolProject): ToolReportRead
 {
   return buildReportReader({
     schema: proveLineSchema,
-    noFindings: { findingsByPackage: new Map(), errorLineCount: 0 },
+    noFindings: { findingsByPackage: new Map(), errorLineCount: 0, takenCrateNames: [] },
     readLine: (findings, line): ProveLineEffect =>
     {
       switch (line.reason)
@@ -565,6 +577,11 @@ export const buildProveReportReader = (toolProject: ToolProject): ToolReportRead
           return takeGoalLine({ toolProject: toolProject, findings: findings, line: line });
         case 'error':
           return takeErrorLine({ toolProject: toolProject, findings: findings, line: line });
+        case 'crate-taken':
+          return {
+            kind: 'found',
+            findings: { ...findings, takenCrateNames: [...findings.takenCrateNames, line.crate] },
+          };
         case 'prove-finished':
           return { kind: 'ended', end: line };
       }

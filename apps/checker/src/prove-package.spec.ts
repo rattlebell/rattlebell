@@ -83,6 +83,7 @@ const proveSpecPackages = async (params: {
             programs: programs,
             findings: { entries: [], isComplete: true },
             proofInputDigest: null,
+            takenCrates: [],
           },
         };
       },

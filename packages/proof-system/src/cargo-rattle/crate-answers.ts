@@ -179,6 +179,8 @@ type ProofJudgement = ProofJudgementUndecided | ProofJudgementProved | ProofJudg
 
 export type FinishedProof = ProveReportRun & {
   toolProject: ToolProject;
+  // The built crates the proof was to take.
+  handedCrateNames: CrateName[];
   // The check that ran after a proof that could not read an included file; null where the proof read each.
   check: CheckRun | null;
   // Fails with the cause for which the record cannot be read.
@@ -237,6 +239,22 @@ const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string 
   return null;
 };
 
+// A proof that took other crates than it was handed is not the one that was asked for.
+const findTakingFault = (handedCrateNames: string[], takenCrateNames: string[]): string | null =>
+{
+  const handedNames = new Set(handedCrateNames);
+  const takenNames = new Set(takenCrateNames);
+  const leftNames = [...handedNames.difference(takenNames)];
+  const foreignNames = [...takenNames.difference(handedNames)];
+
+  if (leftNames.length > 0)
+  {
+    return `it did not take the built crates ${leftNames.join(', ')}`;
+  }
+
+  return foreignNames.length > 0 ? `it took ${foreignNames.join(', ')}, which nobody handed it as built` : null;
+};
+
 const judgeProvedEnd = (proof: FinishedProof, end: ProveEnd): ProofJudgementUndecided | ProofJudgementProved =>
 {
   if (end.exit_status !== 0 || proof.report.findings.findingsByPackage.size > 0 || (end.errors_found ?? 0) > 0)
@@ -247,6 +265,13 @@ const judgeProvedEnd = (proof: FinishedProof, end: ProveEnd): ProofJudgementUnde
   if (end.alone.length > 0)
   {
     return buildNoVerdictJudgement(`cargo-rattle proved ${end.alone.join(', ')} alone, as a part of no program`);
+  }
+
+  const takingFault = findTakingFault(proof.handedCrateNames, proof.report.findings.takenCrateNames);
+
+  if (takingFault !== null)
+  {
+    return buildNoVerdictJudgement(`cargo-rattle says proved, but ${takingFault}`);
   }
 
   const recordFault = proof.record.success
@@ -300,13 +325,24 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     case 'timed_out':
       return { kind: 'undecided', answer: buildTimedOutAnswer(TOOL_STEP_TIMEOUT_SECONDS) };
     case 'refused':
-      if (end.exit_status === REFUSED_EXIT_STATUS && findings.findingsByPackage.size > 0)
+      // The verdict of the whole program alone vouches for built files, and a refused proof has none. So the cause may be
+      // a taken crate, and no fault of the project.
+      if (
+        end.exit_status === REFUSED_EXIT_STATUS && findings.findingsByPackage.size > 0
+        && proof.handedCrateNames.length === 0
+      )
       {
         return { kind: 'refused', end: end };
       }
   }
 
-  return buildNoVerdictJudgement(`${endText} with the verdict ${end.verdict}: ${end.message ?? proof.lastErrorLine}`);
+  const verdictText = `${endText} with the verdict ${end.verdict}: ${end.message ?? proof.lastErrorLine}`;
+
+  return buildNoVerdictJudgement(
+    proof.handedCrateNames.length === 0
+      ? verdictText
+      : `${verdictText}, and it was handed the built crates ${proof.handedCrateNames.join(', ')}`,
+  );
 };
 
 const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAnswer[] =>

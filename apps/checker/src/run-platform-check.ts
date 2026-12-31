@@ -188,6 +188,7 @@ const prepareProverInput = async (params: {
         integrities: params.check.toolchain.integrities,
         folderPath: params.toolchainFolderPath,
       },
+      builtCrates: [],
       workFolderPath: paths.workFolderPath,
       proofDeadlineMs: params.check.deadlines.proofDeadlineMs,
       timeoutSeconds: params.check.run.environment.timeoutSeconds,

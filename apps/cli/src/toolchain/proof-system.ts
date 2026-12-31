@@ -210,6 +210,7 @@ const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
         pythonPath: params.route.pythonPath,
         pathVariable: params.env['PATH'] ?? '',
         containerFolders: null,
+        crateTakerPath: null,
         startTool: (tool) => startNativeTool({ ...tool, forwardedSignals: stopSignals }),
       };
     case 'container':
@@ -217,6 +218,7 @@ const buildToolHost = (params: RouteProofSystemParams): ToolHost =>
         pythonPath: compilerImage.pythonPath,
         pathVariable: compilerImage.pathVariable,
         containerFolders: compilerContainerFolders,
+        crateTakerPath: null,
         startTool: buildContainerToolStart({ ...params, route: params.route }),
       };
   }

@@ -12,9 +12,9 @@ import { decideProverReport, parseProverReport } from './prover-job.ts';
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } };
 
-const buildReportLine = (report: { answer: unknown; programs?: unknown; }): string =>
+const buildReportLine = (report: { answer: unknown; programs?: unknown; takenCrates?: unknown; }): string =>
 {
-  return JSON.stringify({ programs: [], ...report });
+  return JSON.stringify({ programs: [], takenCrates: [], ...report });
 };
 
 const buildReportedPrograms = (...names: string[]): unknown[] =>
@@ -26,7 +26,11 @@ describe('parseProverReport', () =>
 {
   it.each<CheckAnswer>([acceptedAnswer, timedOutAnswer])('reads the one line of an answer that is $state', (answer) =>
   {
-    expect(parseProverReport([buildReportLine({ answer: answer })])).toEqual({ answer: answer, programs: [] });
+    expect(parseProverReport([buildReportLine({ answer: answer })])).toEqual({
+      answer: answer,
+      programs: [],
+      takenCrates: [],
+    });
   });
 
   it('reads the proved programs beside an accepted answer', () =>
@@ -36,6 +40,7 @@ describe('parseProverReport', () =>
     expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, programs: programs })])).toEqual({
       answer: acceptedAnswer,
       programs: programs,
+      takenCrates: [],
     });
   });
 
@@ -45,10 +50,11 @@ describe('parseProverReport', () =>
     const line = JSON.stringify({
       answer: { ...acceptedAnswer, provenance: provenance },
       programs: [],
+      takenCrates: [],
       provenance: provenance,
     });
 
-    expect(parseProverReport([line])).toEqual({ answer: acceptedAnswer, programs: [] });
+    expect(parseProverReport([line])).toEqual({ answer: acceptedAnswer, programs: [], takenCrates: [] });
   });
 
   it.each([
@@ -104,6 +110,7 @@ describe('parseProverReport', () =>
         cause: { kind: 'no-verdict', message: `the prover process ${testCase.reason}` },
       },
       programs: [],
+      takenCrates: [],
     };
 
     expect(parseProverReport(testCase.stdoutLines)).toEqual(expected);
@@ -169,6 +176,6 @@ describe('decideProverReport', () =>
       timeoutSeconds: 3600,
     });
 
-    expect(report).toEqual({ answer: testCase.answer, programs: [] });
+    expect(report).toEqual({ answer: testCase.answer, programs: [], takenCrates: [] });
   });
 });

@@ -298,7 +298,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
 
-    expect(report.findings).toEqual({ findingsByPackage: new Map(), errorLineCount: 1 });
+    expect(report.findings).toEqual({ findingsByPackage: new Map(), errorLineCount: 1, takenCrateNames: [] });
   });
 
   it('keeps each error of a crate in the order the tool names them', () =>
