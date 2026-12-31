@@ -1,8 +1,8 @@
 {
   "name": "rattlebell-vscode",
   "displayName": "rattlebell",
-  "version": "0.1.0",
-  "description": "Completion, checks, and hints for rattlebell.json, the manifest of a package of the language Rattle.",
+  "version": "0.2.0",
+  "description": "Completion and checks for rattlebell.json, the manifest of a package of the language Rattle, and bell in the editor: commands, tasks, Test Explorer, and findings in Problems.",
   "publisher": "rattlebell",
   "keywords": [
     "rattle",
@@ -31,8 +31,7 @@
   "main": "./extension.cjs",
   "activationEvents": [
     "onLanguage:json",
-    "onLanguage:jsonc",
-    "onTaskType:rattlebell-project"
+    "onLanguage:jsonc"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

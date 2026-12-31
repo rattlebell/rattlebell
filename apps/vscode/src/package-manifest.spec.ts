@@ -82,9 +82,9 @@ it('contributes each setting the extension reads', () =>
   });
 });
 
-it('offers the project tasks even before a manifest is open', () =>
+// VS Code derives the activation event onTaskType from this definition, so activationEvents does not list it.
+it('declares each option of a project task the extension reads', () =>
 {
-  expect(manifest.activationEvents).toContain(`onTaskType:${PROJECT_TASK_TYPE}`);
   expect(manifest.contributes.taskDefinitions).toMatchObject([{
     type: PROJECT_TASK_TYPE,
     required: ['action'],
