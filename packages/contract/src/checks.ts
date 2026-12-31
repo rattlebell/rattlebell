@@ -18,7 +18,7 @@ import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolch
 import { packageNameSchema, programNameSchema } from './names.ts';
 import { hasUniqueNames } from './unique-texts.ts';
 import { versionIdentitySchema } from './version-identity.ts';
-import { integritySchema, versionSchema } from './versions.ts';
+import { integritySchema, sizedIntegritySchema, versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, in a fresh task per check, by a proof with one compiler. It reads
 // apart from the proof a publisher declares, which nobody verifies. A version has at most one check per compiler: a
@@ -272,9 +272,17 @@ export const checkResultDocumentSchema = buildClosedSchema(
     // The other proved programs of the version, whose files the checker could not save, such as one above
     // PACKAGE_PROGRAM_MAX_BYTES. Absent where it saved each.
     unsavedPrograms: z.array(programNameSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT).optional(),
+    // The document of the artifact entry of an accepted version, at the key of buildPlatformCheckArtifactEntryKey. The
+    // checker saves every file of the entry before it. Absent where it saved none.
+    artifactEntry: sizedIntegritySchema.optional(),
   }),
 ).superRefine((document, context) =>
 {
+  if (document.artifactEntry !== undefined && document.answer.state !== 'accepted')
+  {
+    context.addIssue('an artifact entry stands beside an answer that is not accepted');
+  }
+
   const programs = [
     ...document.programs ?? [],
     ...(document.unsavedPrograms ?? []).map((name) => ({ name: name })),
@@ -310,23 +318,27 @@ export const platformCheckResultFolderSchema = z.string()
 
 export type PlatformCheckResultFolder = z.infer<typeof platformCheckResultFolderSchema>;
 
-// The key of the result document of one checker task in the results bucket.
-export const buildPlatformCheckResultKey = (params: {
+// What names the one folder of the results bucket a checker task writes to.
+export type PlatformCheckTask = {
   resultFolder: PlatformCheckResultFolder;
   callerId: PlatformCheckCallerId;
-}): string =>
+};
+
+export const buildPlatformCheckObjectKey = (task: PlatformCheckTask, path: string): string =>
 {
-  return `${params.resultFolder}/${params.callerId}/result.json`;
+  return `${task.resultFolder}/${task.callerId}/${path}`;
+};
+
+// The key of the result document of one checker task in the results bucket.
+export const buildPlatformCheckResultKey = (task: PlatformCheckTask): string =>
+{
+  return buildPlatformCheckObjectKey(task, 'result.json');
 };
 
 // The key of one proved program beside that document.
-export const buildPlatformCheckProgramKey = (params: {
-  resultFolder: PlatformCheckResultFolder;
-  callerId: PlatformCheckCallerId;
-  programName: ProgramName;
-}): string =>
+export const buildPlatformCheckProgramKey = (params: PlatformCheckTask & { programName: ProgramName; }): string =>
 {
-  return `${params.resultFolder}/${params.callerId}/programs/${params.programName}`;
+  return buildPlatformCheckObjectKey(params, `programs/${params.programName}`);
 };
 
 // A path below the origin of the registry, never one that names another host. A query may follow it. A released bell

@@ -265,6 +265,7 @@ describe('checkResultDocumentSchema', () =>
 {
   const document = { ...checkIdentity, formatVersion: 2, provenance: provenance, answer: acceptedAnswer };
   const program = { name: 'serve', integrity: SPEC_COMPILER_INTEGRITY, sizeBytes: 79_720 };
+  const artifactEntry = { integrity: SPEC_COMPILER_INTEGRITY, sizeBytes: 9000 };
 
   it.each([acceptedAnswer, refusedAnswer, undecidedAnswer, uncheckableAnswer])(
     'keeps a document of the answer $state',
@@ -285,7 +286,22 @@ describe('checkResultDocumentSchema', () =>
     expect(checkResultDocumentSchema.parse(documentWithPrograms)).toEqual(documentWithPrograms);
   });
 
+  it('keeps the artifact entry of an accepted version', () =>
+  {
+    const documentWithEntry = { ...document, artifactEntry: artifactEntry };
+
+    expect(checkResultDocumentSchema.parse(documentWithEntry)).toEqual(documentWithEntry);
+  });
+
   it.each([
+    {
+      case: 'an artifact entry beside a refusal',
+      document: { ...document, answer: refusedAnswer, artifactEntry: artifactEntry },
+    },
+    {
+      case: 'a field of the artifact entry it does not know',
+      document: { ...document, artifactEntry: { ...artifactEntry, key: '3c'.repeat(32) } },
+    },
     { case: 'a program beside a refusal', document: { ...document, answer: refusedAnswer, programs: [program] } },
     {
       case: 'an unsaved program beside a refusal',
@@ -421,12 +437,15 @@ describe('checkResultDocumentSchema', () =>
       },
     },
     {
-      case: 'assumed functions and programs',
+      case: 'assumed functions, programs, and an artifact entry',
       answer: {
         state: 'accepted',
         cause: { kind: 'proved', assumed: { functionNames: longestNames, isComplete: false } },
       },
-      fields: { programs: longestPrograms },
+      fields: {
+        programs: longestPrograms,
+        artifactEntry: { ...artifactEntry, sizeBytes: Number.MAX_SAFE_INTEGER },
+      },
     },
     {
       case: 'unsupported settings',
