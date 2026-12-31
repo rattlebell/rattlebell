@@ -1,11 +1,15 @@
 import type { ArtifactEntryInputs } from '@rattlebell/contract/artifact-entry';
+import type { CrateName } from '@rattlebell/contract/names';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { artifactEntryKeySchema } from '@rattlebell/contract/artifact-entry';
 import {
   brokenArtifactEntryInputs,
+  buildInputsWithCrate,
+  buildInputsWithInternalDependencies,
+  buildInputsWithUnknownFields,
   specArtifactEntryInputs,
-  specInternalCrateName,
+  specPackageBelow,
 } from '@rattlebell/contract/artifact-entry.fixtures';
 import {
   buildSpecAnthropicCompiler,
@@ -23,7 +27,6 @@ import { computeArtifactEntryKey } from './artifact-entry-key.ts';
 const specKey = computeArtifactEntryKey('proof', specArtifactEntryInputs);
 
 const stringsName = packageNameSchema.parse('acme__strings');
-const belowEntry = { version: versionSchema.parse('0.4.1'), key: artifactEntryKeySchema.parse('1a'.repeat(32)) };
 
 type Provenance = ArtifactEntryInputs['provenance'];
 
@@ -52,7 +55,7 @@ const provenanceChanges: Record<keyof Provenance, Partial<Provenance>[]> = {
   proofKitIntegrity: [{ proofKitIntegrity: buildSpecIntegrity('x') }],
 };
 
-const renameCrate = (name: string): ReturnType<typeof crateNameSchema.parse> =>
+const renameCrate = (name: CrateName): CrateName =>
 {
   return crateNameSchema.parse(name.replace('acme__http', 'acme__https'));
 };
@@ -75,24 +78,11 @@ const inputChanges: Record<keyof ArtifactEntryInputs, InputChange[]> = {
   {
     return { provenance: { ...specArtifactEntryInputs.provenance, ...change } };
   }),
-  crates: [
-    {
-      crates: [
-        ...specArtifactEntryInputs.crates,
-        { name: crateNameSchema.parse('acme__http___wire'), dependencyNames: [] },
-      ],
-    },
-    {
-      crates: specArtifactEntryInputs.crates.map((crate) =>
-      {
-        return crate.name === specInternalCrateName ? { ...crate, dependencyNames: [stringsName] } : crate;
-      }),
-    },
-  ],
+  crates: [buildInputsWithCrate('acme__http___wire'), buildInputsWithInternalDependencies([stringsName])],
   packagesBelow: [
-    { [stringsName]: { ...belowEntry, version: versionSchema.parse('0.4.2') } },
-    { [stringsName]: { ...belowEntry, key: artifactEntryKeySchema.parse('4d'.repeat(32)) } },
-    { [packageNameSchema.parse('acme__json')]: belowEntry },
+    { [stringsName]: { ...specPackageBelow, version: versionSchema.parse('0.4.2') } },
+    { [stringsName]: { ...specPackageBelow, key: artifactEntryKeySchema.parse('4d'.repeat(32)) } },
+    { [packageNameSchema.parse('acme__json')]: specPackageBelow },
   ].map((change) => ({ packagesBelow: { ...specArtifactEntryInputs.packagesBelow, ...change } })),
   generation: [{ generation: 2 }],
 };
@@ -185,28 +175,7 @@ describe('computeArtifactEntryKey', () =>
 
   it('answers the same key with values beside the inputs that are none, at every depth', () =>
   {
-    const extras = {
-      folderPath: '/home/somebody/project',
-      toolchainPath: '/opt/toolchain',
-      threadCount: 8,
-      startedAt: '2026-12-21T09:00:00.000Z',
-    };
-    const inputs = {
-      ...specArtifactEntryInputs,
-      ...extras,
-      compiler: { ...specArtifactEntryInputs.compiler, ...extras },
-      provenance: {
-        ...specArtifactEntryInputs.provenance,
-        ...extras,
-        proofSystem: { ...specArtifactEntryInputs.provenance.proofSystem, ...extras },
-      },
-      crates: specArtifactEntryInputs.crates.map((crate) => ({ ...crate, ...extras })),
-      packagesBelow: Object.fromEntries(
-        Object.entries(specArtifactEntryInputs.packagesBelow).map(([name, entry]) => [name, { ...entry, ...extras }]),
-      ),
-    };
-
-    expect(computeArtifactEntryKey('proof', inputs)).toBe(specKey);
+    expect(computeArtifactEntryKey('proof', buildInputsWithUnknownFields())).toBe(specKey);
   });
 
   it.each(brokenArtifactEntryInputs)('throws for inputs where $message', (testCase) =>

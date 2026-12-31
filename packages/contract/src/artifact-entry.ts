@@ -1,28 +1,25 @@
 import { z } from 'zod';
 
 import type { Result } from './errors.ts';
-import type { CrateName, LibraryCrateName, PackageName } from './names.ts';
+import type { CrateName, LibraryCrateName } from './names.ts';
 
+import { buildBoundedListSchema, buildBoundedRecordSchema } from './bounded-collections.ts';
 import { checkIdentitySchema, checkProvenanceSchema } from './checks.ts';
-import { compilerTargets } from './compiler-targets.ts';
-import { compilerDistributionNames } from './compilers.ts';
+import { knownCompilerMarkerSchema } from './compilers.ts';
 import { formatInvalidFields } from './errors.ts';
 import { parseJsonText } from './json-text.ts';
-import { buildKnownListSchema } from './known-values.ts';
+import { buildKnownKindListSchema, buildUnknownNameSchema } from './known-values.ts';
 import {
   ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT,
+  ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT,
+  ARTIFACT_ENTRY_CRATE_MAX_COUNT,
   ARTIFACT_ENTRY_MAX_BYTES,
+  ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
   ARTIFACT_ENTRY_PACKED_MAX_BYTES,
   ARTIFACT_ENTRY_PLAIN_MAX_BYTES,
 } from './limits.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
-import {
-  crateNameSchema,
-  internalCrateNameSchema,
-  listPackageNames,
-  packageNameSchema,
-  splitInternalCrateName,
-} from './names.ts';
+import { crateNameSchema, isCrateOfPackage, listPackageNames, packageNameSchema } from './names.ts';
 import { hasUniqueTexts } from './unique-texts.ts';
 import { integritySchema, sha256HexDigestExpression, sizedIntegritySchema, versionSchema } from './versions.ts';
 
@@ -68,15 +65,6 @@ export const artifactEntryKeySchema = z.string().regex(sha256HexDigestExpression
 
 export type ArtifactEntryKey = z.infer<typeof artifactEntryKeySchema>;
 
-const isCrateOfPackage = (crateName: CrateName, packageName: PackageName): boolean =>
-{
-  const internalCrateName = internalCrateNameSchema.safeParse(crateName);
-
-  return internalCrateName.success
-    ? splitInternalCrateName(internalCrateName.data).packageName === packageName
-    : crateName === packageName;
-};
-
 // All the key of an entry covers beside its format and its kind. What changes no artifact is none of them, such as a
 // folder or the number of threads.
 export const artifactEntryInputsSchema = checkIdentitySchema.extend({
@@ -90,9 +78,18 @@ export const artifactEntryInputsSchema = checkIdentitySchema.extend({
   }),
   // The main crate and every internal one, also one the main crate does not reach, so the package has one key whether it
   // is the root of a project or stands below another package. No program below bins/: no package can depend on one.
-  crates: z.array(z.object({ name: crateNameSchema, dependencyNames: z.array(crateNameSchema) })),
+  crates: buildBoundedListSchema(
+    ARTIFACT_ENTRY_CRATE_MAX_COUNT,
+    z.array(z.object({
+      name: crateNameSchema,
+      dependencyNames: buildBoundedListSchema(ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT, z.array(crateNameSchema)),
+    })),
+  ),
   // Every package below the version, not only its direct dependencies, each with the key of its own entry.
-  packagesBelow: z.record(packageNameSchema, z.object({ version: versionSchema, key: artifactEntryKeySchema })),
+  packagesBelow: buildBoundedRecordSchema(
+    ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
+    z.record(packageNameSchema, z.object({ version: versionSchema, key: artifactEntryKeySchema })),
+  ),
   // Raised by hand to retire every entry at once, as for a change of the artifacts that no other input names.
   generation: z.number().int().positive(),
 }).superRefine((inputs, context) =>
@@ -144,12 +141,7 @@ const artifactSchema = z.object({
   packed: listedArchiveSchema,
 });
 
-type Artifact = z.infer<typeof artifactSchema>;
-
-const VALUE_NAME_MAX_LENGTH = 64;
-
-// What a document can call a value of a closed set, known to this reader or not. Never a path.
-const valueNameSchema = z.string().max(VALUE_NAME_MAX_LENGTH).regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/u);
+export type Artifact = z.infer<typeof artifactSchema>;
 
 const sumSizeBytes = (artifacts: Artifact[], form: 'plain' | 'packed'): number =>
 {
@@ -157,15 +149,13 @@ const sumSizeBytes = (artifacts: Artifact[], form: 'plain' | 'packed'): number =
 };
 
 // The form of a document this reader knows. It drops each field and each artifact of a kind it does not know.
-export const artifactEntrySchema = z.object({
+const artifactEntrySchema = z.object({
   formatVersion: z.literal(ARTIFACT_ENTRY_FORMAT_VERSION),
   kind: z.enum(artifactEntryKinds),
   key: artifactEntryKeySchema,
   // In plain form, so a person can tell what an entry stands for.
   inputs: artifactEntryInputsSchema,
-  artifacts: z.array(z.looseObject({ kind: valueNameSchema }))
-    .max(ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT)
-    .pipe(buildKnownListSchema({ entry: artifactSchema, marker: artifactSchema.pick({ kind: true }) })),
+  artifacts: buildKnownKindListSchema({ entry: artifactSchema, maxCount: ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT }),
 }).transform((entry, context) =>
 {
   // No refinement, since zod runs one over a document with a malformed field too, whose artifacts are not parsed yet.
@@ -196,22 +186,18 @@ export const artifactEntrySchema = z.object({
 
 export type ArtifactEntry = z.infer<typeof artifactEntrySchema>;
 
-const buildUnknownNameSchema = (knownNames: readonly string[]): z.ZodType<string> =>
-{
-  return valueNameSchema.refine((name) => !knownNames.includes(name));
-};
-
-// Each names one well-formed value this reader does not know, as a newer writer states it. A malformed value is none, so
-// it never passes for a newer one.
+// Each names one well-formed value this reader does not know, as a newer writer states it.
 const unknownEntrySchema = z.union([
   z.object({
     formatVersion: z.number().int().positive().refine((version) => version !== ARTIFACT_ENTRY_FORMAT_VERSION),
   }),
   z.object({ kind: buildUnknownNameSchema(artifactEntryKinds) }),
-  z.object({
-    inputs: z.object({ compiler: z.object({ distribution: buildUnknownNameSchema(compilerDistributionNames) }) }),
+  ...Object.entries(knownCompilerMarkerSchema.shape).map(([fieldName, fieldSchema]) =>
+  {
+    return z.object({
+      inputs: z.object({ compiler: z.object({ [fieldName]: buildUnknownNameSchema(fieldSchema.options) }) }),
+    });
   }),
-  z.object({ inputs: z.object({ compiler: z.object({ target: buildUnknownNameSchema(compilerTargets) }) }) }),
 ]);
 
 type MissingArtifact = Pick<Artifact, 'crateName' | 'kind'>;
@@ -273,7 +259,7 @@ export const parseArtifactEntry = (text: string): Result<ArtifactEntry, Artifact
 
   if (!entry.success)
   {
-    // The first fault alone, since a document within its bound can hold a hundred thousand of them.
+    // The first fault alone, since a document within its counts can still hold thousands of them.
     return {
       success: false,
       error: { kind: 'malformed', message: formatInvalidFields(entry.error.issues.slice(0, 1)) },

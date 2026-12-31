@@ -6,18 +6,13 @@ import { dependencyCombinationSchema } from '@rattlebell/contract/checks';
 import { collectResults, formatInvalidFields } from '@rattlebell/contract/errors';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
-import { hasUniqueTexts } from '@rattlebell/contract/unique-texts';
+import { hasUniqueNames, hasUniqueTexts } from '@rattlebell/contract/unique-texts';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { KeptPackageRecord } from './kept-programs.ts';
 
 import { loadJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 import { requestedProgramsSchema } from './kept-programs.ts';
-
-const haveDistinctNames = (entries: { name: string; }[]): boolean =>
-{
-  return hasUniqueTexts(entries.map((entry) => entry.name));
-};
 
 const exportedPackageSchema = z.strictObject({
   registryUrl: z.string().refine((url) => findRegistryOrigin(url) === url, 'expected a registry origin'),
@@ -32,7 +27,7 @@ const exportedPackageSchema = z.strictObject({
     name: programNameSchema,
     origin: z.enum(['proved', 'built']),
     integrity: integritySchema,
-  })).min(1).refine(haveDistinctNames, 'a command name is repeated'),
+  })).min(1).refine(hasUniqueNames, 'a command name is repeated'),
 }).refine(({ requestedPrograms, programs }) =>
 {
   // A named program can have gone away since the request, while the others are still kept.
@@ -43,7 +38,7 @@ const exportedPackageSchema = z.strictObject({
 
 const programExportSchema = z.strictObject({
   formatVersion: z.literal(1),
-  packages: z.array(exportedPackageSchema).refine(haveDistinctNames, 'a package name is repeated'),
+  packages: z.array(exportedPackageSchema).refine(hasUniqueNames, 'a package name is repeated'),
 });
 
 export type ExportedPackage = z.infer<typeof exportedPackageSchema>;

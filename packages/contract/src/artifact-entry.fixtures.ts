@@ -1,5 +1,5 @@
-import type { ArtifactEntry, ArtifactEntryInputs, ArtifactKind } from './artifact-entry.ts';
-import type { CrateName } from './names.ts';
+import type { Artifact, ArtifactEntry, ArtifactEntryInputs, ArtifactKind } from './artifact-entry.ts';
+import type { CrateName, PackageName } from './names.ts';
 
 import {
   ARTIFACT_ENTRY_FORMAT_VERSION,
@@ -10,9 +10,16 @@ import {
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { buildSpecIntegrity, specIntegrities } from './listed-toolchains.fixtures.ts';
 import { crateNameSchema } from './names.ts';
+import { versionSchema } from './versions.ts';
 
 export const specMainCrateName = crateNameSchema.parse('acme__http');
 export const specInternalCrateName = crateNameSchema.parse('acme__http___codec');
+
+// The one of acme__strings.
+export const specPackageBelow: ArtifactEntryInputs['packagesBelow'][PackageName] = {
+  version: versionSchema.parse('0.4.1'),
+  key: artifactEntryKeySchema.parse('1a'.repeat(32)),
+};
 
 // acme__http 1.2.0 with its internal crate codec, above acme__strings and core_text.
 export const specArtifactEntryInputs: ArtifactEntryInputs = artifactEntryInputsSchema.parse({
@@ -26,13 +33,13 @@ export const specArtifactEntryInputs: ArtifactEntryInputs = artifactEntryInputsS
     { name: specInternalCrateName, dependencyNames: [] },
   ],
   packagesBelow: {
-    acme__strings: { version: '0.4.1', key: '1a'.repeat(32) },
+    acme__strings: specPackageBelow,
     core_text: { version: '2.0.1', key: '2b'.repeat(32) },
   },
   generation: 1,
 });
 
-export const buildSpecArtifact = (crateName: CrateName, kind: ArtifactKind): ArtifactEntry['artifacts'][number] =>
+export const buildSpecArtifact = (crateName: CrateName, kind: ArtifactKind): Artifact =>
 {
   return {
     crateName: crateName,
@@ -43,25 +50,52 @@ export const buildSpecArtifact = (crateName: CrateName, kind: ArtifactKind): Art
 };
 
 // Holds the required artifacts alone.
-export const specArtifactEntry: ArtifactEntry = {
-  formatVersion: ARTIFACT_ENTRY_FORMAT_VERSION,
-  kind: 'proof',
-  key: artifactEntryKeySchema.parse('3c'.repeat(32)),
-  inputs: specArtifactEntryInputs,
-  artifacts: specArtifactEntryInputs.crates.flatMap((crate) =>
-  {
-    return requiredArtifactKinds.proof.map((kind) => buildSpecArtifact(crate.name, kind));
-  }),
+export const buildSpecArtifactEntry = (inputs: ArtifactEntryInputs): ArtifactEntry =>
+{
+  return {
+    formatVersion: ARTIFACT_ENTRY_FORMAT_VERSION,
+    kind: 'proof',
+    key: artifactEntryKeySchema.parse('3c'.repeat(32)),
+    inputs: inputs,
+    artifacts: inputs.crates.flatMap((crate) =>
+    {
+      return requiredArtifactKinds.proof.map((kind) => buildSpecArtifact(crate.name, kind));
+    }),
+  };
 };
 
-const [mainCrate, internalCrate] = specArtifactEntryInputs.crates;
+export const specArtifactEntry = buildSpecArtifactEntry(specArtifactEntryInputs);
 
-if (mainCrate === undefined || internalCrate === undefined)
+// No input of a key and no field of the format.
+export const specUnknownFields = {
+  folderPath: '/home/somebody/project',
+  toolchainPath: '/opt/toolchain',
+  threadCount: 8,
+  startedAt: '2026-12-21T09:00:00.000Z',
+};
+
+// The sample inputs with the unknown fields in each object, at every depth.
+export const buildInputsWithUnknownFields = (): ArtifactEntryInputs =>
 {
-  throw new Error('The sample package has two crates.');
-}
+  const { compiler, provenance, crates, packagesBelow } = specArtifactEntryInputs;
 
-const buildInputsWithCrate = (name: string): ArtifactEntryInputs =>
+  return {
+    ...specArtifactEntryInputs,
+    ...specUnknownFields,
+    compiler: { ...compiler, ...specUnknownFields },
+    provenance: {
+      ...provenance,
+      ...specUnknownFields,
+      proofSystem: { ...provenance.proofSystem, ...specUnknownFields },
+    },
+    crates: crates.map((crate) => ({ ...crate, ...specUnknownFields })),
+    packagesBelow: Object.fromEntries(
+      Object.entries(packagesBelow).map(([name, entry]) => [name, { ...entry, ...specUnknownFields }]),
+    ),
+  };
+};
+
+export const buildInputsWithCrate = (name: string): ArtifactEntryInputs =>
 {
   return {
     ...specArtifactEntryInputs,
@@ -69,14 +103,16 @@ const buildInputsWithCrate = (name: string): ArtifactEntryInputs =>
   };
 };
 
-const buildInputsWithInternalDependencies = (dependencyNames: string[]): ArtifactEntryInputs =>
+export const buildInputsWithInternalDependencies = (dependencyNames: string[]): ArtifactEntryInputs =>
 {
   return {
     ...specArtifactEntryInputs,
-    crates: [
-      mainCrate,
-      { ...internalCrate, dependencyNames: dependencyNames.map((name) => crateNameSchema.parse(name)) },
-    ],
+    crates: specArtifactEntryInputs.crates.map((crate) =>
+    {
+      return crate.name === specInternalCrateName
+        ? { ...crate, dependencyNames: dependencyNames.map((name) => crateNameSchema.parse(name)) }
+        : crate;
+    }),
   };
 };
 
@@ -85,7 +121,10 @@ export const brokenArtifactEntryInputs: { message: string; inputs: ArtifactEntry
   { message: 'two crates have one name', inputs: buildInputsWithCrate(specInternalCrateName) },
   {
     message: 'the main crate of the package is missing',
-    inputs: { ...specArtifactEntryInputs, crates: [internalCrate] },
+    inputs: {
+      ...specArtifactEntryInputs,
+      crates: specArtifactEntryInputs.crates.filter((crate) => crate.name !== specMainCrateName),
+    },
   },
   {
     message: 'the package stands below itself',

@@ -98,6 +98,13 @@ export const ARTIFACT_ENTRY_MAX_BYTES = 1024 * 1024;
 // Every artifact a document lists, the ones of a kind the reader does not know included. The 264 above leave room for
 // kinds to come.
 export const ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT = 512;
+// The main crate and the internal ones, since the check of a published package refuses more.
+export const ARTIFACT_ENTRY_CRATE_MAX_COUNT = PACKAGE_INTERNAL_CRATE_MAX_COUNT + 1;
+// The dependencies of one crate: the ones of the manifest and the internal crates beside it.
+export const ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT = MANIFEST_DEPENDENCY_MAX_COUNT
+  + PACKAGE_INTERNAL_CRATE_MAX_COUNT;
+// Every package below the version, the count ARTIFACT_ENTRY_MAX_BYTES has room for.
+export const ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT = 4000;
 // All artifacts of one entry together, plain and packed. The largest package measured in December 2026 has 361 MB, packed
 // 36 MB; a small one packs only to a quarter.
 export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 2 * 1024 * 1024 * 1024;

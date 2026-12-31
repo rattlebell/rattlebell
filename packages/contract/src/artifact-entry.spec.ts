@@ -1,24 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ArtifactEntry, ArtifactEntryFault } from './artifact-entry.ts';
+import type { ArtifactEntry, ArtifactEntryFault, ArtifactEntryInputs } from './artifact-entry.ts';
 import type { Result } from './errors.ts';
 
 import {
   brokenArtifactEntryInputs,
+  buildInputsWithUnknownFields,
   buildSpecArtifact,
+  buildSpecArtifactEntry,
   specArtifactEntry,
   specArtifactEntryInputs,
   specInternalCrateName,
   specMainCrateName,
+  specPackageBelow,
+  specUnknownFields,
 } from './artifact-entry.fixtures.ts';
 import { buildArtifactFileName, parseArtifactEntry } from './artifact-entry.ts';
 import {
   ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT,
+  ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT,
+  ARTIFACT_ENTRY_CRATE_MAX_COUNT,
   ARTIFACT_ENTRY_MAX_BYTES,
+  ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
   ARTIFACT_ENTRY_PACKED_MAX_BYTES,
   ARTIFACT_ENTRY_PLAIN_MAX_BYTES,
 } from './limits.ts';
-import { crateNameSchema, libraryCrateNameSchema } from './names.ts';
+import { crateNameSchema, libraryCrateNameSchema, listPackageNames } from './names.ts';
 
 const parseDocument = (document: unknown): Result<ArtifactEntry, ArtifactEntryFault> =>
 {
@@ -38,6 +45,13 @@ const buildDocumentWithArtifact = (artifact: unknown): unknown =>
 {
   return { ...specArtifactEntry, artifacts: [...specArtifactEntry.artifacts, artifact] };
 };
+
+const buildPackagesBelow = (count: number): ArtifactEntryInputs['packagesBelow'] =>
+{
+  return Object.fromEntries(Array.from({ length: count }, (_, index) => [`acme__part${index}`, specPackageBelow]));
+};
+
+const manyFaultyEntries = Array.from({ length: 200_000 }, () => 1);
 
 describe('buildArtifactFileName', () =>
 {
@@ -69,13 +83,21 @@ describe('parseArtifactEntry', () =>
     expect(parseDocument(document)).toEqual({ success: true, value: document });
   });
 
-  it('drops a field it does not know, at the top, in the inputs, and in an artifact', () =>
+  it('drops a field it does not know in every object of the document', () =>
   {
     const document = {
       ...specArtifactEntry,
-      note: 'a text',
-      inputs: { ...specArtifactEntryInputs, note: 'a text' },
-      artifacts: specArtifactEntry.artifacts.map((artifact) => ({ ...artifact, note: 'a text' })),
+      ...specUnknownFields,
+      inputs: buildInputsWithUnknownFields(),
+      artifacts: specArtifactEntry.artifacts.map((artifact) =>
+      {
+        return {
+          ...artifact,
+          ...specUnknownFields,
+          plain: { ...artifact.plain, ...specUnknownFields },
+          packed: { ...artifact.packed, ...specUnknownFields },
+        };
+      }),
     };
 
     expect(parseDocument(document)).toEqual({ success: true, value: specArtifactEntry });
@@ -235,6 +257,102 @@ describe('parseArtifactEntry', () =>
       .toEqual({ success: true, value: specArtifactEntry });
     expect(parseDocument({ ...specArtifactEntry, artifacts: [...artifacts, { kind: 'mir' }] }))
       .toEqual(buildMalformed('artifacts'));
+  });
+
+  it.each([
+    {
+      case: 'crates',
+      maxCount: ARTIFACT_ENTRY_CRATE_MAX_COUNT,
+      buildInputs: (count: number): ArtifactEntryInputs =>
+      {
+        const internalCrates = Array.from({ length: count - 1 }, (_, index) =>
+        {
+          return { name: crateNameSchema.parse(`acme__http___part${index}`), dependencyNames: [] };
+        });
+
+        return {
+          ...specArtifactEntryInputs,
+          crates: [{ name: specMainCrateName, dependencyNames: [] }, ...internalCrates],
+        };
+      },
+      message: 'inputs.crates: ',
+    },
+    {
+      case: 'dependencies of one crate',
+      maxCount: ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT,
+      buildInputs: (count: number): ArtifactEntryInputs =>
+      {
+        const packagesBelow = buildPackagesBelow(count);
+
+        return {
+          ...specArtifactEntryInputs,
+          crates: [{ name: specMainCrateName, dependencyNames: listPackageNames(packagesBelow) }],
+          packagesBelow: packagesBelow,
+        };
+      },
+      message: 'inputs.crates.0.dependencyNames: ',
+    },
+    {
+      case: 'packages below',
+      maxCount: ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
+      buildInputs: (count: number): ArtifactEntryInputs =>
+      {
+        return {
+          ...specArtifactEntryInputs,
+          crates: [{ name: specMainCrateName, dependencyNames: [] }],
+          packagesBelow: buildPackagesBelow(count),
+        };
+      },
+      message: 'inputs.packagesBelow: ',
+    },
+  ])('takes $case up to their count', (testCase) =>
+  {
+    const fullEntry = buildSpecArtifactEntry(testCase.buildInputs(testCase.maxCount));
+    const overfullEntry = buildSpecArtifactEntry(testCase.buildInputs(testCase.maxCount + 1));
+
+    expect(parseDocument(fullEntry)).toEqual({ success: true, value: fullEntry });
+    expect(parseDocument(overfullEntry)).toEqual(buildMalformed(testCase.message));
+  });
+
+  it.each([
+    {
+      case: 'crates',
+      document: { ...specArtifactEntry, inputs: { ...specArtifactEntryInputs, crates: manyFaultyEntries } },
+      message: 'inputs.crates: ',
+    },
+    {
+      case: 'dependencies of one crate',
+      document: {
+        ...specArtifactEntry,
+        inputs: {
+          ...specArtifactEntryInputs,
+          crates: [{ name: specMainCrateName, dependencyNames: manyFaultyEntries }],
+        },
+      },
+      message: 'inputs.crates.0.dependencyNames: ',
+    },
+    {
+      case: 'packages below',
+      document: {
+        ...specArtifactEntry,
+        inputs: {
+          ...specArtifactEntryInputs,
+          packagesBelow: Object.fromEntries(Array.from({ length: 90_000 }, (_, index) => [`p${index}`, 1])),
+        },
+      },
+      message: 'inputs.packagesBelow: ',
+    },
+    {
+      case: 'artifacts',
+      document: { ...specArtifactEntry, artifacts: manyFaultyEntries },
+      message: 'artifacts: ',
+    },
+  ])('answers malformed for a very long list of faulty $case, and parses none of them', (testCase) =>
+  {
+    const text = JSON.stringify(testCase.document);
+
+    expect(text.length).toBeLessThan(ARTIFACT_ENTRY_MAX_BYTES);
+    expect(parseArtifactEntry(text)).toEqual(buildMalformed(testCase.message));
   });
 
   it.each(

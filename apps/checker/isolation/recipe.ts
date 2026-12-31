@@ -32,11 +32,6 @@ export const recipeSchema = z.strictObject({
 
 export type Recipe = z.infer<typeof recipeSchema>;
 
-const hashRecipeContent = (content: Omit<Recipe, 'recipe'> & { toolStarts: ToolStart[]; }): Integrity =>
-{
-  return computeJsonIntegrity(content);
-};
-
 // A case takes a name no other case has or had, and a recorded name that is live no more moves to the retired ones, so
 // the value from before a case never comes back.
 export const buildRecipe = (params: {
@@ -73,7 +68,7 @@ export const buildRecipe = (params: {
     retiredCases: [...params.recorded.retiredCases, ...droppedNames].toSorted(compareCodeUnits),
   };
 
-  return { recipe: hashRecipeContent({ ...names, toolStarts: params.toolStarts }), ...names };
+  return { recipe: computeJsonIntegrity({ ...names, toolStarts: params.toolStarts }), ...names };
 };
 
 // The names a hand edit of recipe.json lost: a live one of the base must be live in the same map of the head or retired
