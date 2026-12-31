@@ -148,8 +148,8 @@ export type BuiltCrate = {
 
 export type TakenCrate = Pick<BuiltCrate, 'name' | 'version'>;
 
-// A proof that was handed built crates refuses none. Where it accepts nothing, every crate is undecided, since a taken
-// crate can be the cause.
+// Once the tool was handed built crates, the proof refuses no crate: what it does not accept is undecided, since a taken
+// one can be the cause. Sources that are refused before the tool starts are answered as in a run without built crates.
 export type CheckProofRun = ProofRun & {
   // The proof takes these in place of proving and building them. One that does not fit the project or its own integrities
   // is an error, never a crate proved in silence. A proof system that cannot take them for the toolchain proves each
@@ -231,8 +231,8 @@ export type ProofOutcome = {
   findings: ProofFindings;
   truncatedErrors?: TruncatedErrors;
   // The same for two runs that read the same copy of the sources, declarations, compiler, and proof system, so their
-  // answers hold for each other. null for a run that read no source, and for a proof handed built crates, since it
-  // rests on more than the sources.
+  // answers hold for each other. null for a run that read no source, and for one whose tool was handed built
+  // crates, since it rests on more than the sources.
   proofInputDigest: Integrity | null;
   // The built crates the run took. Where it took one, the functions an accepted crate assumes are never complete, since
   // the run did not list those of the taken crates.

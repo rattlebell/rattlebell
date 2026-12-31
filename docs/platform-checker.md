@@ -112,7 +112,7 @@ A proof that is handed crates holds to these rules:
 
 - **It takes the files it was promised, or none.** The job names each crate with its version and the SHA-256 of each file. A crate the project does not have, another version, one of the version under check itself, and a file that is missing, unknown, no regular file, or another one each end the check as `undecided`, with the cause. No such crate is proved in silence instead.
 - **It changes none of them.** The files belong to root and stand below no folder `checker` can write to, so what one proof was handed stays as it is for the next. The proof works on copies, and compares each with its SHA-256 once more where `cargo-rattle` takes it.
-- **It ends in the same verdict of the whole program.** That verdict alone accepts the version. Where `cargo-rattle` does not prove it, the check ends as `undecided` and names the crates it was handed, never as `refused`.
+- **It ends in the same verdict of the whole program.** That verdict alone accepts the version. Where `cargo-rattle` refuses the program, the check ends as `undecided` and names the crates it was handed, since one of them can be the cause. Sources that are refused before `cargo-rattle` starts are `refused` as in any other check.
 - **It claims no complete list.** The answer says that the proof may take more functions on trust than it names, since it did not list those of the crates it took.
 
 It takes crates with the release of `cargo-rattle` it was written for alone, which it tells by its SHA-256. With any other one it proves every crate itself.
