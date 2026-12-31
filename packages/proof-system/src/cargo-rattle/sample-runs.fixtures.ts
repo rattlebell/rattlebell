@@ -250,7 +250,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates, programs, findings, proofInputDigest } };
+      return { success: true, value: { crates, programs, findings, proofInputDigest, takenCrates: [] } };
     },
   };
 };
@@ -1933,6 +1933,7 @@ export const createSampleProofSystem = (params: {
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(params.workFolderPath, 'no-programs'),
     containerFolders: null,
+    crateTakerPath: null,
     startTool: params.startTool,
   });
 };

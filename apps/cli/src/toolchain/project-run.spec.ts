@@ -258,7 +258,13 @@ describe('openProofRun', () =>
       title: 'holds a routine line back when the run answers',
       answer: {
         success: true,
-        value: { programs: [], crates: [], findings: { entries: [], isComplete: true }, proofInputDigest: null },
+        value: {
+          programs: [],
+          crates: [],
+          findings: { entries: [], isComplete: true },
+          proofInputDigest: null,
+          takenCrates: [],
+        },
       },
       lines: ['warning: unused'],
     },

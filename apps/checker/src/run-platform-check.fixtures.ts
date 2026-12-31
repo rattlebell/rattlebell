@@ -308,7 +308,7 @@ export const runSpecCheckAgainst = async (
   }
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
-  const output = { answer: params.answer ?? acceptedAnswer, programs: [], ...params.outputFields };
+  const output = { answer: params.answer ?? acceptedAnswer, programs: [], takenCrates: [], ...params.outputFields };
 
   await writeFile(join(programFolder.path, 'output'), `${JSON.stringify(output)}\n`);
   await writeFile(join(programFolder.path, 'stderr'), `${params.stderrLine ?? 'a line of the tool'}\n`);

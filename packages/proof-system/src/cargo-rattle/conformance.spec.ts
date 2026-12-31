@@ -130,6 +130,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       pythonPath: pythonPath,
       pathVariable: join(folderPath, 'no-programs'),
       containerFolders: null,
+      crateTakerPath: null,
       startTool: startNativeTool,
     });
     const sources: [SourceLanguage, string][] = [

@@ -26,6 +26,8 @@ import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, prover
 
 // The Python of the image.
 const PYTHON_PATH = '/usr/bin/python3';
+// The image holds take-crates.py of the proof system here.
+const CRATE_TAKER_PATH = '/opt/rattlebell/take-crates.py';
 
 type JobPackage = ProverJob['packages'][number];
 
@@ -243,6 +245,7 @@ export const proveJob = async (params: {
     workFolderPath: proofFolderPath,
     timeoutSeconds: secondsLeft,
     reportLine: params.reportLine,
+    builtCrates: params.job.builtCrates,
   });
 
   if (!outcome.success)
@@ -268,16 +271,20 @@ export const proveJob = async (params: {
       provedPrograms: outcome.value.programs,
       reportLine: params.reportLine,
     }),
+    takenCrates: outcome.value.takenCrates,
   };
 };
 
-// Holds every choice of the host but the two of the caller, so the recipe records what a check runs with.
-export const createCheckerProofSystem = (host: Pick<ToolHost, 'pathVariable' | 'startTool'>): ProofSystem =>
+// Holds every choice of the host but those of the caller, so the recipe records what a check runs with.
+export const createCheckerProofSystem = (
+  host: Pick<ToolHost, 'pathVariable' | 'crateTakerPath' | 'startTool'>,
+): ProofSystem =>
 {
   return createCargoRattle({
     pythonPath: PYTHON_PATH,
     pathVariable: host.pathVariable,
     containerFolders: null,
+    crateTakerPath: host.crateTakerPath,
     startTool: host.startTool,
   });
 };
@@ -290,6 +297,7 @@ export const provePackage = async (jobFilePath: string): Promise<number> =>
     job: job,
     proofSystem: createCheckerProofSystem({
       pathVariable: process.env['PATH'] ?? '',
+      crateTakerPath: CRATE_TAKER_PATH,
       startTool: startNativeTool,
     }),
     now: () => Date.now(),

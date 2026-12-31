@@ -27,6 +27,8 @@ export type ToolFolders<TPath extends string = string> = {
   // Where the tool keeps its cache and its seal of the proof kit, which make a later run faster.
   homeFolderPath: TPath;
   temporaryFolderPath: TPath;
+  // The copies of the built crates a proof takes, with its orders.
+  builtCratesFolderPath: TPath;
 };
 
 export const getToolFolders = <TPath extends string>(
@@ -40,6 +42,7 @@ export const getToolFolders = <TPath extends string>(
     targetFolderPath: joinPath(workFolderPath, 'target'),
     homeFolderPath: joinPath(workFolderPath, 'home'),
     temporaryFolderPath: joinPath(workFolderPath, 'temporary'),
+    builtCratesFolderPath: joinPath(workFolderPath, 'built'),
   };
 };
 

@@ -64,6 +64,7 @@ const createSpecProofSystem = (startTool: StartTool, containerFolders: Container
     pythonPath: PYTHON_PATH,
     pathVariable: '/usr/bin',
     containerFolders: containerFolders,
+    crateTakerPath: '/opt/take-crates.py',
     startTool: startTool,
   });
 };
