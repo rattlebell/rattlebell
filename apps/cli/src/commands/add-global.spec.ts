@@ -487,6 +487,23 @@ describe('bell add -g of a package with a security advisory', () =>
       `Waits for the minimum release age: ${SPEC_WAITING_FIX_LINE}`,
     ]);
   });
+
+  it('takes a waiting fix of a kept package with --allow-young only where the call names the version', async () =>
+  {
+    const { context, registry, reportedEvents } = await setUpSpecPublishedPackage(
+      buildSpecWaitingFixContent(httpFile),
+    );
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+
+    expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true })))
+      .toMatchObject({ outcome: 'unchanged', version: '1.2.0' });
+    expect(listSpecNoticeTexts(reportedEvents)).toContain(
+      `@acme/http stays at the kept version 1.2.0; \`bell add -g --allow-young --registry ${registry.url} @acme/http@1.3.0\` moves it to 1.3.0`,
+    );
+    expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http@1.3.0', allowYoung: true })))
+      .toMatchObject({ outcome: 'updated', version: '1.3.0' });
+  });
 });
 
 describe('the question of bell add -g', () =>
