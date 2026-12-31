@@ -105,10 +105,11 @@ export const ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT = MANIFEST_DEPENDENCY_MAX
   + PACKAGE_INTERNAL_CRATE_MAX_COUNT;
 // Every package below the version, the count ARTIFACT_ENTRY_MAX_BYTES has room for.
 export const ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT = 4000;
-// All artifacts of one entry together, plain and packed. The largest package measured in December 2026 has 361 MB, packed
-// 36 MB; a small one packs only to a quarter.
-export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 2 * 1024 * 1024 * 1024;
-export const ARTIFACT_ENTRY_PACKED_MAX_BYTES = 512 * 1024 * 1024;
+// All artifacts of one entry together, plain and packed; a single one has no bound of its own. The largest package
+// measured in December 2026 has 983 MB, packed 99 MB, and the files grow with the packages below, so both bounds leave
+// room for many times that.
+export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 16 * 1024 * 1024 * 1024;
+export const ARTIFACT_ENTRY_PACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 // The functions the answer of getVersionCapabilities names per capability, beside the number of all: a binding to a C
 // library can hold thousands of foreign ones. No schema enforces the bound, since a released client would refuse the whole
 // answer once it rises.
