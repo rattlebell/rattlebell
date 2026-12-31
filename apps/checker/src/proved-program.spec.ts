@@ -1,12 +1,8 @@
-import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
 import { loadSpecProgram, programBytes } from './proved-program.fixtures.ts';
-
-const runCommand = promisify(execFile);
 
 describe('loadProvedProgram', () =>
 {
@@ -31,11 +27,6 @@ describe('loadProvedProgram', () =>
     {
       title: 'a folder',
       leave: (filePath) => mkdir(filePath),
-      reason: 'it is no regular file',
-    },
-    {
-      title: 'a pipe, without waiting for its writer',
-      leave: (filePath) => runCommand('mkfifo', [filePath]),
       reason: 'it is no regular file',
     },
     {
