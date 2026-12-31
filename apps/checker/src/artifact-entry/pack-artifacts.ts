@@ -32,7 +32,8 @@ type PackedFile = Pick<Artifact, 'plain' | 'packed'>;
 
 const ZSTD_LEVEL = 9;
 
-// The proof tool builds rtb again from the source.
+// The proof tool builds rtb again from the source. No proof opens contracts.records, but a measure of the contracts needs
+// it, so it is packed where the proof left it.
 const packedArtifactKinds = artifactKinds.filter((kind) => kind !== 'rtb');
 
 // Thrown through the streams of one file, which end with it.

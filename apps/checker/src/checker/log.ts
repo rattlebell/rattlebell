@@ -5,6 +5,7 @@ export type CheckerLogEvent =
   | 'run-started'
   | 'toolchain-not-listed'
   | 'step-ended'
+  | 'crate-list-stderr'
   | 'prover-stderr'
   | 'check-answered'
   | 'check-undecided'
@@ -29,6 +30,7 @@ const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
   'run-started': [],
   'toolchain-not-listed': ['reason'],
   'step-ended': ['step', 'durationMs'],
+  'crate-list-stderr': null,
   'prover-stderr': null,
   'check-answered': ['state'],
   'check-undecided': null,

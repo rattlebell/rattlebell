@@ -55,6 +55,7 @@ describe('createPrivateCheckLog', () =>
       kept: { failure: 'caller-unknown', reason: 'AccessDenied' },
     },
     { event: 'step-ended', facts: { step: 'proof', name: 'acme__parser' }, kept: { step: 'proof' } },
+    { event: 'crate-list-stderr', facts: { line: 'the name acme__parser' }, kept: null },
     { event: 'prover-stderr', facts: { line: 'a line of source' }, kept: null },
     { event: 'check-undecided', facts: { reason: 'a line of source' }, kept: null },
     { event: 'program-not-saved', facts: { name: 'serve', reason: 'AccessDenied' }, kept: null },

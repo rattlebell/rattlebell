@@ -431,7 +431,7 @@ describe('runPlatformCheck that saves the artifacts', () =>
     expect(run.logEntries.map(({ event, facts }) => event === 'step-ended' ? facts['step'] : event)).toEqual([
       'toolchain',
       'tarballs',
-      'prover-stderr',
+      'crate-list-stderr',
       'crates',
       'prover-stderr',
       'proof',

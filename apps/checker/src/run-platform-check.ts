@@ -8,7 +8,7 @@ import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-
 import type { CheckDeadlines, HardStopDistance } from './check/deadline.ts';
 import type { CheckedVersion } from './check/versions.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
-import type { CheckerLog } from './checker/log.ts';
+import type { CheckerLog, CheckerLogEvent } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
 import type { PackageSource } from './package-source.ts';
 import type { PlatformCheckStorage } from './platform-check-storage.ts';
@@ -221,17 +221,24 @@ const prepareProverInput = async (params: {
     : { success: false, error: `the input of the prover process could not be written: ${prepared.error.code}` };
 };
 
+type ConfinedCommandName = 'list-crates' | 'prove';
+
+const stderrEvents: Record<ConfinedCommandName, CheckerLogEvent> = {
+  'list-crates': 'crate-list-stderr',
+  prove: 'prover-stderr',
+};
+
 // Starts this program again as the checker user over the job, and ends every process of that user after it.
 const runConfined = async (params: {
   check: ListedCheck;
-  commandName: 'list-crates' | 'prove';
+  commandName: ConfinedCommandName;
   timeout: ChildProcessTimeout;
 }): Promise<ConfinedRun> =>
 {
   const { run } = params.check;
   const logStderrLine = (line: string): void =>
   {
-    run.log('prover-stderr', { line: line });
+    run.log(stderrEvents[params.commandName], { line: line });
   };
   const command = await runAsCheckerUser({
     user: run.checkerUser,

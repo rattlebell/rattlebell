@@ -62,7 +62,8 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
 - `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`. A check that is asked for [the files of its proof](#the-files-of-a-proof) has two more: `crates` before `proof`, and, for an accepted version whose entry has a key, `artifacts` after `programs`.
-- `prover-stderr` carries each line a process of `checker` printed to stderr, that of the proof or that of the crate list. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
+- `crate-list-stderr` carries each line the process that lists the crates printed to stderr, or the cause where it did not start.
+- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
@@ -93,7 +94,7 @@ The registry offers [private packages](/docs/publishing#private-packages) as a b
 - `check-answered` and `result-saved` name the state alone.
 - `toolchain-not-listed`, `result-not-saved`, `checker-user-invalid`, and `storage-unavailable` keep their reason, since such a check stores no answer that could say it.
 - `artifact-entry-not-saved` stands without its reason, which could name a package.
-- `prover-stderr`, `check-undecided`, and `program-not-saved` are left out.
+- `crate-list-stderr`, `prover-stderr`, `check-undecided`, and `program-not-saved` are left out.
 
 **What it records nowhere.** The reason of an answer without a verdict stands in the answer. These causes stand neither there nor in the log:
 
