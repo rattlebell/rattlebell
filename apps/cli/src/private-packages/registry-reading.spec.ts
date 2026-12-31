@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FakeRegistryRequest } from '@rattlebell/contract/client.fixtures';
 import type { BellErrorCode } from '@rattlebell/contract/errors';
@@ -26,7 +26,7 @@ import type { ReadingToken } from './reading-token.ts';
 import type { RegistryReading } from './registry-reading.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { buildSpecRegistryReading, SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import {
   buildSpecErrorAnswer,
   buildSpecMemberDocumentPath,
@@ -48,7 +48,6 @@ import {
 } from '../testing/private-packages.ts';
 import { buildSpecDocumentRoute, serveSpecPackage } from '../testing/served-answers.ts';
 import { buildPrivatePackageHint } from './missing-package.ts';
-import { createRegistryReading } from './registry-reading.ts';
 import { listServedPrograms } from './signed-programs.ts';
 
 const secretName = packageNameSchema.parse('acme__secret');
@@ -79,9 +78,7 @@ const openSpecReading = (
 {
   const notices: string[] = [];
   const repeatedUrls: string[] = [];
-  const reading = createRegistryReading({
-    registryUrl: SPEC_REGISTRY_URL,
-    loginCall: SPEC_LOGIN_CALL,
+  const reading = buildSpecRegistryReading({
     token: readingToken?.origin === 'read-token' ? null : readingToken?.secret ?? null,
     readingToken: readingToken,
     buildRepeatingFetch: (startRequest) =>
@@ -149,14 +146,7 @@ describe('createRegistryReading', () =>
       response.writeHead(404);
       response.write('the start of a body');
     });
-    const client = createRegistryReading({
-      registryUrl: new URL(url).origin,
-      loginCall: SPEC_LOGIN_CALL,
-      token: null,
-      readingToken: null,
-      buildRepeatingFetch: (startRequest) => startRequest,
-      reportNotice: () => undefined,
-    }).openClient(fetch);
+    const client = buildSpecRegistryReading({ registryUrl: new URL(url).origin }).openClient(fetch);
 
     const refused = await client.fetchTarball({
       name: packageNameSchema.parse('json'),
@@ -410,15 +400,24 @@ describe('a private package', () =>
   });
 
   it.each([
-    { text: 'open @acme/secret file', isPrivate: true, paths: [SPEC_MEMBER_SCOPES_PATH, secretDocumentPath] },
-    { text: '@other/secret', isPrivate: false, paths: [SPEC_MEMBER_SCOPES_PATH] },
-    { text: 'acme secret', isPrivate: false, paths: [] },
-  ])('is found by hasPrivateName in "$text": $isPrivate', async ({ text, isPrivate, paths }) =>
+    {
+      text: 'open @acme/secret file',
+      page: 'empty',
+      askCount: 0,
+      paths: [SPEC_MEMBER_SCOPES_PATH, secretDocumentPath],
+    },
+    { text: '@other/secret', page: 'found', askCount: 1, paths: [SPEC_MEMBER_SCOPES_PATH] },
+    { text: 'acme secret', page: 'found', askCount: 1, paths: [] },
+  ])('is kept from everybody by searchPublicly, which answers "$text" with the $page page', async (testCase) =>
   {
     const { client } = openSpecReading();
+    const askEverybody = vi.fn(() => Promise.resolve({ success: true as const, value: 'found' }));
 
-    expect(getSpecValue(await client.hasPrivateName(text))).toBe(isPrivate);
-    expect(listSpecRequestedPaths()).toEqual(paths);
+    const page = await client.searchPublicly({ text: testCase.text, emptyPage: 'empty', askEverybody: askEverybody });
+
+    expect(getSpecValue(page)).toBe(testCase.page);
+    expect(askEverybody).toHaveBeenCalledTimes(testCase.askCount);
+    expect(listSpecRequestedPaths()).toEqual(testCase.paths);
   });
 
   it('stands before a public package of the same name', async () =>
@@ -585,6 +584,48 @@ describe('a program of a private package', () =>
 
     expect(getSpecError(await client.fetchProgram(file)).code).toBe('program-unavailable');
     expect(downloads).toEqual([]);
+  });
+
+  it('is downloaded with its own bytes beside one whose path differs in the query alone', async () =>
+  {
+    const programPath = '/api/programs/file';
+    const buildSignedProgram = (name: string, integrityLetter: string) =>
+    {
+      return {
+        ...buildSpecServedProgram({ name: name, integrity: `sha256-${integrityLetter.repeat(42)}A=` }),
+        path: `${programPath}?of=${name}&signature=${SPEC_SIGNATURE}`,
+      };
+    };
+    // Answers each program with its name for its bytes.
+    const fetchWithPrograms: typeof fetch = (input, init) =>
+    {
+      const url = new URL(input instanceof Request ? input.url : input);
+
+      return url.pathname === programPath
+        ? Promise.resolve(new Response(url.searchParams.get('of')))
+        : fakeRegistry.fetch(input, init);
+    };
+    const programs = [buildSignedProgram('serve', 'S'), buildSignedProgram('migrate', 'M')];
+    serveSpecPrivateReleases(secretName, [{
+      version: '1.0.0',
+      platform: [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
+    }]);
+    const { client } = openSpecReading(specLogin, fetchWithPrograms);
+    const document = getSpecValue(await client.packages.getPackageDocument({ name: secretName }));
+    const downloads: Record<string, string> = {};
+
+    for (const program of listServedPrograms(document))
+    {
+      const answer = await client.fetchProgram({
+        name: secretName,
+        program: program,
+        text: `program ${program.name} of @acme/secret 1.0.0`,
+      });
+
+      downloads[program.name] = await getSpecValue(answer).text();
+    }
+
+    expect(downloads).toEqual({ serve: 'serve', migrate: 'migrate' });
   });
 });
 

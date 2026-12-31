@@ -18,6 +18,10 @@ describe('listSearchedNames', () =>
     { text: "&'a mut [acme__secret::Key<acme__other>]", names: ['acme__secret', 'acme__other'] },
     { text: 'acme__secret @acme/secret', names: ['acme__secret'] },
     { text: 'acme__secret_box', names: ['acme__secret_box'] },
+    { text: '@acme/secret-1.0.0', names: ['acme__secret', 'acme__secret_1'] },
+    { text: 'acme__secret-1.0.0-beta.2.tgz', names: ['acme__secret', 'acme__secret_1'] },
+    { text: 'acme__secret-v1.0', names: ['acme__secret', 'acme__secret_v1'] },
+    { text: 'acme__secret-1', names: ['acme__secret_1'] },
     { text: 'secret my_json @acme acme/ 1.0.0', names: [] },
   ])('finds $names in $text', ({ text, names }) =>
   {

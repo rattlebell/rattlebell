@@ -39,7 +39,7 @@ export const serveSpecVersions = (
 
   for (const version of versions)
   {
-    serveSpecContracts(version, null, packagesPath);
+    serveSpecContracts({ ...version, packagesPath: packagesPath }, null);
   }
 
   const document = buildSpecPackageDocumentFromVersions({

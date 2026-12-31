@@ -5,6 +5,7 @@ import type { KeptPrograms } from '../lib/kept-programs.ts';
 import type { ProgramApprovals } from '../lib/program-approvals.ts';
 import type { ProgramStore } from '../lib/program-store.ts';
 import type { PackageStore } from '../lib/store.ts';
+import type { RegistryReading } from '../private-packages/registry-reading.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -94,6 +95,23 @@ const refuseSpecStdin = (): Promise<never> =>
   return Promise.reject(new Error('The spec gave no stdin.'));
 };
 
+// Reads as a run without a token, unless a spec says otherwise.
+export const buildSpecRegistryReading = (
+  params: Partial<Parameters<typeof createRegistryReading>[0]> = {},
+): RegistryReading =>
+{
+  return createRegistryReading({
+    registryUrl: SPEC_REGISTRY_URL,
+    loginCall: SPEC_LOGIN_CALL,
+    token: null,
+    readingToken: null,
+    // As it is, so a spec counts each request once and waits for none.
+    buildRepeatingFetch: (startRequest) => startRequest,
+    reportNotice: () => undefined,
+    ...params,
+  });
+};
+
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
 // Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
 // fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with the askPerson of
@@ -121,7 +139,7 @@ export const buildSpecCommandContextFromFetch = (params: {
 {
   const token = params.token ?? null;
   const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
-  const registryReading = createRegistryReading({
+  const registryReading = buildSpecRegistryReading({
     registryUrl: registryUrl,
     loginCall: formatLoginCall({ registryUrl: registryUrl, env: params.env }),
     token: token,
@@ -130,8 +148,6 @@ export const buildSpecCommandContextFromFetch = (params: {
       env: params.env,
       token: token === null ? null : { origin: 'login', secret: token },
     }),
-    // As it is, so a spec counts each request once and waits for none.
-    buildRepeatingFetch: (startRequest) => startRequest,
     reportNotice: (text) => params.report({ kind: 'notice', text: text }),
   });
 

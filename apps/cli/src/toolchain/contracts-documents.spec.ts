@@ -80,7 +80,7 @@ const rejectedOutcome: ContractsOutcome = buildSpecSourcesRejected({
 
 const httpIdentity = { name: 'acme__http', version: '1.0.0' };
 
-const HTTP_CONTRACTS_ROUTE = buildSpecContractsRoute(httpIdentity.name, httpIdentity.version);
+const HTTP_CONTRACTS_ROUTE = buildSpecContractsRoute(httpIdentity);
 
 type SpecPublishedFields = {
   httpFields?: Partial<SpecPackageVersionParams>;
@@ -337,7 +337,7 @@ describe('loadVersionContracts of a build on this machine', () =>
   it('refuses a version the registry does not list and one the platform did not accept, before a download', async () =>
   {
     serveSpecPublished({ httpFields: { platform: 'pending' } });
-    fakeRegistry.answerRoute(buildSpecContractsRoute('acme__http', '1.2.0'), [notFoundAnswer]);
+    fakeRegistry.answerRoute(buildSpecContractsRoute({ ...httpIdentity, version: '1.2.0' }), [notFoundAnswer]);
     const machine = await createSpecContractsMachine();
 
     expect(getSpecError(await loadSpecVersion(machine.context, { version: '1.2.0' })))

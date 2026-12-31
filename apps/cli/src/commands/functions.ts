@@ -272,18 +272,12 @@ export const functionsCommand: Command<'functions', FunctionsResult> = {
       return search;
     }
 
-    // Asked of the words as typed, since the form a search is sent in splits a name into words the client cannot join.
-    const isPrivate = await context.registry.hasPrivateName(input.positionals.join(' '));
-
-    if (!isPrivate.success)
-    {
-      return isPrivate;
-    }
-
-    const noPages: BellResult<FunctionSearchPage[]> = { success: true, value: [] };
-    const pages = isPrivate.value
-      ? noPages
-      : await loadPages({ context: context, search: search.value, all: input.options.all });
+    const pages = await context.registry.searchPublicly<FunctionSearchPage[]>({
+      // The words as typed, since the form a search is sent in splits a name into words the client cannot join.
+      text: input.positionals.join(' '),
+      emptyPage: [],
+      askEverybody: () => loadPages({ context: context, search: search.value, all: input.options.all }),
+    });
 
     if (!pages.success)
     {

@@ -85,13 +85,13 @@ export const decideMemberScopes = (params: MemberScopesAnswer): MemberScopesDeci
     return { result: params.answer, notice: null };
   }
 
-  const { code } = params.answer.error;
-
   // A registry without the member routes holds no private package, and a ci token reads none.
-  if (code === 'not-found' || code === 'token-kind-refused')
+  if (params.answer.error.code === 'not-found' || params.answer.error.code === 'token-kind-refused')
   {
     return decideWithoutScopes(null);
   }
 
-  return code === 'unauthenticated' ? decideRefusedToken(params) : { result: params.answer, notice: null };
+  return params.answer.error.code === 'unauthenticated'
+    ? decideRefusedToken(params)
+    : { result: params.answer, notice: null };
 };

@@ -199,7 +199,7 @@ describe('bell update with the contracts of what it moves', () =>
   ])('updates and names the call that builds the contracts for the cause $cause', async ({ cause, answer, reason }) =>
   {
     publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'kept' });
-    fakeRegistry.answerRoute(buildSpecContractsRoute('json', '1.1.0'), [answer]);
+    fakeRegistry.answerRoute(buildSpecContractsRoute({ name: 'json', version: '1.1.0' }), [answer]);
     lockJson('^1.0.0');
 
     const updated = getSpecValue(await runUpdate());
@@ -220,7 +220,7 @@ describe('bell update with the contracts of what it moves', () =>
   it('updates and says how to compare later where the registry fails', async () =>
   {
     publishPromises('json', { '1.0.0': 'kept', '1.1.0': 'kept' });
-    fakeRegistry.answerRoute(buildSpecContractsRoute('json', '1.1.0'), [UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(buildSpecContractsRoute({ name: 'json', version: '1.1.0' }), [UNREACHABLE_ANSWER]);
     lockJson('^1.0.0');
 
     const updated = getSpecValue(await runUpdate());
