@@ -117,7 +117,7 @@ The search compares texts. It decides nothing about what a contract implies:
 
 So read the whole contract before you rely on it, with `bell docs <name>@<version>`; see [Documenting](/docs/documenting). It shows every clause, marks those on raw memory, and says what Rattle proved or refuted of the function.
 
-With `--json`, the result also holds the whole comment, the place in the source, and those findings; see [Found functions](/docs/json-output#found-functions).
+With `--json`, the result also holds the comment with its lines, the place in the source, and those findings; see [Found functions](/docs/json-output#found-functions). A long comment is cut there too, and `bell docs` shows it whole.
 
 ## bell info
 

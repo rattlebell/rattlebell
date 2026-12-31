@@ -133,11 +133,9 @@ export const searchRoutes = {
     }),
     response: packageRankingPageSchema,
   },
-  // The functions of the public packages that hold every word of the query and every type asked for, by the text of
-  // their contracts, their names, their signatures, and their documentation comments. It compares texts and decides
-  // nothing about what a contract implies. A word matches the start of a name or of a part of one, so sorted finds
-  // is_sorted. A type matches from the start of any of its tokens on, and _ stands for any type: &[_] finds every slice
-  // taken by reference.
+  // The functions of the public packages that hold every word of the query in the contract, the name, the signature, or
+  // the documentation comment, and every type asked for in the signature. It compares texts and decides nothing about
+  // what a contract implies.
   findFunctions: {
     kind: 'json',
     method: 'GET',

@@ -42,6 +42,7 @@ export const foldIdentifier = (identifier: string): string =>
   return toPackageSearchWords(identifier).join('');
 };
 
+// A word asked for matches the start of a name or of a part of one, so sorted finds is_sorted.
 export const toFunctionSearchWords = (text: string): string[] =>
 {
   return [...new Set(listIdentifiers(text).map((identifier) => foldIdentifier(identifier)))];
@@ -71,8 +72,9 @@ export const toFunctionTypeText = (text: string): string =>
     .replaceAll(typePrefixWordExpression, '$1 ');
 };
 
-// A type a reader asks for, compared from its start on, so nothing counts from the first placeholder on. What is left
-// takes the one form again, so the registry reads the text a client sends as the client did.
+// A type a reader asks for. It matches from any token of a type on, so usize finds option<usize>, and nothing counts from
+// the first placeholder on, so &[_] finds every slice taken by reference. What is left takes the one form again, so the
+// registry reads the text a client sends as the client did.
 const toAskedTypeText = (text: string): string =>
 {
   return toFunctionTypeText(toFunctionTypeText(text).replace(placeholderTailExpression, ''));
