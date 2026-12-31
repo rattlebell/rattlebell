@@ -10,8 +10,9 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
-// Throws for inputs that break a rule of the schema, which is a bug of the caller. The parse drops what is no input and
-// gives the fields in the order of the schema, so neither changes the key.
+// It names a published version by its tarball, where computeProofInputDigest covers the files of a working copy. Throws for
+// inputs that break a rule of the schema, which is a bug of the caller. The parse drops what is no input and gives the
+// fields in the order of the schema, so neither changes the key.
 export const computeArtifactEntryKey = (kind: ArtifactEntryKind, inputs: ArtifactEntryInputs): ArtifactEntryKey =>
 {
   const parsedInputs = artifactEntryInputsSchema.parse(inputs);
