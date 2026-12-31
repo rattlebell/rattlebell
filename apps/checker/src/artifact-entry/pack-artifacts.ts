@@ -16,7 +16,7 @@ import { constants, createZstdCompress } from 'node:zlib';
 import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
 import { artifactKinds, buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { ARTIFACT_ENTRY_PACKED_MAX_BYTES, ARTIFACT_ENTRY_PLAIN_MAX_BYTES } from '@rattlebell/contract/limits';
-import { getBuiltCrateFolderPath } from '@rattlebell/proof-system/cargo-rattle';
+import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 
 import { formatErrorCause } from '../error-cause.ts';
 import { readProverFile } from '../prover-file.ts';
@@ -133,7 +133,7 @@ export const packArtifacts = async (params: {
     const packedBytes = sumSizeBytes(packedArtifacts.map((entry) => entry.artifact.packed));
 
     const packed = await readProverFile({
-      filePath: join(getBuiltCrateFolderPath(params.proofFolderPath, crateName), fileName),
+      filePath: join(getMadeCratesFolderPath(params.proofFolderPath), crateName, fileName),
       ownerUid: params.ownerUid,
       maxBytes: ARTIFACT_ENTRY_PLAIN_MAX_BYTES - plainBytes,
       read: (file, sizeBytes) =>

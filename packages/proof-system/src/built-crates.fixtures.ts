@@ -10,6 +10,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { crateNameSchema } from '@rattlebell/contract/names';
 import { tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
+import { getMadeCratesFolderPath } from './cargo-rattle.ts';
 import { listBuiltFileNames } from './cargo-rattle/built-crates.ts';
 import {
   addFiles,
@@ -69,12 +70,6 @@ export const sampleLibraryPackages: Record<SampleProjectName, [greeting: SampleP
 
 // The program acme__app above acme__shout, which declares a foreign function that nothing calls.
 export const foreignFunctionPackages = [greetingPackage, shoutWithForeignFunctionPackage, appPackage];
-
-// The folder of the tool below its target folder that holds a folder for each crate of the last proof.
-export const getMadeCratesFolderPath = (workFolderPath: string): string =>
-{
-  return join(workFolderPath, 'target', 'prove', 'crates');
-};
 
 const startWithoutModule: StartTool = (tool) =>
 {

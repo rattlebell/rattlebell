@@ -18,7 +18,7 @@ import {
   platformCheckCallerIdSchema,
   platformCheckResultFolderSchema,
 } from '@rattlebell/contract/checks';
-import { getBuiltCrateFolderPath } from '@rattlebell/proof-system/cargo-rattle';
+import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 import { onTestFinished, vi } from 'vitest';
 
 import { ownUid } from '../proved-program.fixtures.ts';
@@ -39,7 +39,7 @@ export const buildSpecArtifactBytes = (crateName: CrateName, kind: ArtifactKind)
 
 export const getSpecArtifactPath = (proofFolderPath: string, crateName: CrateName, kind: ArtifactKind): string =>
 {
-  return join(getBuiltCrateFolderPath(proofFolderPath, crateName), buildArtifactFileName(crateName, kind));
+  return join(getMadeCratesFolderPath(proofFolderPath), crateName, buildArtifactFileName(crateName, kind));
 };
 
 // The folder of a proof that left every kind of file for each crate of the plan.
@@ -49,7 +49,7 @@ export const createSpecProofFolder = async (): Promise<string> =>
 
   for (const crate of specPlan.inputs.crates)
   {
-    await mkdir(getBuiltCrateFolderPath(proofFolderPath, crate.name), { recursive: true });
+    await mkdir(join(getMadeCratesFolderPath(proofFolderPath), crate.name), { recursive: true });
 
     for (const kind of artifactKinds)
     {

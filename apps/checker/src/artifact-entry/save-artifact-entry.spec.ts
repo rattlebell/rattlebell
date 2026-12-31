@@ -8,7 +8,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { parseArtifactEntry } from '@rattlebell/contract/artifact-entry';
 import { specInternalCrateName, specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 import { ARTIFACT_ENTRY_PLAIN_MAX_BYTES } from '@rattlebell/contract/limits';
-import { getBuiltCrateFolderPath } from '@rattlebell/proof-system/cargo-rattle';
+import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 import { describe, expect, it } from 'vitest';
 
 import { ownUid } from '../proved-program.fixtures.ts';
@@ -49,7 +49,7 @@ const getMainPath = (proofFolderPath: string): string =>
 // Puts a link in the place of the folder of the main crate, to where its files went.
 const linkMainCrateFolder = async (proofFolderPath: string): Promise<void> =>
 {
-  const crateFolderPath = getBuiltCrateFolderPath(proofFolderPath, specMainCrateName);
+  const crateFolderPath = join(getMadeCratesFolderPath(proofFolderPath), specMainCrateName);
 
   await rename(crateFolderPath, join(proofFolderPath, 'elsewhere'));
   await symlink(join(proofFolderPath, 'elsewhere'), crateFolderPath);
@@ -132,7 +132,7 @@ describe('saveArtifactEntry', () =>
     const { askedPaths } = await saveSpecEntry({
       leave: async (proofFolderPath) =>
       {
-        const crateFolderPath = getBuiltCrateFolderPath(proofFolderPath, specMainCrateName);
+        const crateFolderPath = join(getMadeCratesFolderPath(proofFolderPath), specMainCrateName);
 
         await mkdir(join(crateFolderPath, 'acme__http.cache'));
         await writeFile(join(crateFolderPath, 'acme__http.cache', 'acme__http.rti'), 'cached');

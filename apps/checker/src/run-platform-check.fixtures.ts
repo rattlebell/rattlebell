@@ -31,7 +31,7 @@ import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { crateNameSchema } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { getBuiltCrateFolderPath } from '@rattlebell/proof-system/cargo-rattle';
+import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 
 import { createCheckLog } from './check/command.ts';
 import {
@@ -339,7 +339,7 @@ const createProverWork = async (params: {
   for (const [name, texts] of Object.entries(params.artifactTexts))
   {
     const crateName = crateNameSchema.parse(name);
-    const crateFolderPath = getBuiltCrateFolderPath(proofFolderPath, crateName);
+    const crateFolderPath = join(getMadeCratesFolderPath(proofFolderPath), crateName);
 
     await mkdir(crateFolderPath, { recursive: true });
 

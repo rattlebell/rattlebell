@@ -13,7 +13,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createCargoRattle, getBuiltCrateFolderPath, startNativeTool } from '../cargo-rattle.ts';
+import { createCargoRattle, getMadeCratesFolderPath, startNativeTool } from '../cargo-rattle.ts';
 import { listPackageCrates } from '../proof-project.ts';
 import { loadReleaseToolchain, releaseFolderPath, releasePythonPath } from '../release.fixtures.ts';
 import { listBuiltFileNames } from './built-crates.ts';
@@ -128,7 +128,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
     for (const crateName of crateNames)
     {
-      const fileNames = await readdir(getBuiltCrateFolderPath(run.workFolderPath, crateName));
+      const fileNames = await readdir(join(getMadeCratesFolderPath(run.workFolderPath), crateName));
 
       missingFilePaths.push(...listBuiltFileNames(crateName).filter((fileName) => !fileNames.includes(fileName)));
     }

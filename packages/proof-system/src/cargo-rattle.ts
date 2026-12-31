@@ -1,6 +1,5 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult, Result } from '@rattlebell/contract/errors';
-import type { CrateName } from '@rattlebell/contract/names';
 import type { FunctionStrength } from '@rattlebell/contract/strength-command';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -108,7 +107,7 @@ import {
 import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import {
-  BUILT_CRATES_PATH,
+  MADE_CRATES_PATH,
   parseProofRecord,
   PROOF_RECORD_PATH,
   PROVED_PROGRAMS_PATH,
@@ -154,10 +153,10 @@ export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview
 // The first tool with strength and its JSON answers.
 export const cargoRattleFirstStrengthVersion = versionSchema.parse('0.1.0-preview.4');
 
-// The folder a proof leaves the artifacts of one library crate in, below the work folder of its run.
-export const getBuiltCrateFolderPath = (workFolderPath: string, crateName: CrateName): string =>
+// The folder below the work folder of a run where its proof leaves a folder with the files of each crate it made.
+export const getMadeCratesFolderPath = (workFolderPath: string): string =>
 {
-  return join(getToolFolders(workFolderPath, join).targetFolderPath, BUILT_CRATES_PATH, crateName);
+  return join(getToolFolders(workFolderPath, join).targetFolderPath, MADE_CRATES_PATH);
 };
 
 // A compiler without a version counts as too old.
