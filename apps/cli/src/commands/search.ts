@@ -22,6 +22,7 @@ import type { Block, RichText } from '../output/blocks.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
+import { loadOffsetPages } from '../lib/offset-pages.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
 type RegistryListing = PackageListing | DatedPackageListing;
@@ -79,50 +80,35 @@ const listPackages = async (registry: RegistryClient, params: {
     return loadPage(null);
   }
 
-  const route = ranking === null ? searchRoutes.findPackages : searchRoutes.rankPackages;
-  const similarPackages: PackageListing[] = [];
-  const packages = await loadEveryCursorPage({
-    loadPage: async (cursor) =>
-    {
-      const page = await loadPage(cursor);
-
-      if (!page.success || byName)
-      {
-        return page;
-      }
-
-      const next = route.request.shape.cursor.safeParse(page.value.nextCursor);
-
-      if (!next.success || (next.data !== null && next.data <= Number(cursor)))
-      {
-        return {
-          success: false,
-          error: {
-            code: 'internal',
-            message: 'The registry gave no usable cursor for the next page of the search.',
-            fix: ranking === null
-              ? 'Narrow the search with another word or run it without --all.'
-              : 'Run the ranking again without --all.',
-          },
-        };
-      }
-
-      if (cursor === null && page.value.similarPackages !== undefined)
-      {
-        similarPackages.push(...page.value.similarPackages);
-      }
-
-      return page;
-    },
-    pickItems: (page) => page.packages,
-  });
-
-  if (!packages.success)
+  if (byName)
   {
-    return packages;
+    const packages = await loadEveryCursorPage({ loadPage: loadPage, pickItems: (page) => page.packages });
+
+    return packages.success ? { success: true, value: { packages: packages.value, nextCursor: null } } : packages;
   }
 
-  return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: similarPackages } };
+  const route = ranking === null ? searchRoutes.findPackages : searchRoutes.rankPackages;
+  const pages = await loadOffsetPages({
+    loadPage: loadPage,
+    cursorSchema: route.request.shape.cursor,
+    fix: ranking === null
+      ? 'Narrow the search with another word or run it without --all.'
+      : 'Run the ranking again without --all.',
+  });
+
+  if (!pages.success)
+  {
+    return pages;
+  }
+
+  return {
+    success: true,
+    value: {
+      packages: pages.value.flatMap((page) => page.packages),
+      nextCursor: null,
+      similarPackages: pages.value[0]?.similarPackages ?? [],
+    },
+  };
 };
 
 const toSearchListing = (listing: RegistryListing): SearchListing =>

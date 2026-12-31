@@ -18,14 +18,19 @@ export const formatGenerics = (generics: OfferedGeneric[]): string =>
   return texts.length === 0 ? '' : `<${texts.join(', ')}>`;
 };
 
+// A clause of the function search lacks its place and whether it is about raw memory.
+export type WritableClause =
+  & Pick<OfferedClause, 'keyword' | 'name' | 'text'>
+  & Partial<Pick<OfferedClause, 'place' | 'isAboutRawMemory'>>;
+
 // Such as `ensures`, or `ensures*` for one on raw memory.
-export const formatClauseKeyword = (clause: OfferedClause): string =>
+export const formatClauseKeyword = (clause: WritableClause): string =>
 {
-  return clause.isAboutRawMemory ? `${clause.keyword}*` : clause.keyword;
+  return clause.isAboutRawMemory === true ? `${clause.keyword}*` : clause.keyword;
 };
 
 // The keyword with the name behind it, such as `ensures positive`.
-export const formatClauseName = (clause: OfferedClause): string =>
+export const formatClauseName = (clause: WritableClause): string =>
 {
   return clause.name === null ? formatClauseKeyword(clause) : `${formatClauseKeyword(clause)} ${clause.name}`;
 };

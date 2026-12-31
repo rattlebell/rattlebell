@@ -4,7 +4,7 @@ import { joinNeighbors } from '../../lib/join-neighbors.ts';
 
 // The bounds and the clauses of an entry as Rattle writes them, in one text up to the next note, so a note that several
 // neighbors share stands below them once.
-export const listContractParts = (entry: DocsEntry): DocsClause[] =>
+export const listContractParts = (entry: Pick<DocsEntry, 'bounds' | 'clauses'>): DocsClause[] =>
 {
   const bounds = entry.bounds.map((bound): DocsClause => ({ text: `where ${bound}`, note: null }));
 

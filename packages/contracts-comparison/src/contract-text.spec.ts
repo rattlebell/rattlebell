@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { variantSchema } from '@rattlebell/contract/contracts-document';
 import { buildSpecClause, buildSpecField, buildSpecFunction } from '@rattlebell/contract/contracts-document.fixtures';
+import { foundClauseSchema } from '@rattlebell/contract/routes/search';
 
 import {
   formatClauseKeyword,
@@ -56,6 +57,14 @@ describe('the start of a clause', () =>
   it('has the name behind the keyword where the clause has one', () =>
   {
     expect(clauses.map(formatClauseName)).toEqual(['ensures', 'ensures positive', 'ensures*', 'ensures* positive']);
+  });
+
+  it('has no mark for a clause that says nothing of raw memory', () =>
+  {
+    const clause = foundClauseSchema.parse({ keyword: 'ensures', name: 'positive', text: '⊤' });
+
+    expect(formatClauseKeyword(clause)).toBe('ensures');
+    expect(formatClauseName(clause)).toBe('ensures positive');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { OfferedClause, OfferedType } from '@rattlebell/contract/contracts-document';
 
 import { buildSpecEnum, buildSpecField, buildSpecStruct } from '@rattlebell/contract/contracts-document.fixtures';
+import { foundClauseSchema } from '@rattlebell/contract/routes/search';
 import { describe, expect, it } from 'vitest';
 
 import { recordedDocuments } from '../../testing/recorded-documents.ts';
@@ -66,6 +67,18 @@ describe('formatClause', () =>
     });
 
     expect(rawClauses.map(formatClause)).toEqual(['ensures* positive { result ≥ 1 }']);
+  });
+
+  it('writes a clause without its place and without a word on raw memory as one whose place is unknown', () =>
+  {
+    const clause = foundClauseSchema.parse({
+      keyword: 'ensures',
+      name: null,
+      text: 'a\n        → b\n            → c',
+    });
+
+    expect(formatClause(clause)).toBe('ensures {\n    a\n    → b\n        → c\n}');
+    expect(formatClause({ ...clause, place: null, isAboutRawMemory: false })).toBe(formatClause(clause));
   });
 });
 
