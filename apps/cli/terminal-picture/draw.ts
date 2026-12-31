@@ -12,7 +12,7 @@ import { buildHeadlessTerminalOutput } from '../src/testing/terminal-output.ts';
 import { buildSessionEnvironment } from './environment.ts';
 import { drawPicture, pictureThemes } from './picture.ts';
 import { createSessionProject } from './project.ts';
-import { pinProjectCompiler, recordSession, SESSION_COLUMNS, SESSION_TITLE } from './session.ts';
+import { installProjectToolchain, recordSession, SESSION_COLUMNS, SESSION_TITLE } from './session.ts';
 import { buildTimeline } from './timeline.ts';
 
 const PICTURE_MAX_BYTES = 64 * 1024;
@@ -29,7 +29,7 @@ const recordTimeline = async (): Promise<Timeline> =>
   try
   {
     await createSessionProject(exampleFolder, projectFolder);
-    await pinProjectCompiler({
+    await installProjectToolchain({
       projectFolder: projectFolder,
       env: env,
       output: processTerminalOutput,

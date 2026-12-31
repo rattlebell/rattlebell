@@ -158,9 +158,9 @@ const recordCommand = async (params: {
   return { line: line, writes: writes, durationMs: durationMs };
 };
 
-// Pins the compiler the session checks with and loads its proof kit, no part of the picture; output takes what bell says
-// of them.
-export const pinProjectCompiler = async (params: {
+// No part of the picture: it runs before the recording, or the download of the proof kit would show inside bell check.
+// output takes what bell says.
+export const installProjectToolchain = async (params: {
   projectFolder: string;
   env: Record<string, string>;
   output: TerminalOutput;
