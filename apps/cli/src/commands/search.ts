@@ -1,8 +1,8 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Keyword } from '@rattlebell/contract/keywords';
+import type { PackageRanking, PackageSort } from '@rattlebell/contract/package-search';
 import type { DatedPackageListing, PackageListing } from '@rattlebell/contract/routes/packages';
-import type { PackageRanking } from '@rattlebell/contract/routes/search';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -10,8 +10,10 @@ import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
-  packageRankingChoices,
   packageSearchTextSchema,
+  packageSortChoices,
+  packageSortSchema,
+  toPackageRanking,
   toPackageSearchText,
 } from '@rattlebell/contract/package-search';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
@@ -29,15 +31,20 @@ type RegistryListing = PackageListing | DatedPackageListing;
 
 // --json prints each listing whole, so a new field of the contract enters the output of bell search unless it is left
 // out here. The downloads with those of CI are for the website alone.
-type SearchListing = Omit<PackageListing, 'totalWeeklyDownloads'> | Omit<DatedPackageListing, 'totalWeeklyDownloads'>;
+type SearchListing =
+  & (Omit<PackageListing, 'totalWeeklyDownloads'> | Omit<DatedPackageListing, 'totalWeeklyDownloads'>)
+  & {
+    // The starCount of the listing is its older name, and stays because scripts read it from the --json result.
+    bellCount: PackageListing['starCount'];
+  };
 
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
   query: string;
   // The keyword the registry matched, in its normal form; null when the search took none.
   keyword: Keyword | null;
-  // Only for --sort. Ranked listings also give the time of first publication.
-  ranking?: PackageRanking;
+  // Only for --sort, as the call named it. Ranked listings also give the time of first publication.
+  ranking?: PackageSort;
   // The closest matches, the requested ranking, or every package by name.
   packages: SearchListing[];
   // Whether more packages match than packages holds.
@@ -113,7 +120,7 @@ const listPackages = async (registry: RegistryClient, params: {
 
 const toSearchListing = (listing: RegistryListing): SearchListing =>
 {
-  const searchListing: SearchListing & Partial<RegistryListing> = { ...listing };
+  const searchListing: SearchListing & Partial<RegistryListing> = { ...listing, bellCount: listing.starCount };
 
   delete searchListing.totalWeeklyDownloads;
 
@@ -154,23 +161,24 @@ const hasScore = (listing: SearchListing): boolean =>
   return listing.scoreTenths !== null || listing.score !== null;
 };
 
-const buildPackageTable = (listings: SearchListing[], ranking?: PackageRanking): Block =>
+const buildPackageTable = (listings: SearchListing[], sort?: PackageSort): Block =>
 {
+  const ranking = sort === undefined ? null : toPackageRanking(sort);
   const scores = ranking === 'score' || listings.some(hasScore);
-  const stars = ranking === 'stars' || listings.some((listing) => listing.starCount !== null);
+  const bells = ranking === 'stars' || listings.some((listing) => listing.bellCount !== null);
   const newest = ranking === 'newest';
   const downloads = ranking === 'weekly-downloads';
 
   return {
     kind: 'table',
-    header: scores || stars || newest || downloads
+    header: scores || bells || newest || downloads
       ? [
         'Package',
         'Version',
         ...newest ? ['First published'] : [],
         ...downloads ? ['Downloads (7d)'] : [],
         ...scores ? ['Score'] : [],
-        ...stars ? ['Stars'] : [],
+        ...bells ? ['Bells'] : [],
         'Description',
       ]
       : null,
@@ -182,7 +190,7 @@ const buildPackageTable = (listings: SearchListing[], ranking?: PackageRanking):
         ...newest ? ['firstPublishedAt' in listing ? listing.firstPublishedAt.slice(0, 10) : '-'] : [],
         ...downloads ? [formatNumber(listing.weeklyDownloads)] : [],
         ...scores ? [formatPackageScore(listing) ?? '-'] : [],
-        ...stars ? [listing.starCount === null ? '-' : formatNumber(listing.starCount)] : [],
+        ...bells ? [listing.bellCount === null ? '-' : formatNumber(listing.bellCount)] : [],
         listing.description,
       ];
     }),
@@ -208,21 +216,21 @@ export const searchCommand: Command<'search', SearchResult> = {
 
     const text = input.positionals.join(' ');
     const query = toPackageSearchText(text);
-    const ranking = searchRoutes.rankPackages.request.shape.ranking.nullable().safeParse(input.options.sort);
+    const sort = packageSortSchema.nullable().safeParse(input.options.sort);
 
-    if (!ranking.success)
+    if (!sort.success)
     {
       return {
         success: false,
         error: {
           code: 'invalid-request',
           message: `The registry cannot rank packages by "${input.options.sort}".`,
-          fix: `Write one of ${packageRankingChoices} after --sort.`,
+          fix: `Write one of ${packageSortChoices} after --sort.`,
         },
       };
     }
 
-    if (ranking.data !== null && query !== '')
+    if (sort.data !== null && query !== '')
     {
       return {
         success: false,
@@ -251,7 +259,7 @@ export const searchCommand: Command<'search', SearchResult> = {
     const found = await listPackages(context.registry, {
       query: query,
       keyword: keyword,
-      ranking: ranking.data,
+      ranking: sort.data === null ? null : toPackageRanking(sort.data),
       all: input.options.all,
     });
 
@@ -265,7 +273,7 @@ export const searchCommand: Command<'search', SearchResult> = {
       value: {
         query: query,
         keyword: keyword,
-        ...ranking.data === null ? {} : { ranking: ranking.data },
+        ...sort.data === null ? {} : { ranking: sort.data },
         packages: found.value.packages.map(toSearchListing),
         hasMorePackages: found.value.nextCursor !== null,
         similarPackages: (found.value.similarPackages ?? []).map(toSearchListing),
