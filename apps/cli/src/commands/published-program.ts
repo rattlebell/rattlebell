@@ -468,6 +468,7 @@ const downloadProgram = async (params: {
       program: params.program,
       sizeBytes: params.program.sizeBytes,
       content: content.value,
+      mayBePrivate: params.context.registryReading.mayBePrivate(params.resolved.name),
     })
     : content;
 };

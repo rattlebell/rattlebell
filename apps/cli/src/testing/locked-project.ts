@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import type { CommandContext } from '../command.ts';
+import type { CommandContext, ReportCommandEvent } from '../command.ts';
 import type { SpecProofSystem } from './proof-system.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -52,6 +52,13 @@ export type SpecMachine = {
     isOffline: boolean;
     // Left out, the one of the fakeRegistry.
     fetch?: typeof fetch;
+    registryUrl?: string;
+    // Left out, those of the machine.
+    env?: Record<string, string>;
+    // Left out, the run is logged out.
+    token?: string | null;
+    // Left out, nobody hears the events of the run.
+    report?: ReportCommandEvent;
   }) => CommandContext;
 };
 
@@ -101,13 +108,15 @@ export const createSpecMachine = async (params: {
       const runFetch = run.fetch ?? fakeRegistry.fetch;
       const context = buildSpecCommandContextFromFetch({
         cwd: params.cwd,
-        env: params.env ?? {},
+        env: run.env ?? params.env ?? {},
+        ...(run.registryUrl === undefined ? {} : { registryUrl: run.registryUrl }),
         fetch: runFetch,
         store: createPackageStore(storeFolderPath),
         compilers: createCompilerStore(join(homeFolderPath, COMPILERS_FOLDER_NAME)),
         buildProofSystem: proofSystem.buildProofSystem,
         host: params.host,
-        report: () => undefined,
+        token: run.token ?? null,
+        report: run.report ?? (() => undefined),
       });
 
       return {

@@ -10,11 +10,18 @@ import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import { bellErrorSchema } from '@rattlebell/contract/errors';
 import { toolchainListSchema } from '@rattlebell/contract/listed-toolchains';
+import { getPackageScope } from '@rattlebell/contract/names';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 
 import type { JsonFileSchema } from '../resolve/json-text.ts';
 
-import { ABSENT_SYSTEM_CODES, attemptFileSystemCallTolerating, createFolder, deleteEntry } from './file-system.ts';
+import {
+  ABSENT_SYSTEM_CODES,
+  attemptFileSystemCallTolerating,
+  closeFolder,
+  createFolder,
+  deleteEntry,
+} from './file-system.ts';
 import { buildUnreadableFileError, loadJsonFile, saveJsonFile } from './json-file.ts';
 
 const notFoundErrorSchema = bellErrorSchema.extend({ code: z.literal('not-found') });
@@ -35,10 +42,16 @@ export type RecordFault = {
   isOlderRecordLeft: boolean;
 };
 
+type AnswerToSave<T> = SavedAnswer<T> & {
+  // Of the package the answer is about: with true, the store closes itself to other users before it takes the value.
+  mayBePrivate: boolean;
+  now: () => Date;
+};
+
 export type SavedAnswers<T> = {
   // null where the store holds none, and for a broken record, which a new load mends.
   load: () => Promise<BellResult<SavedAnswer<T> | null>>;
-  save: (saved: SavedAnswer<T>, now: () => Date) => Promise<RecordFault | null>;
+  save: (params: AnswerToSave<T>) => Promise<RecordFault | null>;
 };
 
 // The last answers of one registry that a run offline judges by.
@@ -85,6 +98,8 @@ const parseLoadTime = (fileName: string): number | null =>
 // One file per answer, named by its loadedAt in milliseconds, so of two runs at once neither replaces the answer of the
 // other, and the latest one counts.
 const buildSavedAnswers = <T>(params: {
+  storeFolderPath: string;
+  // Below the store.
   folderPath: string;
   schema: JsonFileSchema<SavedAnswer<T>>;
 }): SavedAnswers<T> =>
@@ -151,8 +166,16 @@ const buildSavedAnswers = <T>(params: {
     }
   };
 
-  const write = async (saved: SavedAnswer<T>): Promise<BellResult<null>> =>
+  const write = async (saved: AnswerToSave<T>): Promise<BellResult<null>> =>
   {
+    // A not-found holds nothing of a package, so it closes no store.
+    const closed = saved.mayBePrivate && saved.answer.success ? await closeFolder(params.storeFolderPath) : null;
+
+    if (closed?.success === false)
+    {
+      return closed;
+    }
+
     // With the mode the package store gives its folders, since this may be the first folder in it.
     const created = await createFolder({ folderPath: params.folderPath });
 
@@ -199,12 +222,12 @@ const buildSavedAnswers = <T>(params: {
 
   return {
     load: () => loadLatest(null),
-    save: async (saved, now) =>
+    save: async (saved) =>
     {
       const written = await write(saved);
       // Also after a failed write: the registry gave this answer after the ones deleted here, so a run offline
       // finds no answer rather than judging by an older one, which could hide a yank or a refusal.
-      const supersededFileError = await deleteSupersededFiles(saved.loadedAt.getTime(), now);
+      const supersededFileError = await deleteSupersededFiles(saved.loadedAt.getTime(), saved.now);
 
       if (!written.success)
       {
@@ -212,6 +235,31 @@ const buildSavedAnswers = <T>(params: {
       }
 
       return supersededFileError === null ? null : { error: supersededFileError, isOlderRecordLeft: true };
+    },
+  };
+};
+
+// The registry answers not-found for a missing right as well as for a missing package, so for a scoped name it says
+// nothing against the document an earlier run read, such as one from before a login ran out.
+const keepValueOnNotFound = <T>(savedAnswers: SavedAnswers<T>): SavedAnswers<T> =>
+{
+  return {
+    load: savedAnswers.load,
+    save: async (params) =>
+    {
+      const standing = params.answer.success ? null : await savedAnswers.load();
+
+      if (standing === null)
+      {
+        return savedAnswers.save(params);
+      }
+
+      if (!standing.success)
+      {
+        return { error: standing.error, isOlderRecordLeft: false };
+      }
+
+      return standing.value?.answer.success === true ? null : savedAnswers.save(params);
     },
   };
 };
@@ -228,13 +276,17 @@ export const createRegistryRecords = (params: {
   return {
     getPackageDocumentAnswers: (name) =>
     {
-      return buildSavedAnswers({
+      const savedAnswers = buildSavedAnswers({
+        storeFolderPath: params.storeFolderPath,
         // The name of the crate, scope__name for a scoped package, holds only a-z, 0-9, and _.
         folderPath: join(folderPath, 'packages', name),
         schema: buildSavedAnswerSchema(packageDocumentSchema.refine((document) => document.name === name)),
       });
+
+      return getPackageScope(name) === null ? savedAnswers : keepValueOnNotFound(savedAnswers);
     },
     toolchainListAnswers: buildSavedAnswers({
+      storeFolderPath: params.storeFolderPath,
       folderPath: join(folderPath, 'toolchains'),
       schema: buildSavedAnswerSchema(toolchainListSchema),
     }),

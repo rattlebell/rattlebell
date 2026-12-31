@@ -1236,8 +1236,8 @@ describe('publishCommand', () =>
       expect(person.questions[0]).toMatch(
         /@acme\/file_path is new in the registry[^]*Publish it private or public\? \[private\/public\]$/u,
       );
-      expect(listSpecUrls(run)).toEqual([SCOPES_URL, DOCUMENT_URL, ...publishedUrls]);
-      expect(run.requests().at(2)?.body).toMatchObject({ visibility: visibility });
+      expect(listSpecUrls(run)).toEqual([SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL, ...publishedUrls]);
+      expect(run.requests().at(3)?.body).toMatchObject({ visibility: visibility });
       expect(run.requests().at(-1)?.body).toEqual({ uploadId: UPLOAD_ID, visibility: visibility });
     });
 
@@ -1260,19 +1260,24 @@ describe('publishCommand', () =>
       expect(error.code).toBe('confirmation-required');
       expect(error.fix).toContain('--private');
       expect(error.fix).toContain('--public');
-      expect(listSpecUrls(run)).toEqual([SCOPES_URL, DOCUMENT_URL]);
+      expect(listSpecUrls(run)).toEqual([SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL]);
     });
 
     it.each([
       {
         title: 'the package exists',
-        answers: { scopes: newPackageAnswers.scopes },
-        looks: [SCOPES_URL, DOCUMENT_URL],
+        answers: { ...newPackageAnswers, document: defaultAnswers.document },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL],
       },
       {
         title: 'the document cannot be read',
-        answers: { scopes: newPackageAnswers.scopes, document: buildErrorResponse('unauthenticated') },
-        looks: [SCOPES_URL, DOCUMENT_URL],
+        answers: { ...newPackageAnswers, document: buildErrorResponse('unauthenticated') },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL],
+      },
+      {
+        title: 'the members get no answer for the document',
+        answers: { ...newPackageAnswers, memberDocument: buildErrorResponse('unauthenticated') },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL],
       },
       {
         title: 'the token reads another scope',
@@ -1413,10 +1418,10 @@ describe('publishCommand', () =>
     {
       const run = buildSpecRun({
         token: TOKEN,
-        answers: { scopes: buildErrorResponse('unauthenticated'), start: () => answerStart('private') },
+        answers: { scopes: buildErrorResponse('internal'), start: () => answerStart('private') },
       });
 
-      expect(getSpecError(await runPublishWith(run, { private: true, wait: true })).code).toBe('unauthenticated');
+      expect(getSpecError(await runPublishWith(run, { private: true, wait: true })).code).toBe('internal');
       expect(listSpecUrls(run)).toEqual([START_URL, SCOPES_URL]);
     });
   });

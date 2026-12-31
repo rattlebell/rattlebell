@@ -5,10 +5,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { answerBytes, answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import {
+  answerBytes,
+  answerJson,
+  answerRedirect,
+  startSpecRegistry,
+} from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecProgramCheck,
+  buildSpecWithheldProgram,
+} from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
@@ -32,6 +42,15 @@ import {
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
+import {
+  buildSpecMemberDocumentPath,
+  findSpecSecretPaths,
+  findSpecSecrets,
+  signSpecProgram,
+  SPEC_LOGIN_TOKEN,
+  SPEC_MEMBER_SCOPES_PATH,
+} from '../testing/private-packages.ts';
 import {
   answerSpecPackage,
   buildSpecProgramFile,
@@ -39,6 +58,7 @@ import {
   setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
+  SPEC_PACKAGE_VERSION,
   SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
 import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
@@ -207,6 +227,7 @@ describe('the download of published programs', () =>
 
     // The registry itself gets the token with its document, so the context holds one.
     expect(published.registry.requests).toEqual([
+      { path: '/api/v1/members/scopes', authorization: `Bearer ${TOKEN}` },
       { path: SPEC_DOCUMENT_PATH, authorization: `Bearer ${TOKEN}` },
       { path: httpFile.program.path, authorization: null },
     ]);
@@ -223,6 +244,46 @@ describe('the download of published programs', () =>
 
     expect(getSpecError(await bring(published.context)).code).toBe('not-found');
     expect(other.requests).toEqual([{ path: '/document', authorization: null }]);
+  });
+
+  it('downloads the program of a private package at a fresh signed path, and writes no signature', async () =>
+  {
+    const signedProgram = signSpecProgram(httpFile.program);
+    const document = buildSpecPackageDocumentFromVersions({
+      name: 'acme__http',
+      versions: [
+        buildSpecPackageVersion({
+          ...SPEC_PACKAGE_VERSION,
+          platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [signedProgram] }])],
+        }),
+      ],
+    });
+    const memberDocumentPath = buildSpecMemberDocumentPath('acme__http');
+    const published = await setUpHttp({
+      token: SPEC_LOGIN_TOKEN,
+      answers: {
+        [SPEC_MEMBER_SCOPES_PATH]: answerJson(200, JSON.stringify({ scopes: [{ scope: 'acme' }] })),
+        [memberDocumentPath]: answerJson(200, JSON.stringify(document)),
+        [signedProgram.path]: answerBytes(httpFile.bytes),
+      },
+    });
+
+    const ready = getSpecValue(await bring(published.context, { isConfirmed: true }));
+
+    expect(ready).toMatchObject([{ path: getHttpPath(published), origin: 'proved' }]);
+    expect(published.registry.requests).toEqual([
+      { path: SPEC_MEMBER_SCOPES_PATH, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: memberDocumentPath, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: memberDocumentPath, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: signedProgram.path, authorization: null },
+    ]);
+    expect(findSpecSecrets(JSON.stringify([ready, published.reportedEvents]))).toEqual([]);
+    expect(await findSpecSecretPaths(join(published.programsFolderPath, '..'))).toEqual([]);
+
+    if (process.platform !== 'win32')
+    {
+      expect(await loadPermissionBits(published.programsFolderPath)).toBe(0o700);
+    }
   });
 
   it('asks for the path of the document as it stands, its query included', async () =>

@@ -8,9 +8,11 @@ import { publishRoutes } from '@rattlebell/contract/routes/publish';
 
 import type { DeprecateResult } from './deprecate.ts';
 
+import { addPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { buildFakeRegistrySpecContext, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { serveSpecMemberScopes } from '../testing/private-packages.ts';
 import { deprecateCommand } from './deprecate.ts';
 
 const DEPRECATION_PATH = '/api/v1/packages/acme__http/deprecation';
@@ -50,6 +52,7 @@ beforeEach(() =>
 {
   // fakeRegistry records no body.
   vi.spyOn(fakeRegistry, 'fetch');
+  serveSpecMemberScopes([]);
 });
 
 afterEach(() =>
@@ -181,7 +184,7 @@ describe('bell deprecate', () =>
     fakeRegistry.answerRoute(DEPRECATE_ROUTE, [buildJsonAnswer(404, unknownError)]);
     fakeRegistry.answerRoute(DOCUMENT_ROUTE, [buildJsonAnswer(404, documentError)]);
 
-    expect(await runSpecDeprecate()).toEqual({ success: false, error: documentError });
+    expect(await runSpecDeprecate()).toEqual({ success: false, error: addPrivatePackageHint(documentError) });
   });
 
   it('names the count of the versions, the message, and the successor in both forms', () =>

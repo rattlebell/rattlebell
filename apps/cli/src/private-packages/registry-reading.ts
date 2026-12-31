@@ -5,7 +5,10 @@ import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { getPackageScope } from '@rattlebell/contract/names';
 
+import type { LearnedPackages } from './reading-client.ts';
 import type { ReadingToken } from './reading-token.ts';
+
+import { createReadingClient } from './reading-client.ts';
 
 export type RegistryReading = {
   // A client over this fetch that asks the member routes first for a package of a scope the reading token reads. Every
@@ -26,6 +29,8 @@ export const createRegistryReading = (params: {
   reportNotice: (text: string) => void;
 }): RegistryReading =>
 {
+  const learned: LearnedPackages = { memberScopes: null, visibilities: new Map(), programPackages: new Map() };
+
   return {
     openClient: (fetch) =>
     {
@@ -35,20 +40,17 @@ export const createRegistryReading = (params: {
         token: params.readingToken?.secret ?? null,
       });
 
-      return {
-        ...createRegistryClient({ baseUrl: params.registryUrl, fetch: fetch, token: params.token }),
-        members: {
-          ...members,
-          listMemberScopes: (request) =>
-          {
-            return params.readingToken === null
-              ? Promise.resolve({ success: true, value: { scopes: [] } })
-              : members.listMemberScopes(request);
-          },
-        },
-      };
+      return createReadingClient({
+        registryUrl: params.registryUrl,
+        fetch: fetch,
+        everybody: createRegistryClient({ baseUrl: params.registryUrl, fetch: fetch, token: params.token }),
+        members: members,
+        readingTokenOrigin: params.readingToken?.origin ?? null,
+        learned: learned,
+        reportNotice: params.reportNotice,
+      });
     },
-    findVisibility: () => null,
-    mayBePrivate: (name) => getPackageScope(name) !== null,
+    findVisibility: (name) => learned.visibilities.get(name) ?? null,
+    mayBePrivate: (name) => getPackageScope(name) !== null && learned.visibilities.get(name) !== 'public',
   };
 };

@@ -12,6 +12,14 @@ import { buildCiTarballPath, buildTarballPath } from '@rattlebell/contract/regis
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
+import {
+  buildSpecStoredTarballPath,
+  listSpecPublicRequests,
+  listSpecRequestedPaths,
+  serveSpecMemberScopes,
+  serveSpecPrivateReleases,
+  SPEC_LOGIN_TOKEN,
+} from '../testing/private-packages.ts';
 import { buildSpecReleaseTarball, serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { downloadMissingTarballs, findMissingTarballTexts } from './package-downloads.ts';
@@ -188,6 +196,28 @@ describe('downloadMissingTarballs', () =>
       expect(getSpecError(await downloadMissingTarballs({ context: context, versions: [version] })).code)
         .toBe('file-system-failed');
       expect(fakeRegistry.requests.map((request) => request.path)).toEqual([ciPath]);
+    });
+
+    it('starts no second download of a private package, whose first one carries no mark', async () =>
+    {
+      serveSpecMemberScopes(['acme']);
+      const [secret] = serveSpecPrivateReleases('acme__secret', [{ version: '1.0.0' }]);
+      const storedPath = buildSpecStoredTarballPath('acme__secret', '1.0.0');
+      fakeRegistry.answerRoute(`GET ${storedPath}`, [webPageAnswer]);
+      const { context } = buildFakeRegistrySpecContext({
+        store: createPackageStore(await createTemporaryFolder()),
+        env: { CI: 'true' },
+        token: SPEC_LOGIN_TOKEN,
+      });
+
+      const downloaded = await downloadMissingTarballs({
+        context: context,
+        versions: secret === undefined ? [] : [secret],
+      });
+
+      expect(downloaded.success).toBe(false);
+      expect(listSpecRequestedPaths().filter((requested) => requested === storedPath)).toHaveLength(1);
+      expect(listSpecPublicRequests('acme__secret')).toEqual([]);
     });
   });
 });

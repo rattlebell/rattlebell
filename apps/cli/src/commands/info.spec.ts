@@ -23,6 +23,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { InfoResult } from './info.ts';
 
+import { PRIVATE_PACKAGE_HINT } from '../private-packages/missing-package.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -367,7 +368,7 @@ describe('bell info', () =>
 
     expect(getSpecError(run.outcome)).toEqual({
       ...error,
-      fix: 'Check the name. Did you mean @acme/file_paths or file_path?',
+      fix: `Check the name. ${PRIVATE_PACKAGE_HINT} Did you mean @acme/file_paths or file_path?`,
     });
     expect(run.requestedUrls).toEqual([
       DOCUMENT_URL,
@@ -392,7 +393,10 @@ describe('bell info', () =>
       answer,
     ]);
 
-    expect(run.outcome).toEqual({ success: false, error: error });
+    expect(run.outcome).toEqual({
+      success: false,
+      error: { ...error, fix: `Check the name. ${PRIVATE_PACKAGE_HINT}` },
+    });
     expect(run.requestedUrls).toHaveLength(3);
   });
 
@@ -412,7 +416,10 @@ describe('bell info', () =>
         offline: offline ? { getOldestLoadTime: () => null } : null,
       });
 
-      expect(getSpecError(outcome)).toEqual(error);
+      expect(getSpecError(outcome)).toEqual({
+        ...error,
+        fix: offline ? `Check the name. ${PRIVATE_PACKAGE_HINT}` : 'Log in.',
+      });
       expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     }
   });

@@ -24,6 +24,7 @@ import { knownProofSchema } from '../resolve/known-proof.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
+  closeFolder,
   createFolder,
   deleteEntry,
   deleteFolder,
@@ -125,10 +126,17 @@ export type PackageStore = {
     version: Version;
     archive: Readable;
     expectedIntegrity: Integrity;
+    // With true, the store closes itself to other users before it takes the package.
+    mayBePrivate: boolean;
   }) => Promise<BellResult<{ folderPath: string; }>>;
   getPackageFolderPath: (key: LockedRegistryVersion) => string;
   // Takes a whole tree just unpacked by add in a fresh store on the same volume, for the identical key.
-  restorePackage: (key: LockedRegistryVersion, checkedFolderPath: string) => Promise<BellResult<null>>;
+  restorePackage: (params: {
+    key: LockedRegistryVersion;
+    checkedFolderPath: string;
+    // As for add.
+    mayBePrivate: boolean;
+  }) => Promise<BellResult<null>>;
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
@@ -779,8 +787,15 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   };
 
   // Never unpack over a live version. Keep the old folder until the checked one has taken its place.
-  const restorePackage: PackageStore['restorePackage'] = async (key, checkedFolderPath) =>
+  const restorePackage: PackageStore['restorePackage'] = async ({ key, checkedFolderPath, mayBePrivate }) =>
   {
+    const closed = mayBePrivate ? await closeFolder(rootFolderPath) : null;
+
+    if (closed?.success === false)
+    {
+      return closed;
+    }
+
     const folderPath = getPackageFolderPath(key);
     const parent = dirname(folderPath);
     const created = await createFolder({ folderPath: parent });
@@ -943,6 +958,15 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     has: versions.has,
     add: async (params) =>
     {
+      const closed = params.mayBePrivate ? await closeFolder(rootFolderPath) : null;
+
+      if (closed?.success === false)
+      {
+        params.archive.destroy();
+
+        return closed;
+      }
+
       return versions.add({
         key: { name: params.name, version: params.version, integrity: params.expectedIntegrity },
         archive: params.archive,
