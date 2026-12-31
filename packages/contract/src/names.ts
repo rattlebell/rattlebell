@@ -223,6 +223,12 @@ export const splitInternalCrateName = (name: InternalCrateName): InternalCrateNa
   return { packageName: packageName, folderName: folderName };
 };
 
+// Whether the crate is the main one of the package or an internal one.
+export const isCrateOfPackage = (crateName: CrateName, packageName: PackageName): boolean =>
+{
+  return crateName === packageName || crateName.startsWith(`${packageName}${INTERNAL_CRATE_SEPARATOR}`);
+};
+
 // The program of a package whose root is one: http for acme__http.
 export const getRootProgramName = (packageName: PackageName): ProgramName =>
 {

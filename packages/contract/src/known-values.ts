@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { buildBoundedListSchema } from './bounded-collections.ts';
+
 // A released bell reads documents of a newer registry, so a value of a kind it does not know must not refuse the whole
 // document. The marker holds the fields that name the kind: a value it refuses is unknown, and a known one is parsed in
 // full, so a malformed value still fails.
@@ -40,6 +42,34 @@ export const buildKnownListSchema = <TEntry extends z.ZodType>(params: {
 {
   return z.array(buildKnownValueSchema({ value: params.entry, marker: params.marker }))
     .transform((entries) => entries.filter((entry) => entry !== null));
+};
+
+const VALUE_NAME_MAX_LENGTH = 64;
+
+// What a document can call a value of a closed set, known to this reader or not. Never a path.
+const valueNameSchema = z.string().max(VALUE_NAME_MAX_LENGTH).regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/u);
+
+// A well-formed name of a value this reader does not know, as a newer writer states it. A malformed one is refused, so it
+// never passes for a newer one.
+export const buildUnknownNameSchema = (knownNames: readonly string[]): z.ZodType<string> =>
+{
+  return valueNameSchema.refine((name) => !knownNames.includes(name));
+};
+
+// A list on kind of an untrusted document. It drops an entry of a well-formed kind its schema does not know, and refuses
+// one whose kind is no name. The count holds the dropped entries too.
+export const buildKnownKindListSchema = <TEntry extends z.ZodObject<{ kind: z.ZodType<string, string>; }>>(params: {
+  entry: TEntry;
+  maxCount: number;
+}): z.ZodType<z.output<TEntry>[], unknown[]> =>
+{
+  const marker = z.object({ kind: params.entry.shape.kind });
+
+  return buildBoundedListSchema(
+    params.maxCount,
+    z.array(z.looseObject({ kind: valueNameSchema }))
+      .pipe(buildKnownListSchema({ entry: params.entry, marker: marker })),
+  );
 };
 
 type DroppedFields = {

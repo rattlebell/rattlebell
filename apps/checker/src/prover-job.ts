@@ -3,17 +3,14 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { ProgramName } from '@rattlebell/contract/names';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
-import {
-  checkAnswerSchema,
-  checkedProgramSchema,
-  checkProvenanceSchema,
-  hasUniqueProgramNames,
-} from '@rattlebell/contract/checks';
+import { buildBoundedListSchema } from '@rattlebell/contract/bounded-collections';
+import { checkAnswerSchema, checkedProgramSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+import { hasUniqueNames } from '@rattlebell/contract/unique-texts';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -56,12 +53,11 @@ export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, p
 
 const proverReportSchema = z.object({
   answer: checkAnswerSchema,
-  // The proved programs of an accepted version, with the integrity the proof says of each. The count comes before the
-  // entries, since zod keeps an issue for each faulty one, and a line of a package can hold millions.
-  programs: z.array(z.unknown())
-    .max(PACKAGE_PROGRAM_MAX_COUNT)
-    .pipe(z.array(checkedProgramSchema.pick({ name: true, integrity: true })))
-    .refine(hasUniqueProgramNames, 'two programs have one name'),
+  // The proved programs of an accepted version, with the integrity the proof says of each.
+  programs: buildBoundedListSchema(
+    PACKAGE_PROGRAM_MAX_COUNT,
+    z.array(checkedProgramSchema.pick({ name: true, integrity: true })),
+  ).refine(hasUniqueNames, 'two programs have one name'),
 }).refine(
   (report) => report.programs.length === 0 || report.answer.state === 'accepted',
   'programs stand beside an answer that is not accepted',

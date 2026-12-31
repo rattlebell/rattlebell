@@ -32,4 +32,5 @@ apps/checker/isolation/watched-files.ts: it watches one more file, interrupt.ts,
 apps/checker/isolation/watched-files.spec.ts: it only gained a case for the file that is watched now.
 apps/checker/isolation/recipe.ts: a shared function now hashes the content of the recipe; the text it hashes and the recipe stay the same.
 apps/checker/src/checked-packages.fixtures.ts: the image holds no fixture, and the integrities of a spec only moved to another file with the same values.
+apps/checker/src/prover-job.ts: shared functions now count the programs of a report and compare their names; the runner takes and refuses the same reports as before.
 ```

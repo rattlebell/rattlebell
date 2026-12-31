@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasUniqueTexts } from './unique-texts.ts';
+import { hasUniqueNames, hasUniqueTexts } from './unique-texts.ts';
 
 describe('hasUniqueTexts', () =>
 {
@@ -13,5 +13,16 @@ describe('hasUniqueTexts', () =>
   ])('answers $isUnique for $texts', (testCase) =>
   {
     expect(hasUniqueTexts(testCase.texts)).toBe(testCase.isUnique);
+  });
+});
+
+describe('hasUniqueNames', () =>
+{
+  it.each([
+    { entries: [{ name: 'a', size: 1 }, { name: 'b', size: 1 }], isUnique: true },
+    { entries: [{ name: 'a', size: 1 }, { name: 'a', size: 2 }], isUnique: false },
+  ])('answers $isUnique for $entries, by their names alone', (testCase) =>
+  {
+    expect(hasUniqueNames(testCase.entries)).toBe(testCase.isUnique);
   });
 });

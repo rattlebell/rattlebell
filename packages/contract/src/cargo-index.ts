@@ -12,10 +12,10 @@ import { CRATE_NAME_MAX_LENGTH } from './limits.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
 import {
   internalCrateNameSchema,
+  isCrateOfPackage,
   isWindowsDeviceName,
   listSortedPackageEntries,
   packageNameSchema,
-  splitInternalCrateName,
 } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
 import { buildArchivePath } from './registry-layout.ts';
@@ -138,7 +138,7 @@ const buildVersionRecords = (params: {
     || check?.state !== 'accepted'
     || params.archive === null
     || !indexedVersionSchema.safeParse(params.entry.version).success
-    || params.archive.internalCrateNames.some((name) => splitInternalCrateName(name).packageName !== params.name)
+    || !params.archive.internalCrateNames.every((name) => isCrateOfPackage(name, params.name))
   )
   {
     return [];
