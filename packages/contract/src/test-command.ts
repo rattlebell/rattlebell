@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { projectProofSchema, sourcePlaceSchema } from './checks.ts';
 import { buildCommandJsonDocumentSchema } from './command-json.ts';
 import { internalCrateFolderNameSchema, packageNameSchema, programNameSchema, testFileNameSchema } from './names.ts';
+import { hasUniqueTexts } from './unique-texts.ts';
 
 // --lib takes all the libraries of the package, its internal crates among them.
 const testTargetSchema = z.discriminatedUnion('kind', [
@@ -76,7 +77,7 @@ const testShardSchema = z.object({
     context.addIssue('The target count does not match the shard.');
   }
 
-  if (new Set(shard.targets.map(targetKey)).size !== shard.targets.length)
+  if (!hasUniqueTexts(shard.targets.map(targetKey)))
   {
     context.addIssue('A shard lists the same target twice.');
   }

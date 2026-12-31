@@ -1,19 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
-import type { Integrity } from '@rattlebell/contract/versions';
+import type { Integrity, SizedIntegrity } from '@rattlebell/contract/versions';
 import { integritySchema, sha256HexDigestExpression } from '@rattlebell/contract/versions';
-
-export type StreamIntegrity = {
-  integrity: Integrity;
-  sizeBytes: number;
-};
 
 // Hashes a stream chunk by chunk, so a stream of any size takes the memory of one chunk.
 export type StreamIntegrityHasher = {
   // Answers the bytes hashed so far, this chunk included.
   update: (chunk: Uint8Array) => number;
-  finish: () => StreamIntegrity;
+  finish: () => SizedIntegrity;
 };
 
 const INTEGRITY_ALGORITHM = 'sha256';
@@ -36,7 +31,7 @@ export const buildStreamIntegrityHasher = (): StreamIntegrityHasher =>
 
       return sizeBytes;
     },
-    finish: (): StreamIntegrity =>
+    finish: (): SizedIntegrity =>
     {
       return { integrity: base64DigestToIntegrity(hash.digest('base64')), sizeBytes: sizeBytes };
     },
@@ -49,6 +44,14 @@ export const computeIntegrity = (bytes: Uint8Array): Integrity =>
   hasher.update(bytes);
 
   return hasher.finish().integrity;
+};
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [name: string]: JsonValue; };
+
+// Two values share no text as long as each number is finite. The order of the fields counts.
+export const computeJsonIntegrity = (value: JsonValue): Integrity =>
+{
+  return computeIntegrity(new TextEncoder().encode(JSON.stringify(value)));
 };
 
 // The integrity of a SHA-256 digest as sha256sum prints it, 64 hex digits. Throws for any other text.

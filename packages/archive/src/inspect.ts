@@ -3,9 +3,8 @@ import { Readable } from 'node:stream';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import type { Integrity } from '@rattlebell/contract/versions';
+import type { Integrity, SizedIntegrity } from '@rattlebell/contract/versions';
 
-import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveEntry, ArchiveEntrySiblingLink, ArchiveLedger, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -69,7 +68,7 @@ export const drainArchiveStream = async (params: {
   // The size the caller expects of the archive, such as the one the registry lists; null for none.
   expectedSizeBytes: number | null;
   writeChunk: (chunk: Buffer) => Promise<BellResult<null>>;
-}): Promise<BellResult<StreamIntegrity>> =>
+}): Promise<BellResult<SizedIntegrity>> =>
 {
   const expectedSizeRefusal = params.expectedSizeBytes === null
     ? null

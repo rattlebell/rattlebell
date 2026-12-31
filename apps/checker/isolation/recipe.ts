@@ -1,6 +1,6 @@
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeJsonIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
@@ -34,7 +34,7 @@ export type Recipe = z.infer<typeof recipeSchema>;
 
 const hashRecipeContent = (content: Omit<Recipe, 'recipe'> & { toolStarts: ToolStart[]; }): Integrity =>
 {
-  return computeIntegrity(new TextEncoder().encode(JSON.stringify(content)));
+  return computeJsonIntegrity(content);
 };
 
 // A case takes a name no other case has or had, and a recorded name that is live no more moves to the retired ones, so

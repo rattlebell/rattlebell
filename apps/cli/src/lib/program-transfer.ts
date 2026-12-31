@@ -6,6 +6,7 @@ import { dependencyCombinationSchema } from '@rattlebell/contract/checks';
 import { collectResults, formatInvalidFields } from '@rattlebell/contract/errors';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
+import { hasUniqueTexts } from '@rattlebell/contract/unique-texts';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { KeptPackageRecord } from './kept-programs.ts';
@@ -15,7 +16,7 @@ import { requestedProgramsSchema } from './kept-programs.ts';
 
 const haveDistinctNames = (entries: { name: string; }[]): boolean =>
 {
-  return new Set(entries.map((entry) => entry.name)).size === entries.length;
+  return hasUniqueTexts(entries.map((entry) => entry.name));
 };
 
 const exportedPackageSchema = z.strictObject({
@@ -36,7 +37,7 @@ const exportedPackageSchema = z.strictObject({
 {
   // A named program can have gone away since the request, while the others are still kept.
   return requestedPrograms.kind === 'every'
-    || (new Set(requestedPrograms.names).size === requestedPrograms.names.length
+    || (hasUniqueTexts(requestedPrograms.names)
       && programs.every((program) => requestedPrograms.names.includes(program.name)));
 }, 'expected distinct requests covering every command');
 

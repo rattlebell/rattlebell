@@ -350,6 +350,14 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
 
   const specPackages = [greetingPackage, shoutPackage];
 
+  // A released bell compares the digest with one it stored, so a change of the value retires every stored one.
+  it('answers the value it always had for one project', async () =>
+  {
+    const packages = [greetingPackage, addInternalCrates(shoutWithProgramsPackage, unusedCrateTexts)];
+
+    expect(await computeSpecDigest({ packages: packages })).toBe('sha256-v8r6Ol9vTT1EAWqgkEk5OEgwSfv26+3axazr1a41cqE=');
+  });
+
   it.each([
     { title: 'a library, which a proof puts a program above', packages: specPackages },
     { title: 'a library with programs', packages: [greetingPackage, shoutWithProgramsPackage] },
