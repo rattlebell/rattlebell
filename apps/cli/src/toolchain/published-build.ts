@@ -100,7 +100,7 @@ const addBuiltProgram = async (
     program: { name: built.name, integrity: integrity },
     sizeBytes: content.value.length,
     content: Readable.from([content.value]),
-    mayBePrivate: params.context.registryReading.mayBePrivate(params.resolved.name),
+    canBePrivate: params.context.registryReading.canBePrivate(params.resolved.name),
   });
 
   if (!path.success)

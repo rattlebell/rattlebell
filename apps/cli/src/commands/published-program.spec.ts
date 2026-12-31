@@ -227,7 +227,7 @@ describe('the download of published programs', () =>
 
     // The registry itself gets the token with its document, so the context holds one.
     expect(published.registry.requests).toEqual([
-      { path: '/api/v1/members/scopes', authorization: `Bearer ${TOKEN}` },
+      { path: SPEC_MEMBER_SCOPES_PATH, authorization: `Bearer ${TOKEN}` },
       { path: SPEC_DOCUMENT_PATH, authorization: `Bearer ${TOKEN}` },
       { path: httpFile.program.path, authorization: null },
     ]);
@@ -440,7 +440,7 @@ Allow it to run? [y/N]`);
     getSpecValue(
       await bring({
         ...published.context,
-        registryReading: { ...published.context.registryReading, mayBePrivate: () => true },
+        registryReading: { ...published.context.registryReading, canBePrivate: () => true },
         askPerson: person.askPerson,
       }),
     );

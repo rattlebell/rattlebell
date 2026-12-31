@@ -1,31 +1,34 @@
-export type ReadingToken = {
-  // Decides what a refusal of the token does to the run: a read token is set for private packages alone.
-  origin: 'read-token' | 'environment-token' | 'login';
+export const registryTokenNames = ['RATTLEBELL_TOKEN', 'RATTLEBELL_READ_TOKEN'] as const;
+
+export type RegistryTokenName = (typeof registryTokenNames)[number];
+
+// The token of a run, which every command carries.
+export type RegistryToken = {
+  origin: 'environment-token' | 'login';
   secret: string;
 };
 
-// The one token that reads private packages in this run. A CI system sets a variable to an empty text when its secret
-// is missing.
+export type ReadingToken = {
+  // Decides what a refusal of the token does to the run: a read token is set for private packages alone.
+  origin: 'read-token' | RegistryToken['origin'];
+  secret: string;
+};
+
+// A CI system sets a variable to an empty text when its secret is missing, so an empty one counts as not set.
+export const findEnvironmentToken = (env: Record<string, string>, name: RegistryTokenName): string | null =>
+{
+  const token = env[name] ?? '';
+
+  return token === '' ? null : token;
+};
+
+// The one token that reads private packages in this run.
 export const findReadingToken = (params: {
   env: Record<string, string>;
-  // The token of the run: that of RATTLEBELL_TOKEN, else the stored login.
-  token: string | null;
+  token: RegistryToken | null;
 }): ReadingToken | null =>
 {
-  const readToken = params.env['RATTLEBELL_READ_TOKEN'] ?? '';
+  const readToken = findEnvironmentToken(params.env, 'RATTLEBELL_READ_TOKEN');
 
-  if (readToken !== '')
-  {
-    return { origin: 'read-token', secret: readToken };
-  }
-
-  if (params.token === null)
-  {
-    return null;
-  }
-
-  return {
-    origin: (params.env['RATTLEBELL_TOKEN'] ?? '') === '' ? 'login' : 'environment-token',
-    secret: params.token,
-  };
+  return readToken === null ? params.token : { origin: 'read-token', secret: readToken };
 };

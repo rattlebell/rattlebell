@@ -13,8 +13,9 @@ import type { Block } from '../output/blocks.ts';
 
 import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
+import { formatLoginCall } from '../lib/registry.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
-import { isScopeReadable } from './publish-visibility.ts';
+import { isScopeReadable } from '../private-packages/member-scopes.ts';
 
 const WAIT_MS = 10 * 60 * 1000;
 const POLL_MS = 10_000;
@@ -58,12 +59,14 @@ const readCheck = (document: PackageDocument, published: PublishedArchive): Publ
 
 // The refusal of a wait for the check of a private package the run could not read, null where it can read it.
 export const loadPrivateWaitRefusal = async (params: {
-  context: Pick<CommandContext, 'fetch' | 'registryReading' | 'registryUrl'>;
+  context: Pick<CommandContext, 'registry' | 'registryUrl' | 'env'>;
   name: PackageName;
 }): Promise<BellError | null> =>
 {
-  const client = params.context.registryReading.openClient(params.context.fetch);
-  const readable = await isScopeReadable(client, params.name);
+  const readable = await isScopeReadable(
+    params.name,
+    () => params.context.registry.members.listMemberScopes({}),
+  );
 
   if (!readable.success)
   {
@@ -76,35 +79,36 @@ export const loadPrivateWaitRefusal = async (params: {
   }
 
   const displayName = formatPackageDisplayName(params.name);
+  const loginCall = formatLoginCall(params.context);
 
   return {
     code: 'not-logged-in',
     message:
       `bell publish --wait cannot read the platform check of ${displayName}: the package is private, and this run has no right to read its scope. Nothing was uploaded.`,
     fix:
-      `Set RATTLEBELL_READ_TOKEN to a read token of the scope of ${displayName}, or run \`bell login --registry ${params.context.registryUrl}\` as an account that reads the scope, then run the command again. To publish without waiting for the check, run \`bell publish\` without --wait.`,
+      `Set RATTLEBELL_READ_TOKEN to a read token of the scope of ${displayName}, or run \`${loginCall}\` as an account that reads the scope, then run the command again. To publish without waiting for the check, run \`bell publish\` without --wait.`,
   };
 };
 
 // The deadline covers the requests themselves, including any retries of a read.
-const pollPackage = async (
-  context: CommandContext,
-  published: PublishedArchive,
-  visibility: PackageVisibility,
-): Promise<PublishCheck> =>
+const pollPackage = async (params: {
+  context: CommandContext;
+  published: PublishedArchive;
+  visibility: PackageVisibility;
+}): Promise<PublishCheck> =>
 {
   const deadline = new AbortController();
   const endsAt = performance.now() + WAIT_MS;
   const timer = setTimeout(() => deadline.abort(), WAIT_MS);
-  const client = context.registryReading.openClient(buildEndingFetch(context.fetch, deadline.signal));
+  const client = params.context.registryReading.openClient(buildEndingFetch(params.context.fetch, deadline.signal));
   // The public route would get the name of the private package.
-  const { getPackageDocument } = visibility === 'private' ? client.members : client.packages;
+  const { getPackageDocument } = params.visibility === 'private' ? client.members : client.packages;
 
   try
   {
     while (!deadline.signal.aborted && performance.now() < endsAt)
     {
-      const document = await getPackageDocument({ name: published.name });
+      const document = await getPackageDocument({ name: params.published.name });
 
       if (deadline.signal.aborted || performance.now() >= endsAt)
       {
@@ -116,7 +120,7 @@ const pollPackage = async (
         return { state: 'unavailable', error: document.error };
       }
 
-      const check = document.success ? readCheck(document.value, published) : null;
+      const check = document.success ? readCheck(document.value, params.published) : null;
 
       if (check !== null)
       {
@@ -160,7 +164,13 @@ export const waitForPublishCheck = async (params: {
     return { state: 'mismatch', infoCommand: infoCommand };
   }
 
-  return { ...await pollPackage(params.context, params.packed, params.visibility), infoCommand: infoCommand };
+  const check = await pollPackage({
+    context: params.context,
+    published: params.packed,
+    visibility: params.visibility,
+  });
+
+  return { ...check, infoCommand: infoCommand };
 };
 
 const checkTitles = {

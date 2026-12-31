@@ -8,7 +8,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { findPrivatePackageRefusal, formatAsciiJsonString } from '@rattlebell/archive/rules';
-import { createRegistryClient, fetchAnswer } from '@rattlebell/contract/client';
+import { fetchAnswer } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
@@ -31,8 +31,10 @@ import { listIgnoredFiles } from '../lib/ignored-files.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { reportOtherRoots } from '../lib/package-sources.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
+import { formatLoginCall } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
+import { openTokenClient } from '../private-packages/token-client.ts';
 import { findCrateFaultsRefusal, findMissingRootFilesRefusal } from '../resolve/package-folder.ts';
 import { buildUnreadProjectError } from '../resolve/proof-project.ts';
 import { buildPublishCheckBlock, loadPrivateWaitRefusal, waitForPublishCheck } from './publish-check.ts';
@@ -67,8 +69,10 @@ type PublishResultPublished = {
 
 export type PublishResult = PublishResultDryRun | PublishResultPublished;
 
+type PublishCalls = RegistryClient['publish'];
+
 type PublishStart = Extract<
-  Awaited<ReturnType<RegistryClient['publish']['startPublish']>>,
+  Awaited<ReturnType<PublishCalls['startPublish']>>,
   { success: true; }
 >['value'];
 
@@ -148,13 +152,14 @@ const findFailedProofRefusal = (manifest: ProjectManifest): BellError | null =>
   };
 };
 
-const buildNotLoggedInError = (registryUrl: string): BellError =>
+const buildNotLoggedInError = (context: Pick<CommandContext, 'registryUrl' | 'env'>): BellError =>
 {
+  const loginCall = formatLoginCall(context);
+
   return {
     code: 'not-logged-in',
-    message: `bell publish needs a login to ${registryUrl}, but there is none.`,
-    fix:
-      `Run \`bell login --registry ${registryUrl}\`, or set RATTLEBELL_TOKEN to a token of kind cli or ci, then run \`bell publish\` again.`,
+    message: `bell publish needs a login to ${context.registryUrl}, but there is none.`,
+    fix: `Run \`${loginCall}\`, or set RATTLEBELL_TOKEN to a token of kind cli or ci, then run \`bell publish\` again.`,
   };
 };
 
@@ -172,7 +177,7 @@ const buildNotLoggedInJobError = (registryUrl: string): BellError =>
 const loadPublishRegistry = async (params: {
   context: CommandContext;
   name: PackageName;
-}): Promise<BellResult<RegistryClient>> =>
+}): Promise<BellResult<Pick<RegistryClient, 'publish'>>> =>
 {
   if (params.context.token !== null)
   {
@@ -190,7 +195,7 @@ const loadPublishRegistry = async (params: {
   {
     case 'outside-actions':
     {
-      return { success: false, error: buildNotLoggedInError(params.context.registryUrl) };
+      return { success: false, error: buildNotLoggedInError(params.context) };
     }
     case 'job-without-oidc':
     {
@@ -226,11 +231,13 @@ const loadPublishRegistry = async (params: {
         return issued;
       }
 
-      const { registryUrl, fetch } = params.context;
-
       return {
         success: true,
-        value: createRegistryClient({ baseUrl: registryUrl, fetch: fetch, token: issued.value.secret }),
+        value: openTokenClient({
+          registryUrl: params.context.registryUrl,
+          fetch: params.context.fetch,
+          token: issued.value.secret,
+        }),
       };
     }
   }
@@ -378,12 +385,6 @@ export const packPublishableProject = async (
   return project.success ? await packLoadedProject(params, project.value) : project;
 };
 
-// Left out in place of null, so a registry that knows public packages alone gets the request it knows.
-const buildVisibilityField = (visibility: PackageVisibility | null): { visibility?: PackageVisibility; } =>
-{
-  return visibility === null ? {} : { visibility: visibility };
-};
-
 export const publishCommand: Command<'publish', PublishResult> = {
   run: async (input, context) =>
   {
@@ -451,13 +452,21 @@ export const publishCommand: Command<'publish', PublishResult> = {
       return asked;
     }
 
-    const started = await registry.value.publish.startPublish({
+    const startRequest: Parameters<PublishCalls['startPublish']>[0] = {
       name: name,
       version: version,
       sizeBytes: sizeBytes,
       integrity: packed.value.integrity,
-      ...buildVisibilityField(asked.value),
-    });
+    };
+
+    // Left out in place of null, here and below, so a registry that knows public packages alone gets the request it
+    // knows.
+    if (asked.value !== null)
+    {
+      startRequest.visibility = asked.value;
+    }
+
+    const started = await registry.value.publish.startPublish(startRequest);
 
     if (!started.success)
     {
@@ -500,12 +509,18 @@ export const publishCommand: Command<'publish', PublishResult> = {
 
     context.report({ kind: 'activity', label: `Finalizing ${label}`, progress: null });
 
-    const finalized = await registry.value.publish.finalizePublish({
+    const finalizeRequest: Parameters<PublishCalls['finalizePublish']>[0] = {
       name: name,
       version: version,
       uploadId: started.value.uploadId,
-      ...buildVisibilityField(started.value.visibility),
-    });
+    };
+
+    if (started.value.visibility !== null)
+    {
+      finalizeRequest.visibility = started.value.visibility;
+    }
+
+    const finalized = await registry.value.publish.finalizePublish(finalizeRequest);
 
     if (!finalized.success)
     {

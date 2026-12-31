@@ -32,6 +32,10 @@ const buildMemberRoute = <TRoute extends JsonRouteEntry & { method: 'GET'; maxAg
   };
 };
 
+const memberScopesSchema = z.object({ scopes: z.array(z.object({ scope: scopeSchema })) });
+
+export type MemberScopes = z.infer<typeof memberScopesSchema>;
+
 // A private package has no route of its downloads or its stars.
 const memberPackageListingSchema = packageListingSchema.omit({
   weeklyDownloads: true,
@@ -65,7 +69,7 @@ export const membersRoutes = {
     path: '/members/scopes',
     accepts: readingRouteTokenKinds,
     request: z.object({}),
-    response: z.object({ scopes: z.array(z.object({ scope: scopeSchema })) }),
+    response: memberScopesSchema,
   },
   // The private packages of those scopes, by name.
   listMemberPackages: {

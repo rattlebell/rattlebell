@@ -2,14 +2,20 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext } from '../command.ts';
 
+import { formatLoginCall } from './registry.ts';
+
 // Every route that runLoggedInCommand calls accepts a login of the browser or a token of kind cli, never one of kind ci.
-const buildNotLoggedInError = (params: { registryUrl: string; commandLine: string; }): BellError =>
+const buildNotLoggedInError = (
+  context: Pick<CommandContext, 'registryUrl' | 'env'>,
+  commandLine: string,
+): BellError =>
 {
+  const loginCall = formatLoginCall(context);
+
   return {
     code: 'not-logged-in',
-    message: `No token is available for the registry ${params.registryUrl}.`,
-    fix:
-      `Run \`bell login --registry ${params.registryUrl}\`, or set RATTLEBELL_TOKEN to a token of kind cli, then run \`${params.commandLine}\` again.`,
+    message: `No token is available for the registry ${context.registryUrl}.`,
+    fix: `Run \`${loginCall}\`, or set RATTLEBELL_TOKEN to a token of kind cli, then run \`${commandLine}\` again.`,
   };
 };
 
@@ -30,12 +36,9 @@ export const runLoggedInCommand = async <TRequest, TAnswer>(params: {
 
   if (params.context.token === null)
   {
-    const notLoggedInError = buildNotLoggedInError({
-      registryUrl: params.context.registryUrl,
-      commandLine: params.formatCommandLine(params.request.value),
-    });
+    const commandLine = params.formatCommandLine(params.request.value);
 
-    return { success: false, error: notLoggedInError };
+    return { success: false, error: buildNotLoggedInError(params.context, commandLine) };
   }
 
   return params.callRegistry(params.request.value);

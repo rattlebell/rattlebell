@@ -16,7 +16,7 @@ import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { closeFolder, deleteEntry } from './file-system.ts';
+import { closeFolderIfCanBePrivate, deleteEntry } from './file-system.ts';
 import { loadJsonFile, saveJsonFile } from './json-file.ts';
 import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
 
@@ -67,7 +67,7 @@ const openSpecRecords = async (registryUrl = SPEC_REGISTRY_URL) =>
       load: documentAnswers.load,
       save: (saved: SavedAnswer<PackageDocument>, now: () => Date) =>
       {
-        return documentAnswers.save({ ...saved, mayBePrivate: false, now: now });
+        return documentAnswers.save({ ...saved, canBePrivate: false, now: now });
       },
     },
     getFilePath: (loadedAt: Date) => join(folderPath, 'packages', 'http', `${loadedAt.getTime()}.json`),
@@ -96,7 +96,7 @@ describe('createRegistryRecords', () =>
     };
 
     expect(await savedAnswers.save(buildFound(EARLIER), getNow)).toBeNull();
-    expect(await records.toolchainListAnswers.save({ ...savedList, mayBePrivate: false, now: getNow })).toBeNull();
+    expect(await records.toolchainListAnswers.save({ ...savedList, canBePrivate: false, now: getNow })).toBeNull();
 
     expect(getSpecValue(await savedAnswers.load())).toEqual(buildFound(EARLIER));
     expect(getSpecValue(await records.toolchainListAnswers.load())).toEqual(savedList);
@@ -362,9 +362,9 @@ describe('the document of a scoped name', () =>
     return {
       storeFolderPath: storeFolderPath,
       load: savedAnswers.load,
-      save: (saved: SavedAnswer<PackageDocument>, mayBePrivate = true) =>
+      save: (saved: SavedAnswer<PackageDocument>, canBePrivate = true) =>
       {
-        return savedAnswers.save({ ...saved, mayBePrivate: mayBePrivate, now: getNow });
+        return savedAnswers.save({ ...saved, canBePrivate: canBePrivate, now: getNow });
       },
     };
   };
@@ -431,7 +431,7 @@ describe('the document of a scoped name', () =>
   it('is no answer of a run offline where the store does not close', async () =>
   {
     const { save, load } = await openScopedRecords();
-    vi.mocked(closeFolder).mockResolvedValueOnce({ success: false, error: refusedWrite });
+    vi.mocked(closeFolderIfCanBePrivate).mockResolvedValueOnce({ success: false, error: refusedWrite });
 
     expect(await save(buildScopedFound(LATER))).toEqual({ error: refusedWrite, isOlderRecordLeft: false });
     expect(getSpecValue(await load())).toBeNull();

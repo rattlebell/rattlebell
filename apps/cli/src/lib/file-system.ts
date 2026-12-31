@@ -130,7 +130,7 @@ const OTHER_USERS_MODE_BITS = 0o077;
 
 // Closes the folder to every user but its owner, and creates it closed where it is missing. Windows closes the folder of
 // a user by its access list, which no mode changes.
-export const closeFolder = async (folderPath: string): Promise<BellResult<null>> =>
+const closeFolder = async (folderPath: string): Promise<BellResult<null>> =>
 {
   const created = await createFolder({ folderPath: folderPath, mode: 0o700 });
 
@@ -169,6 +169,21 @@ export const closeFolder = async (folderPath: string): Promise<BellResult<null>>
         'bell writes a package that may be private only into a folder no other user can open. Give the folder the message names to your user, or set RATTLEBELL_HOME to a folder of your own, then run the same bell command again.',
     },
   };
+};
+
+// Closes the folder to other users before content that can be private goes into it. Otherwise it takes no step, so no
+// mode of the folder changes and none is created.
+export const closeFolderIfCanBePrivate = async (params: {
+  folderPath: string;
+  canBePrivate: boolean;
+}): Promise<BellResult<null>> =>
+{
+  if (!params.canBePrivate)
+  {
+    return { success: true, value: null };
+  }
+
+  return closeFolder(params.folderPath);
 };
 
 // Creates the folder bell keeps in a project, such as .rattlebell/crates, one step below the project at a time, and

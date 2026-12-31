@@ -1146,7 +1146,7 @@ describe('runBell offline', () =>
       .save({
         loadedAt: new Date('2025-12-24T00:00:00.000Z'),
         answer: { success: true, value: buildSpecPackageDocumentFromVersions({ name: name, versions: [] }) },
-        mayBePrivate: false,
+        canBePrivate: false,
         now: () => SPEC_NOW,
       });
 
@@ -1230,31 +1230,39 @@ describe('runBell offline', () =>
 
 describe('loadRegistryToken', () =>
 {
-  it('takes the token of RATTLEBELL_TOKEN before the stored one, and the stored one when it is unset or empty', async () =>
+  it.each([
+    {
+      title: 'the token of RATTLEBELL_TOKEN before the stored one',
+      env: { RATTLEBELL_TOKEN: 'bell_ci_environment' },
+      stored: 'bell_cli_stored',
+      expected: { origin: 'environment-token', secret: 'bell_ci_environment' },
+    },
+    {
+      title: 'the stored one where RATTLEBELL_TOKEN is not set',
+      env: {},
+      stored: 'bell_cli_stored',
+      expected: { origin: 'login', secret: 'bell_cli_stored' },
+    },
+    {
+      title: 'the stored one where RATTLEBELL_TOKEN is empty',
+      env: { RATTLEBELL_TOKEN: '' },
+      stored: 'bell_cli_stored',
+      expected: { origin: 'login', secret: 'bell_cli_stored' },
+    },
+    { title: 'none where neither is there', env: {}, stored: null, expected: null },
+  ])('takes $title, and says where it comes from', async ({ env, stored, expected }) =>
   {
     const credentials = {
       ...createCredentialsStore('/nowhere/credentials.json'),
       loadToken: () =>
       {
-        return Promise.resolve({ success: true as const, value: 'bell_cli_stored' });
+        return Promise.resolve({ success: true as const, value: stored });
       },
     };
-    const registryUrl = 'https://r.test';
 
     expect(
-      await loadRegistryToken({
-        env: { RATTLEBELL_TOKEN: 'bell_ci_environment' },
-        credentials: credentials,
-        registryUrl: registryUrl,
-      }),
-    ).toEqual({ success: true, value: 'bell_ci_environment' });
-    expect(await loadRegistryToken({ env: {}, credentials: credentials, registryUrl: registryUrl })).toEqual({
-      success: true,
-      value: 'bell_cli_stored',
-    });
-    expect(
-      await loadRegistryToken({ env: { RATTLEBELL_TOKEN: '' }, credentials: credentials, registryUrl: registryUrl }),
-    ).toEqual({ success: true, value: 'bell_cli_stored' });
+      await loadRegistryToken({ env: env, credentials: credentials, registryUrl: 'https://r.test' }),
+    ).toEqual({ success: true, value: expected });
   });
 });
 

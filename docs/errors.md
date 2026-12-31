@@ -205,7 +205,7 @@ These codes come from a command with [--offline](/docs/offline) or `RATTLEBELL_O
 
 Where the system gives a cause, the message also tells a failed host lookup from a refused connection or a certificate the system cannot verify. For a network with its own certificate authority, ask the operator for its trusted PEM file and set `NODE_EXTRA_CA_CERTS` to that file before starting `bell`.
 
-For a temporary connection failure or a status of 408, 429, 500, 502, 503 or 504, `bell` tries a registry read up to twice more. If the server asks it to wait more than five seconds, it stops and shows the refusal. The attempts together have 30 seconds to get a JSON answer or start a file download. A file can take longer to arrive. `bell` never repeats a write such as a publish.
+For a temporary connection failure or a status of 408, 429, 500, 502, 503 or 504, `bell` tries a registry read up to twice more, and the signed download of a [private package](/docs/security#private-packages) too. If the server asks it to wait more than five seconds, it stops and shows the refusal. The attempts together have 30 seconds to get a JSON answer or start a file download. A file can take longer to arrive. `bell` never repeats a write such as a publish.
 
 If a download still gets a 429 (`rate-limited`) or the registry is temporarily unavailable (`registry-unreachable`), wait and try again with the same lockfile. A 404 or 410 for a tarball can mean the version is gone. Where the registry gives a more specific reason, `bell` shows it.
 

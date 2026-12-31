@@ -14,7 +14,7 @@ import { integrityToHexDigest, sha256HexDigestExpression } from '@rattlebell/con
 import { loadFileIntegrity } from './file-integrity.ts';
 import {
   attemptFileSystemCall,
-  closeFolder,
+  closeFolderIfCanBePrivate,
   createFolder,
   loadEntryStats,
   loadFreeDiskBytes,
@@ -31,7 +31,7 @@ type ProgramAddition = {
   // Consumed whatever the add answers: a stream it does not read, it destroys.
   content: Readable;
   // Of the package: with true, the store closes itself to other users before it takes the program.
-  mayBePrivate: boolean;
+  canBePrivate: boolean;
 };
 
 // The programs of published versions on this machine. A file stands here only whole and under its SHA-256.
@@ -234,9 +234,12 @@ export const createProgramStore = (rootFolderPath: string): ProgramStore =>
           return { success: true, value: stored.value };
         }
 
-        const closed = addition.mayBePrivate ? await closeFolder(rootFolderPath) : null;
+        const closed = await closeFolderIfCanBePrivate({
+          folderPath: rootFolderPath,
+          canBePrivate: addition.canBePrivate,
+        });
 
-        if (closed?.success === false)
+        if (!closed.success)
         {
           return closed;
         }

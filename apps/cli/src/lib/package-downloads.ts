@@ -75,7 +75,7 @@ const fetchTarballAtPath = async (params: {
     archive: archive.value,
     expectedIntegrity: params.tarball.integrity,
     // Read after the download, which says of a package without a document where it lives.
-    mayBePrivate: params.context.registryReading.mayBePrivate(params.tarball.name),
+    canBePrivate: params.context.registryReading.canBePrivate(params.tarball.name),
   });
 
   if (!added.success)
@@ -95,15 +95,13 @@ export const fetchTarballIntoStore = async (params: {
   {
     const marked = await fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: true });
 
+    // The download of a private package carries no mark.
+    const isWithoutMark = params.context.registryReading.findVisibility(params.tarball.name) === 'private';
+
     // The mark serves the count of downloads alone, so no failure of it may fail an install, and a registry can fail to
     // serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200. After one of
-    // machineFaultCodes a second download would fail as well, and count as one without CI. The download of a private
-    // package carries no mark, so a second one would be the same again.
-    if (
-      marked.success
-      || machineFaultCodes.includes(marked.error.code)
-      || params.context.registryReading.findVisibility(params.tarball.name) === 'private'
-    )
+    // machineFaultCodes a second download would fail as well, and count as one without CI.
+    if (marked.success || isWithoutMark || machineFaultCodes.includes(marked.error.code))
     {
       return marked;
     }

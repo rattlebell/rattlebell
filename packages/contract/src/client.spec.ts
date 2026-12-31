@@ -103,6 +103,7 @@ const servedProgram: ServedProgram = {
   licensesPath: '/registry/program-licenses/serve.txt',
 };
 const PROGRAM_TEXT = 'program serve of acme__http 1.2.0';
+const programFile = { name: parseNameOrThrow('acme__http'), program: servedProgram, text: PROGRAM_TEXT };
 
 const filePathVersion = { name: parseNameOrThrow('acme__file_path'), version: versionSchema.parse('1.2.3') };
 
@@ -184,7 +185,7 @@ describe('createRegistryClient', () =>
     const cause = Object.assign(new Error('private details'), { code: testCase.cause });
     const { client } = createSpecClient([new TypeError('fetch failed', { cause: cause })]);
 
-    const answer = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+    const answer = await client.fetchProgram(programFile);
 
     expect(answer.success ? '' : answer.error.code).toBe('registry-unreachable');
     expect(answer.success ? '' : answer.error.message).toContain(testCase.message);
@@ -202,7 +203,7 @@ describe('createRegistryClient', () =>
       code: 'CERT_HAS_EXPIRED',
       // Without the query of its path, which can hold a signature.
       address: 'https://r.test/registry/programs/serve',
-      call: (client) => client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT }),
+      call: (client) => client.fetchProgram(programFile),
     },
   ])('names the clock where the connection to $address fails with $code', async (testCase) =>
   {
@@ -496,7 +497,7 @@ describe('createRegistryClient', () =>
   {
     const { client, seen } = createSpecClient([new Response('program')], 'bell_cli_x');
 
-    const found = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+    const found = await client.fetchProgram(programFile);
 
     expect(found.success ? await found.value.text() : '').toBe('program');
     expect(seen).toEqual([{ url: `https://r.test${servedProgram.path}`, init: {} }]);
@@ -530,7 +531,7 @@ describe('createRegistryClient', () =>
       download: PROGRAM_TEXT,
       // Without the query of its path, which can hold a signature.
       url: 'https://r.test/registry/programs/serve',
-      fetchFile: (client) => client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT }),
+      fetchFile: (client) => client.fetchProgram(programFile),
     },
   ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>
   {

@@ -8,7 +8,12 @@ import type { WhoamiResult } from './whoami.ts';
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import {
+  buildFakeRegistrySpecContext,
+  countTerminalWrites,
+  SPEC_LOGIN_CALL,
+  SPEC_REGISTRY_URL,
+} from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { whoamiCommand } from './whoami.ts';
@@ -103,7 +108,7 @@ describe('whoamiCommand', () =>
 
     expect(outcome).toMatchObject({ success: false, error: { code: 'not-logged-in' } });
     expect(outcome.success ? null : outcome.error.message).toContain(SPEC_REGISTRY_URL);
-    expect(outcome.success ? null : outcome.error.fix).toContain('bell login');
+    expect(outcome.success ? null : outcome.error.fix).toContain(`Run \`${SPEC_LOGIN_CALL}\`, or set`);
     expect(outcome.success ? null : outcome.error.fix).toContain('RATTLEBELL_TOKEN');
     expect(fakeRegistry.requests).toEqual([]);
     expectTokenHidden(run, outcome);

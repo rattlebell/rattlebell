@@ -8,7 +8,7 @@ import { publishRoutes } from '@rattlebell/contract/routes/publish';
 import type { UndeprecateResult } from './undeprecate.ts';
 
 import { addPrivatePackageHint } from '../private-packages/missing-package.ts';
-import { buildFakeRegistrySpecContext, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { buildFakeRegistrySpecContext, SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { serveSpecMemberScopes } from '../testing/private-packages.ts';
@@ -96,7 +96,7 @@ describe('bell undeprecate', () =>
 
     expect(await runSpecUndeprecate('@acme/http')).toEqual({
       success: false,
-      error: addPrivatePackageHint(unknownError),
+      error: addPrivatePackageHint(unknownError, SPEC_LOGIN_CALL),
     });
   });
 

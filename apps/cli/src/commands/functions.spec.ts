@@ -1,15 +1,34 @@
 import type { SpecFoundFunctionFields } from '@rattlebell/contract/function-search.fixtures';
 import type { FoundFunction, FunctionSearchPage } from '@rattlebell/contract/routes/search';
 
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { functionSearchTextSchema, functionTypeTextSchema } from '@rattlebell/contract/function-search';
 import { buildSpecFoundFunction } from '@rattlebell/contract/function-search.fixtures';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FunctionsResult } from './functions.ts';
 
+import { buildNetworkRequiredError } from '../lib/offline.ts';
+import { openRegistryAccess } from '../lib/registry-access.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import {
+  buildFakeRegistrySpecContext,
+  buildRecordingSpecContext,
+  countTerminalWrites,
+} from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import {
+  buildSpecErrorAnswer,
+  buildSpecMemberDocumentPath,
+  listSpecRequestedPaths,
+  serveSpecMemberScopes,
+  serveSpecNoMemberPackage,
+  serveSpecPrivateReleases,
+  SPEC_LOGIN_TOKEN,
+  SPEC_MEMBER_SCOPES_PATH,
+  SPEC_MEMBER_SCOPES_ROUTE,
+} from '../testing/private-packages.ts';
+import { serveSpecPackage } from '../testing/served-answers.ts';
 import { functionsCommand } from './functions.ts';
 
 const SEARCH_URL = 'https://r.test/api/v1/function-search';
@@ -358,6 +377,84 @@ describe('the search of bell functions', () =>
     expect(
       await countTerminalWrites(() => runFunctions({ positionals: ['sorted'], answers: [buildPageAnswer()] })),
     ).toBe(0);
+  });
+});
+
+describe('the name of a package in the words of bell functions', () =>
+{
+  const FUNCTION_SEARCH_PATH = '/api/v1/function-search';
+
+  const runLoggedIn = (words: string[], token: string | null = SPEC_LOGIN_TOKEN) =>
+  {
+    return functionsCommand.run({
+      options: { takes: null, returns: null, within: null, all: false },
+      positionals: words,
+    }, buildFakeRegistrySpecContext({ token: token }).context);
+  };
+
+  beforeEach(() =>
+  {
+    fakeRegistry.reset();
+    serveSpecMemberScopes(['acme']);
+    fakeRegistry.answerRoute(`GET ${FUNCTION_SEARCH_PATH}`, [
+      buildJsonAnswer(200, { functions: [buildSpecFoundFunction()], isPartial: false, nextCursor: null }),
+    ]);
+  });
+
+  it.each([
+    { words: ['@acme/secret'], name: 'acme__secret', query: 'acme secret' },
+    { words: ['@acme/secret-acme'], name: 'acme__secret_acme', query: 'acme secret' },
+    { words: ['sort', 'acme__secret'], name: 'acme__secret', query: 'sort acme__secret' },
+  ])('sends no search for $words, which name a private package', async ({ words, name, query }) =>
+  {
+    serveSpecPrivateReleases(name, [{ version: '1.0.0' }]);
+
+    const result = getSpecValue(await runLoggedIn(words));
+
+    expect(result).toEqual(buildResult({ query: functionSearchTextSchema.parse(query) }));
+    expect(drawSpecResult(functionsCommand, result).plain).toBe(`No function matches "${query}"\n`);
+    expect(listSpecRequestedPaths()).toEqual([SPEC_MEMBER_SCOPES_PATH, buildSpecMemberDocumentPath(name)]);
+  });
+
+  it('sends one search for the name of a public package', async () =>
+  {
+    serveSpecNoMemberPackage('acme__http');
+    serveSpecPackage('acme__http');
+
+    const result = getSpecValue(await runLoggedIn(['@acme/http']));
+
+    expect(result.query).toBe('acme http');
+    expect(result.functions).toHaveLength(1);
+    expect(listSpecRequestedPaths().filter((path) => path === FUNCTION_SEARCH_PATH)).toHaveLength(1);
+  });
+
+  it('sends the search alone without a token', async () =>
+  {
+    getSpecValue(await runLoggedIn(['@acme/secret'], null));
+
+    expect(listSpecRequestedPaths()).toEqual([FUNCTION_SEARCH_PATH]);
+  });
+
+  it('answers the error of the registry and sends no search where it cannot tell', async () =>
+  {
+    fakeRegistry.answerRoute(SPEC_MEMBER_SCOPES_ROUTE, [buildSpecErrorAnswer('internal')]);
+
+    expect(getSpecError(await runLoggedIn(['@acme/secret'])).code).toBe('internal');
+    expect(listSpecRequestedPaths()).toEqual([SPEC_MEMBER_SCOPES_PATH]);
+  });
+
+  it.each([null, SPEC_LOGIN_TOKEN])('needs the network offline with the token %s', async (token) =>
+  {
+    const { context } = buildFakeRegistrySpecContext({ token: token });
+    const access = openRegistryAccess({ ...context, storeFolderPath: '/nowhere/store', isOffline: true });
+
+    const outcome = await functionsCommand.run({
+      options: { takes: null, returns: null, within: null, all: false },
+      positionals: ['@acme/secret'],
+    }, { ...context, ...access });
+
+    expect(getSpecError(outcome)).toEqual(buildNetworkRequiredError());
+    expect(listSpecRequestedPaths()).toEqual([]);
   });
 });
 

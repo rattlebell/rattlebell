@@ -13,19 +13,22 @@ import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { SpecRelease } from './tarballs.ts';
 
 import { specBuildBytes, specMacBuildBytes, specProofKitBytes } from './compiler-release.ts';
-import { serveSpecContracts } from './contracts.ts';
+import { serveSpecContracts, SPEC_PACKAGES_PATH } from './contracts.ts';
 import { buildSpecReleaseTarball, serveSpecTarball } from './tarballs.ts';
 
 export const SPEC_TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
-export const buildSpecDocumentRoute = (name: string): string =>
+export const buildSpecDocumentRoute = (name: string, packagesPath: string = SPEC_PACKAGES_PATH): string =>
 {
-  return `GET /api/v1/packages/${name}/document`;
+  return `GET ${packagesPath}${name}/document`;
 };
 
 // Puts the document of a package with these versions on the fakeRegistry, in the place of what it served for the
 // package. Each is old enough for an install where it states no other time, and the registry holds the contracts of none.
-export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[]): void =>
+export const serveSpecVersions = (
+  versions: (LockedRegistryVersion & Partial<SpecPackageVersionParams>)[],
+  packagesPath: string = SPEC_PACKAGES_PATH,
+): void =>
 {
   const [firstVersion] = versions;
 
@@ -36,7 +39,7 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
 
   for (const version of versions)
   {
-    serveSpecContracts(version, null);
+    serveSpecContracts(version, null, packagesPath);
   }
 
   const document = buildSpecPackageDocumentFromVersions({
@@ -47,7 +50,7 @@ export const serveSpecVersions = (versions: (LockedRegistryVersion & Partial<Spe
     }),
   });
 
-  fakeRegistry.answerRoute(buildSpecDocumentRoute(firstVersion.name), [buildJsonAnswer(200, document)]);
+  fakeRegistry.answerRoute(buildSpecDocumentRoute(firstVersion.name, packagesPath), [buildJsonAnswer(200, document)]);
 };
 
 // Puts a library with these releases on the fakeRegistry, in the place of what it served for the package: its document,

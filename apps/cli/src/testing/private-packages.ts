@@ -1,19 +1,14 @@
 import type { BellErrorCode } from '@rattlebell/contract/errors';
-import type { SpecPlatform } from '@rattlebell/contract/package-document.fixtures';
+import type { buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
 
 import { buildBytesAnswer, buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
-import {
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  buildSpecServedProgram,
-} from '@rattlebell/contract/package-document.fixtures';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { SpecRelease } from './tarballs.ts';
 
 import { loadSpecFolderContents } from './folder-contents.ts';
-import { buildSpecDocumentRoute } from './served-answers.ts';
+import { buildSpecDocumentRoute, serveSpecVersions } from './served-answers.ts';
 import { buildSpecReleaseTarball } from './tarballs.ts';
 
 export const SPEC_LOGIN_TOKEN = 'bell_cli_spec_secret';
@@ -26,19 +21,20 @@ const SPEC_SECRETS = [SPEC_LOGIN_TOKEN, SPEC_READ_TOKEN, SPEC_SIGNATURE];
 const SPEC_STORAGE_ORIGIN = 'https://storage.test';
 const SPEC_STORAGE_PATH = '/private-files/';
 const MEMBERS_PATH = '/api/v1/members/';
+const MEMBER_PACKAGES_PATH = `${MEMBERS_PATH}packages/`;
 
 export const SPEC_MEMBER_SCOPES_PATH = `${MEMBERS_PATH}scopes`;
 export const SPEC_MEMBER_SCOPES_ROUTE = `GET ${SPEC_MEMBER_SCOPES_PATH}`;
 
 export const buildSpecMemberDocumentPath = (name: string): string =>
 {
-  return `${MEMBERS_PATH}packages/${name}/document`;
+  return `${MEMBER_PACKAGES_PATH}${name}/document`;
 };
 
 // Where the registry answers the address of a tarball, and where the storage holds the file.
 export const buildSpecMemberTarballPath = (name: string, version: string): string =>
 {
-  return `${MEMBERS_PATH}packages/${name}/versions/${version}/tarball`;
+  return `${MEMBER_PACKAGES_PATH}${name}/versions/${version}/tarball`;
 };
 
 export const buildSpecStoredTarballPath = (name: string, version: string): string =>
@@ -91,20 +87,9 @@ export const serveSpecPrivateReleases = (name: string, releases: SpecRelease[]):
       }),
     ]);
     fakeRegistry.answerRoute(`GET ${storedPath}`, [buildBytesAnswer(200, bytes)]);
-    fakeRegistry.answerRoute(`GET ${MEMBERS_PATH}packages/${name}/versions/${version.version}/contracts`, [
-      buildJsonAnswer(200, { state: 'none' }),
-    ]);
   }
 
-  const document = buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: tarballs.map(({ version }, i) =>
-    {
-      return buildSpecPackageVersion({ publishedAt: '2025-01-01T00:00:00.000Z', ...releases[i], ...version });
-    }),
-  });
-
-  fakeRegistry.answerRoute(`GET ${buildSpecMemberDocumentPath(name)}`, [buildJsonAnswer(200, document)]);
+  serveSpecVersions(tarballs.map(({ version }, i) => ({ ...releases[i], ...version })), MEMBER_PACKAGES_PATH);
   serveSpecNoPublicPackage(name);
 
   return tarballs.map((tarball) => tarball.version);
@@ -120,17 +105,6 @@ export const signSpecProgram = (program: SpecServedProgram): SpecServedProgram =
     path: `${program.path}?signature=${SPEC_SIGNATURE}`,
     licensesPath: `${program.licensesPath}?signature=${SPEC_SIGNATURE}`,
   };
-};
-
-// The document of a private package of the scope acme in one version.
-export const serveSpecPrivateDocument = (name: string, platform: SpecPlatform = 'accepted'): void =>
-{
-  const document = buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: [buildSpecPackageVersion({ name: name, version: '1.0.0', platform: platform })],
-  });
-
-  fakeRegistry.answerRoute(`GET ${buildSpecMemberDocumentPath(name)}`, [buildJsonAnswer(200, document)]);
 };
 
 export const listSpecRequestedPaths = (): string[] =>

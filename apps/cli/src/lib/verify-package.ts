@@ -155,7 +155,7 @@ export const verifyStoredPackage = async (params: {
         const replaced = await context.store.restorePackage({
           key: version,
           checkedFolderPath: source,
-          mayBePrivate: context.registryReading.mayBePrivate(version.name),
+          canBePrivate: context.registryReading.canBePrivate(version.name),
         });
 
         if (!replaced.success)

@@ -1,9 +1,9 @@
-import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
+import type { ReadingClient } from '../private-packages/reading-client.ts';
 import type { RecordFault, RegistryRecords, SavedAnswers } from './registry-records.ts';
 
 import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
@@ -22,16 +22,16 @@ type AnswerRecordedCall = <T>(params: {
   text: string;
   loadFromRegistry: () => Promise<BellResult<T>>;
   // Asked once the registry answered, which says of a package where it lives.
-  mayBePrivate: () => boolean;
+  canBePrivate: () => boolean;
 }) => Promise<BellResult<T>>;
 
 // The client with its two calls whose answers the store saves led through answerRecordedCall.
 const buildStoreRoutedClient = (params: {
-  client: RegistryClient;
+  client: ReadingClient;
   records: RegistryRecords;
   registryReading: CommandContext['registryReading'];
   answerRecordedCall: AnswerRecordedCall;
-}): RegistryClient =>
+}): ReadingClient =>
 {
   return {
     ...params.client,
@@ -45,7 +45,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.getPackageDocumentAnswers(name),
           text: formatDocumentText(name),
           loadFromRegistry: () => params.client.packages.getPackageDocument(request),
-          mayBePrivate: () => params.registryReading.mayBePrivate(name),
+          canBePrivate: () => params.registryReading.canBePrivate(name),
         });
       },
     },
@@ -57,7 +57,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.toolchainListAnswers,
           text: TOOLCHAIN_LIST_TEXT,
           loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
-          mayBePrivate: () => false,
+          canBePrivate: () => false,
         });
       },
     },
@@ -100,7 +100,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
           const fault = await call.savedAnswers.save({
             loadedAt: loadedAt,
             answer: answer,
-            mayBePrivate: call.mayBePrivate(),
+            canBePrivate: call.canBePrivate(),
             now: params.now,
           });
 
@@ -134,7 +134,7 @@ const refuseDownload = (): Promise<BellResult<Response>> =>
 const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords): RegistryAccess =>
 {
   const loadTimes: number[] = [];
-  const client: RegistryClient = {
+  const client: ReadingClient = {
     ...params.registryReading.openClient(refuseRequest),
     // These two read no refusal and take any status for a file the registry does not hold.
     fetchTarball: refuseDownload,

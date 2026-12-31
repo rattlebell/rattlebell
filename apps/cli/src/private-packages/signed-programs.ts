@@ -1,11 +1,7 @@
 import type { ServedProgram } from '@rattlebell/contract/checks';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
-// The registry signs the path of a program of a private package in its query.
-const removePathSignature = (path: string): string =>
-{
-  return path.replace(/\?.*$/su, '');
-};
+import { removeUrlQuery } from '@rattlebell/contract/client';
 
 export const listServedPrograms = (document: PackageDocument): ServedProgram[] =>
 {
@@ -16,14 +12,23 @@ export const listServedPrograms = (document: PackageDocument): ServedProgram[] =
     .filter((program) => program.state === 'served');
 };
 
-// The path with its signature in a document fresh from the registry, by the path without one; null where the document
-// lists no such program any more.
-export const findSignedPath = (document: PackageDocument, unsignedPath: string): string | null =>
+// The path of the program with its signature, in a document fresh from the registry; null where the document lists the
+// program no more. Never found by the path, since two programs may differ in the query alone, which the signature takes
+// along.
+export const findSignedPath = (
+  document: PackageDocument,
+  wanted: Pick<ServedProgram, 'integrity' | 'name' | 'target'>,
+): string | null =>
 {
-  return listServedPrograms(document).find((program) => removePathSignature(program.path) === unsignedPath)?.path
-    ?? null;
+  const found = listServedPrograms(document).find((program) =>
+  {
+    return program.integrity === wanted.integrity && program.name === wanted.name && program.target === wanted.target;
+  });
+
+  return found?.path ?? null;
 };
 
+// The registry signs both paths of a program of a private package in their query.
 export const removeProgramSignatures = (document: PackageDocument): PackageDocument =>
 {
   return {
@@ -46,8 +51,8 @@ export const removeProgramSignatures = (document: PackageDocument): PackageDocum
               return program.state === 'served'
                 ? {
                   ...program,
-                  path: removePathSignature(program.path),
-                  licensesPath: removePathSignature(program.licensesPath),
+                  path: removeUrlQuery(program.path),
+                  licensesPath: removeUrlQuery(program.licensesPath),
                 }
                 : program;
             });
