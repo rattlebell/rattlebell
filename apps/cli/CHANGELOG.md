@@ -24,6 +24,10 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   This concerns a machine that runs the Linux compiler through an emulation, such as a Mac with Apple silicon. Where the emulation starts no program or lacks AVX2, `bell fetch` used to download a toolchain that could not run there. It now ends with `host-unsupported` before the download. Turn on Rosetta in Docker or renew the emulation; see the [docs](https://rattlebell.com/docs/building#faults-of-the-emulation). A job that only prepares packages can run `bell fetch --packages-only`.
 
+- change the text of `bell search`, `bell diff`, and `bell tree --depth` (#230, #309, #338)
+
+  This concerns only a script that reads this text. The text of `bell search` starts with a line of column names and has the columns Score and Stars before the description. In `bell diff`, a change in your project starts with its file, line, and column. In `bell tree --depth`, a package that several paths reach stands at its shortest one, so lines can move. Read the output of `--json` instead: it holds every field it had before.
+
 ### Features
 
 - divide a package into internal crates below `crates/` (#278)
@@ -57,18 +61,12 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - give the place of each compiler error in the JSON output (#313)
 - compare a project with another folder or an exact published version with `bell diff --against` and `--against-version` (#307, #321)
 - show in `bell diff` where each changed contract is declared (#309)
-
-  Where the later version is your project, the line of a change now starts with its file, line, and column. The JSON output holds the places of both versions in fields of their own.
-
 - preview formatting changes with `bell fmt --diff` (#269)
 - let a `bell lint` job pass with warnings about code alone with `--allow-code-warnings` (#288)
 - check sources, read lints, measure contracts, find missing ones, and preview mutations through `bell mcp` (#334, #339, #341, #360, #369)
 - start `bell tree` at one package, follow its dependents with `--invert`, or draw a graph with `--dot` (#265, #295, #342)
 - show one shortest chain or a limited number in `bell why` with `--shortest` and `--limit` (#254, #353)
 - show scores and stars in `bell search` and `bell info --stats` (#230)
-
-  The text of `bell search` now starts with a line of column names and has the columns Score and Stars. A script that reads it is better off with `--json`, whose fields stay.
-
 - rank packages with `bell search --sort`, and list every match with `--all` (#227, #248)
 - list the scripts and programs of a project with `bell run --list` (#270)
 - list the paths `bell docs` takes with `bell docs --list` (#271)
@@ -101,12 +99,9 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 - no longer say in `bell docs` that a function leaves nothing behind but its result (#382)
 
-  Rattle cannot see every write to shared memory, so the claim could be wrong. It never counted in the score of a package. The claim `no-effects` is gone from `bell docs --json` too, and no other claim takes its place. The registry already states it for no package, so a script that looks for it finds it with no version of `bell`.
+  Rattle cannot see every write to shared memory, so the claim could be wrong. It never counted in the score of a package. The claim `no-effects` is gone from `bell docs --json` too, and no other claim takes its place. The registry already states it for no package, so a script that looks for it found nothing before this release either, and behaves as before.
 
 - show every package within the levels of `bell tree --depth` (#338)
-
-  A package that several paths reach now stands at its shortest one, so the lines of a tree can move.
-
 - keep `bell why` working on very long dependency chains (#332)
 - keep `bell mutate` working on very large functions, such as generated ones (#319)
 - keep the options and filters of `bell test` in the command an error suggests (#340)
