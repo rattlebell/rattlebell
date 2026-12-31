@@ -11,11 +11,13 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import type { AdvisoryFieldTexts } from '../lib/advisory-fields.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 
+import { addPrivatePackageHint } from '../private-packages/missing-package.ts';
 import { noAdvisoryFieldTexts } from '../testing/advisory-field-texts.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { serveSpecMemberScopes } from '../testing/private-packages.ts';
 import {
   advisoryChangeCommand,
   advisoryFileCommand,
@@ -130,6 +132,7 @@ beforeEach(() =>
 {
   // fakeRegistry records no body.
   vi.spyOn(fakeRegistry, 'fetch');
+  serveSpecMemberScopes([]);
 });
 
 afterEach(() =>
@@ -280,7 +283,7 @@ File it? [y/N]`]);
     fakeRegistry.answerRoute(DOCUMENT_ROUTE, [buildJsonAnswer(404, unknownError)]);
     fakeRegistry.answerRoute(LIST_ROUTE, [buildJsonAnswer(404, { ...unknownError, message: 'No list.' })]);
 
-    expect(await runSpecFile({ yes: true })).toEqual({ success: false, error: unknownError });
+    expect(await runSpecFile({ yes: true })).toEqual({ success: false, error: addPrivatePackageHint(unknownError) });
     expect(listWrites()).toEqual([]);
   });
 

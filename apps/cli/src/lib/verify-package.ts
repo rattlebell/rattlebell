@@ -131,7 +131,7 @@ export const verifyStoredPackage = async (params: {
     {
       const fresh = createPackageStore(folderPath);
       const downloaded = await fetchTarballIntoStore({
-        context: { store: fresh, registry: context.registry, env: context.env },
+        context: { ...context, store: fresh },
         tarball: version,
       });
 
@@ -152,7 +152,11 @@ export const verifyStoredPackage = async (params: {
 
       if (repair)
       {
-        const replaced = await context.store.restorePackage(version, source);
+        const replaced = await context.store.restorePackage({
+          key: version,
+          checkedFolderPath: source,
+          mayBePrivate: context.registryReading.mayBePrivate(version.name),
+        });
 
         if (!replaced.success)
         {

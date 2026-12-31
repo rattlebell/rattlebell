@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,9 +8,11 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandEvent } from '../command.ts';
+import type { ReadingToken } from '../private-packages/reading-token.ts';
 import type { RegistryAccess } from './registry-access.ts';
 
 import { createRegistryReading } from '../private-packages/registry-reading.ts';
@@ -18,6 +20,14 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
+import {
+  findSpecSecretPaths,
+  serveSpecMemberScopes,
+  serveSpecPrivateDocument,
+  signSpecProgram,
+  SPEC_LOGIN_TOKEN,
+} from '../testing/private-packages.ts';
 import { buildSpecDocumentRoute, SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { saveJsonFile } from './json-file.ts';
@@ -57,6 +67,7 @@ const openSpecAccess = (params: {
   isOffline: boolean;
   now?: () => Date;
   fetch?: typeof fetch;
+  readingToken?: ReadingToken;
 }): SpecAccess =>
 {
   const events: CommandEvent[] = [];
@@ -65,7 +76,7 @@ const openSpecAccess = (params: {
     registryReading: createRegistryReading({
       registryUrl: SPEC_REGISTRY_URL,
       token: null,
-      readingToken: null,
+      readingToken: params.readingToken ?? null,
       reportNotice: () => undefined,
     }),
     fetch: params.fetch ?? fakeRegistry.fetch,
@@ -213,6 +224,87 @@ describe('openRegistryAccess with the network', () =>
 
     expect(events).toEqual([]);
     expect(access.findRecordFault()?.code).toBe('file-system-failed');
+  });
+});
+
+describe('openRegistryAccess for a scoped package', () =>
+{
+  const secret = packageNameSchema.parse('acme__secret');
+  const login: ReadingToken = { origin: 'login', secret: SPEC_LOGIN_TOKEN };
+
+  // The folder of a store that other users may read.
+  const createOpenStore = async (): Promise<string> =>
+  {
+    const storeFolderPath = await createTemporaryFolder();
+    await chmod(storeFolderPath, 0o755);
+
+    return storeFolderPath;
+  };
+
+  it.skipIf(process.platform === 'win32').each([
+    { title: 'closes the store for the document of a private one', isPrivate: true, mode: 0o700 },
+    { title: 'leaves the store open for that of a public one', isPrivate: false, mode: 0o755 },
+  ])('$title', async ({ isPrivate, mode }) =>
+  {
+    const storeFolderPath = await createOpenStore();
+    serveSpecMemberScopes(isPrivate ? ['acme'] : []);
+    serveSpecPrivateDocument(secret);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(secret), [buildJsonAnswer(200, buildSpecDocument(secret))]);
+    const { registry } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, readingToken: login })
+      .access;
+
+    getSpecValue(await registry.packages.getPackageDocument({ name: secret }));
+
+    expect(await loadPermissionBits(storeFolderPath)).toBe(mode);
+  });
+
+  it('saves the document of a private one without a signature, and answers it offline without a login', async () =>
+  {
+    const storeFolderPath = await createOpenStore();
+    serveSpecMemberScopes(['acme']);
+    serveSpecPrivateDocument(secret, [
+      buildSpecProgramCheck([{
+        dependencies: {},
+        programs: [signSpecProgram(buildSpecServedProgram({ name: 'serve' }))],
+      }]),
+    ]);
+    const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, readingToken: login }).access;
+    const document = getSpecValue(await online.registry.packages.getPackageDocument({ name: secret }));
+    fakeRegistry.reset();
+
+    const offline = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true }).access;
+
+    expect(getSpecValue(await offline.registry.packages.getPackageDocument({ name: secret }))).toEqual(document);
+    expect(await findSpecSecretPaths(storeFolderPath)).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('sends no request offline over the reading of a run online', async () =>
+  {
+    const storeFolderPath = await createOpenStore();
+    const reading = createRegistryReading({
+      registryUrl: SPEC_REGISTRY_URL,
+      token: SPEC_LOGIN_TOKEN,
+      readingToken: login,
+      reportNotice: () => undefined,
+    });
+    const openAccess = (isOffline: boolean): RegistryAccess =>
+    {
+      return openRegistryAccess({
+        registryUrl: SPEC_REGISTRY_URL,
+        registryReading: reading,
+        fetch: fakeRegistry.fetch,
+        now: () => NOW,
+        report: () => undefined,
+        storeFolderPath: storeFolderPath,
+        isOffline: isOffline,
+      });
+    };
+    serveSpecMemberScopes(['acme']);
+
+    expect(getSpecError(await openAccess(true).registry.members.listMemberScopes({})).code).toBe('network-required');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(getSpecValue(await openAccess(false).registry.members.listMemberScopes({})).scopes).toHaveLength(1);
   });
 });
 

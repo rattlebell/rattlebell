@@ -45,9 +45,15 @@ const createStoreFixture = async (): Promise<StoreFixture> =>
 const addProgram = (
   store: ProgramStore,
   content: Readable = Readable.from([PROGRAM_BYTES]),
+  mayBePrivate = false,
 ): Promise<BellResult<string>> =>
 {
-  return store.addProgram({ program: PROGRAM, sizeBytes: PROGRAM_BYTES.length, content: content });
+  return store.addProgram({
+    program: PROGRAM,
+    sizeBytes: PROGRAM_BYTES.length,
+    content: content,
+    mayBePrivate: mayBePrivate,
+  });
 };
 
 const replaceStoredBytes = async (programFilePath: string, bytes: Buffer): Promise<void> =>
@@ -112,11 +118,44 @@ describe('createProgramStore', () =>
       program: PROGRAM,
       sizeBytes: Number.MAX_SAFE_INTEGER,
       content: content,
+      mayBePrivate: false,
     });
 
     expect(getSpecError(added).code).toBe('disk-space-insufficient');
     expect(content.destroyed).toBe(true);
     expect(await readdir(rootFolderPath)).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('closes itself for a program that may be private alone', async () =>
+  {
+    const { store, rootFolderPath } = await createStoreFixture();
+    await mkdir(rootFolderPath, { mode: 0o755 });
+    const otherBytes = Buffer.from('#!/bin/sh\necho public\n');
+
+    getSpecValue(
+      await store.addProgram({
+        program: { ...PROGRAM, integrity: computeIntegrity(otherBytes) },
+        sizeBytes: otherBytes.length,
+        content: Readable.from([otherBytes]),
+        mayBePrivate: false,
+      }),
+    );
+
+    expect(await loadPermissionBits(rootFolderPath)).toBe(0o755);
+
+    getSpecValue(await addProgram(store, Readable.from([PROGRAM_BYTES]), true));
+
+    expect(await loadPermissionBits(rootFolderPath)).toBe(0o700);
+  });
+
+  it('writes nothing and frees the stream where it cannot close itself', async () =>
+  {
+    const { store, rootFolderPath } = await createStoreFixture();
+    const content = Readable.from([PROGRAM_BYTES]);
+    await writeFile(rootFolderPath, 'a file in the place of the store');
+
+    expect(getSpecError(await addProgram(store, content, true)).code).toBe('file-system-failed');
+    expect(content.destroyed).toBe(true);
   });
 
   it('refuses a stored file whose bytes changed, names it, and never replaces it', async () =>

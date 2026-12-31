@@ -25,6 +25,7 @@ import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
+  closeFolder,
   createFileWhole,
   createFolder,
   createProjectFolder,
@@ -216,6 +217,49 @@ describe('createFolder', () =>
 
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toBe(`rattlebell could not create the folder ${filePath}: the file system answered EEXIST.`);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('closeFolder', () =>
+{
+  it('creates a missing folder closed to other users', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+
+    expect(await closeFolder(folderPath)).toEqual({ success: true, value: null });
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
+  });
+
+  it('closes a folder that stands open, and changes no mode of a closed one', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+    await mkdir(folderPath);
+    await chmod(folderPath, 0o755);
+
+    getSpecValue(await closeFolder(folderPath));
+
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
+
+    vi.mocked(chmod).mockClear();
+    getSpecValue(await closeFolder(folderPath));
+
+    expect(chmod).not.toHaveBeenCalled();
+  });
+
+  it('answers file-system-failed for the folder of another user, with a way out in its fix', async () =>
+  {
+    const folderPath = join(testFolderPath, 'store');
+    await mkdir(folderPath);
+    await chmod(folderPath, 0o755);
+    vi.mocked(chmod).mockRejectedValueOnce(buildSystemError('EPERM'));
+
+    const error = getSpecError(await closeFolder(folderPath));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(
+      `rattlebell could not close to other users the folder ${folderPath}: the file system answered EPERM.`,
+    );
+    expect(error.fix).toContain('RATTLEBELL_HOME');
   });
 });
 

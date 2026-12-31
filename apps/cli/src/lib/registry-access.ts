@@ -21,12 +21,15 @@ type AnswerRecordedCall = <T>(params: {
   // What an error calls the answer.
   text: string;
   loadFromRegistry: () => Promise<BellResult<T>>;
+  // Asked once the registry answered, which says of a package where it lives.
+  mayBePrivate: () => boolean;
 }) => Promise<BellResult<T>>;
 
 // The client with its two calls whose answers the store saves led through answerRecordedCall.
 const buildStoreRoutedClient = (params: {
   client: RegistryClient;
   records: RegistryRecords;
+  registryReading: CommandContext['registryReading'];
   answerRecordedCall: AnswerRecordedCall;
 }): RegistryClient =>
 {
@@ -42,6 +45,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.getPackageDocumentAnswers(name),
           text: formatDocumentText(name),
           loadFromRegistry: () => params.client.packages.getPackageDocument(request),
+          mayBePrivate: () => params.registryReading.mayBePrivate(name),
         });
       },
     },
@@ -53,6 +57,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.toolchainListAnswers,
           text: TOOLCHAIN_LIST_TEXT,
           loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
+          mayBePrivate: () => false,
         });
       },
     },
@@ -83,6 +88,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
     registry: buildStoreRoutedClient({
       client: params.registryReading.openClient(params.fetch),
       records: records,
+      registryReading: params.registryReading,
       answerRecordedCall: async (call) =>
       {
         const loadedAt = params.now();
@@ -91,7 +97,12 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
 
         if (answer !== null)
         {
-          const fault = await call.savedAnswers.save({ loadedAt: loadedAt, answer: answer }, params.now);
+          const fault = await call.savedAnswers.save({
+            loadedAt: loadedAt,
+            answer: answer,
+            mayBePrivate: call.mayBePrivate(),
+            now: params.now,
+          });
 
           if (fault !== null)
           {
@@ -134,6 +145,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
     registry: buildStoreRoutedClient({
       client: client,
       records: records,
+      registryReading: params.registryReading,
       answerRecordedCall: async (call) =>
       {
         const saved = await call.savedAnswers.load();
