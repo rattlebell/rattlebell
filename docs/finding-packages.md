@@ -25,7 +25,7 @@ bell search --sort newest
 bell search --sort weekly-downloads --keyword parser --all
 ```
 
-`bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
+`bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every public package of the registry in the order of their names.
 
 Use `bell search <word>... --all` to follow every page the registry offers, in the same order. It also works with `--keyword`. Each further page takes another request. A word search can reach at most 220 matches, so add another word to narrow a wider search. If a page fails, the command reports the error and gives no partial list.
 
@@ -52,6 +52,10 @@ file_path         1.2.0    87.4   12     Paths of files, parsed and joined witho
 A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `no version to add` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. A score always belongs to the newest version the platform accepted, which can be older than the one listed. When no package matches, `bell search` says so.
 
 With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [stars](#the-stars-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
+
+### Private packages in a search
+
+When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without stars and downloads. It matches them on your machine. When a word is the full name of a private package, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
 
 ## bell info
 
@@ -89,7 +93,9 @@ Version  State        Published                 Publisher             Platform c
 1.3.0    published    2026-11-02T08:30:00.000Z  GitHub Actions        accepted        acme/file_path, publish.yml, environment production
 ```
 
-The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.
+The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`, and so does a private package you may not read.
+
+For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no stars.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 
