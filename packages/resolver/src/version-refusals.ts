@@ -699,8 +699,9 @@ const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
 {
   const isLocked = isLockedVersion(params);
   const rival = findNearestRival(params);
-  // A project goes from the rival, a release, to a prerelease only where its range names one, which nothing here tells.
-  const isPrereleaseTaken = isLocked || rival === null || isPrerelease(params.version.version);
+  // Beside a rival, a project takes an affected prerelease only where its range names one, which nothing here tells.
+  // Without a rival, the affected versions are all there is to take below this one, prereleases among them.
+  const areAllPrereleasesCounted = isLocked || rival === null || isPrerelease(params.version.version);
   const affectedVersions = params.document.versions.filter((other) =>
   {
     const judged: VersionToJudge = { ...params, version: other };
@@ -712,7 +713,7 @@ const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
     return compareVersions(other.version, params.version.version) < 0
       && (rival === null || compareVersions(other.version, rival.version) > 0)
       && isVersionAffected(other)
-      && (isHeld || isPrereleaseTaken || !isPrerelease(other.version))
+      && (isHeld || areAllPrereleasesCounted || !isPrerelease(other.version))
       && (isHeld || isLocked || findCandidateRefusal(judged) === null);
   });
 
