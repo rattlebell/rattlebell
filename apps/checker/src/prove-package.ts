@@ -27,7 +27,7 @@ import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, prover
 // The Python of the image.
 const PYTHON_PATH = '/usr/bin/python3';
 // The image holds take-crates.py of the proof system here.
-const CRATE_TAKER_PATH = '/opt/rattlebell/take-crates.py';
+export const CRATE_TAKER_PATH = '/opt/rattlebell/take-crates.py';
 
 type JobPackage = ProverJob['packages'][number];
 

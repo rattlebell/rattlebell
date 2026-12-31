@@ -39,4 +39,5 @@ apps/checker/isolation/tool-starts.ts: what makes a job of a sample moved to pro
 apps/checker/isolation/watched-files.ts: it watches one more file, take-crates.py, and still every file it watched before.
 apps/checker/isolation/watched-files.spec.ts: it only gained a case for one more file that is watched now.
 packages/proof-system/src/cargo-rattle/take-crates.py: it is new, and no check starts it, since no job names a built crate.
+apps/checker/isolation/image-cases.ts: the case of the files root runs also reads take-crates.py as the user of the checker, and asserts the same as before.
 ```

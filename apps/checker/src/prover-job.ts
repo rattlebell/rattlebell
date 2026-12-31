@@ -7,7 +7,7 @@ import {
   checkAnswerSchema,
   checkedProgramSchema,
   checkProvenanceSchema,
-  hasUniqueProgramNames,
+  hasUniqueNames,
 } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
@@ -64,22 +64,34 @@ export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, p
 
 const TAKEN_CRATE_MAX_COUNT = 4096;
 
+// The count comes before the entries, since zod keeps an issue for each faulty one, and a line of a package can hold
+// millions.
+const buildReportedListSchema = <TEntry extends z.ZodType<{ name: string; }>>(params: {
+  entrySchema: TEntry;
+  maxCount: number;
+  duplicateText: string;
+}) =>
+{
+  return z.array(z.unknown())
+    .max(params.maxCount)
+    .pipe(z.array(params.entrySchema))
+    .refine(hasUniqueNames, params.duplicateText);
+};
+
 const proverReportSchema = z.object({
   answer: checkAnswerSchema,
-  // The proved programs of an accepted version, with the integrity the proof says of each. The count comes before the
-  // entries, since zod keeps an issue for each faulty one, and a line of a package can hold millions.
-  programs: z.array(z.unknown())
-    .max(PACKAGE_PROGRAM_MAX_COUNT)
-    .pipe(z.array(checkedProgramSchema.pick({ name: true, integrity: true })))
-    .refine(hasUniqueProgramNames, 'two programs have one name'),
-  // The crates of the dependencies the proof took from built files. The count comes first here too.
-  takenCrates: z.array(z.unknown())
-    .max(TAKEN_CRATE_MAX_COUNT)
-    .pipe(z.array(z.object({ name: crateNameSchema, version: versionSchema })))
-    .refine(
-      (takenCrates) => new Set(takenCrates.map((crate) => crate.name)).size === takenCrates.length,
-      'two taken crates have one name',
-    ),
+  // The proved programs of an accepted version, with the integrity the proof says of each.
+  programs: buildReportedListSchema({
+    entrySchema: checkedProgramSchema.pick({ name: true, integrity: true }),
+    maxCount: PACKAGE_PROGRAM_MAX_COUNT,
+    duplicateText: 'two programs have one name',
+  }),
+  // The crates of the dependencies the proof took from built files.
+  takenCrates: buildReportedListSchema({
+    entrySchema: z.object({ name: crateNameSchema, version: versionSchema }),
+    maxCount: TAKEN_CRATE_MAX_COUNT,
+    duplicateText: 'two taken crates have one name',
+  }),
 }).refine(
   (report) => report.programs.length === 0 || report.answer.state === 'accepted',
   'programs stand beside an answer that is not accepted',

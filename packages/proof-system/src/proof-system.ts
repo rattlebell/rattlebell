@@ -148,6 +148,8 @@ export type BuiltCrate = {
 
 export type TakenCrate = Pick<BuiltCrate, 'name' | 'version'>;
 
+// A proof that was handed built crates refuses none. Where it accepts nothing, every crate is undecided, since a taken
+// crate can be the cause.
 export type CheckProofRun = ProofRun & {
   // The proof takes these in place of proving and building them. One that does not fit the project or its own integrities
   // is an error, never a crate proved in silence. A proof system that cannot take them for the toolchain proves each
@@ -228,10 +230,9 @@ export type ProofOutcome = {
   // What the answers rest on, each on its own, where an answer holds the one cause that decides its crate.
   findings: ProofFindings;
   truncatedErrors?: TruncatedErrors;
-  // The same for two runs whose proofs read the same: the sources, what each package declares, the compiler, and the
-  // proof system. So the answers of the one hold for the other. It is of the copy the run worked on, which no edit
-  // reaches. null for a run that read no source, which accepts no crate, and for a proof that was handed built crates,
-  // since it rests on more than the sources and so answers for no other run.
+  // The same for two runs that read the same copy of the sources, declarations, compiler, and proof system, so their
+  // answers hold for each other. null for a run that read no source, and for a proof handed built crates, since it
+  // rests on more than the sources.
   proofInputDigest: Integrity | null;
   // The built crates the run took. Where it took one, the functions an accepted crate assumes are never complete, since
   // the run did not list those of the taken crates.
@@ -464,9 +465,7 @@ export type ProofSystem = {
   identity: ProofSystemIdentity;
   // Every crate it accepts was proved as a part of a program, which says more than a library proved alone: where the
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
-  // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt. A proof that was
-  // handed built crates refuses none: where it accepts nothing, it leaves every crate undecided, since a taken crate can
-  // be the cause.
+  // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: CheckProofRun) => Promise<BellResult<ProofOutcome>>;
   // The same proof, for the author of the proofs. It also looks for the values that break an open goal, which takes
   // longer, answers each open goal with what is known of it, and names no programs.
