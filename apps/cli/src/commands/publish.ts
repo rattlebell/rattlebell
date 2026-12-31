@@ -3,6 +3,7 @@ import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
@@ -20,6 +21,7 @@ import { packedRules } from '@rattlebell/proof-system/package/rules';
 import { loadProofPackage } from '@rattlebell/proof-system/proof-crate';
 
 import type { Command, CommandContext } from '../command.ts';
+import type { Project } from '../lib/project.ts';
 import type { PublishCheckResult } from './publish-check.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
@@ -33,7 +35,13 @@ import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
 import { findCrateFaultsRefusal, findMissingRootFilesRefusal } from '../resolve/package-folder.ts';
 import { buildUnreadProjectError } from '../resolve/proof-project.ts';
-import { buildPublishCheckBlock, waitForPublishCheck } from './publish-check.ts';
+import { buildPublishCheckBlock, loadPrivateWaitRefusal, waitForPublishCheck } from './publish-check.ts';
+import {
+  askForVisibility,
+  findVisibilityRefusal,
+  getPublishedVisibility,
+  parseVisibilityOptions,
+} from './publish-visibility.ts';
 
 type PublishResultDryRun = {
   isDryRun: true;
@@ -41,6 +49,8 @@ type PublishResultDryRun = {
   version: Version;
   integrity: Integrity;
   sizeBytes: number;
+  // What the call asks for; null where it names neither, because a dry run asks nobody.
+  visibility: PackageVisibility | null;
   entryPaths: string[];
 };
 
@@ -50,6 +60,7 @@ type PublishResultPublished = {
   version: Version;
   integrity: Integrity;
   sizeBytes: number;
+  visibility: PackageVisibility;
   publishedAt: string;
   platformCheck?: PublishCheckResult;
 };
@@ -281,33 +292,27 @@ const uploadPackedArchive = async (params: {
   return { success: true, value: null };
 };
 
-export const packPublishableProject = async (
-  params: Pick<CommandContext, 'cwd' | 'env' | 'report'>,
+const packLoadedProject = async (
+  params: Pick<CommandContext, 'env' | 'report'>,
+  project: Project,
 ): Promise<BellResult<PackedArchive>> =>
 {
-  const project = await loadProject(params.cwd);
-
-  if (!project.success)
-  {
-    return project;
-  }
-
   // Ahead of the checks of the path dependencies, which do not concern a package that is never published.
-  const privateRefusal = findPrivatePackageRefusal(project.value.manifest);
+  const privateRefusal = findPrivatePackageRefusal(project.manifest);
 
   if (privateRefusal !== null)
   {
     return { success: false, error: privateRefusal };
   }
 
-  const failedProofRefusal = findFailedProofRefusal(project.value.manifest);
+  const failedProofRefusal = findFailedProofRefusal(project.manifest);
 
   if (failedProofRefusal !== null)
   {
     return { success: false, error: failedProofRefusal };
   }
 
-  const localPackages = await loadLocalPackages(project.value);
+  const localPackages = await loadLocalPackages(project);
 
   if (!localPackages.success)
   {
@@ -315,8 +320,8 @@ export const packPublishableProject = async (
   }
 
   const loaded = await loadProofPackage({
-    manifest: project.value.manifest,
-    folderPath: project.value.folderPath,
+    manifest: project.manifest,
+    folderPath: project.folderPath,
     rules: packedRules,
   });
 
@@ -332,7 +337,7 @@ export const packPublishableProject = async (
     return { success: false, error: crateFaultsRefusal };
   }
 
-  const packed = await packPackageFolder(project.value.folderPath);
+  const packed = await packPackageFolder(project.folderPath);
 
   if (!packed.success)
   {
@@ -347,7 +352,7 @@ export const packPublishableProject = async (
   }
 
   reportOtherRoots(packed.value.manifest.root, packed.value.entryPaths, params.report);
-  await reportPackedFiles(params, project.value.folderPath, packed.value.entryPaths);
+  await reportPackedFiles(params, project.folderPath, packed.value.entryPaths);
 
   const reportListNotice = <TItem>(items: TItem[], formatNotice: (items: TItem[]) => string): void =>
   {
@@ -357,17 +362,46 @@ export const packPublishableProject = async (
     }
   };
 
-  reportListNotice(listPackageNames(project.value.manifest.overrides), formatOverridesLeftOutNotice);
-  reportListNotice(listPackageNames(project.value.manifest.unsafeDependencies), formatUnsafeDependenciesPackedNotice);
+  reportListNotice(listPackageNames(project.manifest.overrides), formatOverridesLeftOutNotice);
+  reportListNotice(listPackageNames(project.manifest.unsafeDependencies), formatUnsafeDependenciesPackedNotice);
   reportListNotice(packed.value.nestedPackagePaths, formatNestedPackagesLeftOutNotice);
 
   return packed;
 };
 
+export const packPublishableProject = async (
+  params: Pick<CommandContext, 'cwd' | 'env' | 'report'>,
+): Promise<BellResult<PackedArchive>> =>
+{
+  const project = await loadProject(params.cwd);
+
+  return project.success ? await packLoadedProject(params, project.value) : project;
+};
+
+// Left out in place of null, so a registry that knows public packages alone gets the request it knows.
+const buildVisibilityField = (visibility: PackageVisibility | null): { visibility?: PackageVisibility; } =>
+{
+  return visibility === null ? {} : { visibility: visibility };
+};
+
 export const publishCommand: Command<'publish', PublishResult> = {
   run: async (input, context) =>
   {
-    const packed = await packPublishableProject(context);
+    const project = await loadProject(context.cwd);
+
+    if (!project.success)
+    {
+      return project;
+    }
+
+    const flagged = parseVisibilityOptions({ options: input.options, name: project.value.manifest.name });
+
+    if (!flagged.success)
+    {
+      return flagged;
+    }
+
+    const packed = await packLoadedProject(context, project.value);
 
     if (!packed.success)
     {
@@ -388,6 +422,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
           version: version,
           integrity: packed.value.integrity,
           sizeBytes: sizeBytes,
+          visibility: flagged.value,
           entryPaths: packed.value.entryPaths,
         },
       };
@@ -406,16 +441,46 @@ export const publishCommand: Command<'publish', PublishResult> = {
       return registry;
     }
 
+    // A job that publishes with an OIDC token asks nobody, so the registry decides there.
+    const asked = flagged.value === null && context.token !== null
+      ? await askForVisibility({ context: context, name: name })
+      : flagged;
+
+    if (!asked.success)
+    {
+      return asked;
+    }
+
     const started = await registry.value.publish.startPublish({
       name: name,
       version: version,
       sizeBytes: sizeBytes,
       integrity: packed.value.integrity,
+      ...buildVisibilityField(asked.value),
     });
 
     if (!started.success)
     {
       return started;
+    }
+
+    const visibilityRefusal = findVisibilityRefusal({ asked: asked.value, answered: started.value.visibility });
+
+    if (visibilityRefusal !== null)
+    {
+      return { success: false, error: visibilityRefusal };
+    }
+
+    const visibility = getPublishedVisibility(started.value.visibility);
+
+    if (input.options.wait && visibility === 'private')
+    {
+      const waitRefusal = await loadPrivateWaitRefusal({ context: context, name: name });
+
+      if (waitRefusal !== null)
+      {
+        return { success: false, error: waitRefusal };
+      }
     }
 
     const label = formatPackageVersionDisplayName(name, version);
@@ -439,6 +504,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
       name: name,
       version: version,
       uploadId: started.value.uploadId,
+      ...buildVisibilityField(started.value.visibility),
     });
 
     if (!finalized.success)
@@ -451,11 +517,12 @@ export const publishCommand: Command<'publish', PublishResult> = {
     if (input.options.wait)
     {
       context.report({ kind: 'notice', text: `Published ${label}. Waiting for the platform check.` });
-      check = await waitForPublishCheck(context, {
-        name: name,
-        version: version,
-        integrity: packed.value.integrity,
-      }, finalized.value);
+      check = await waitForPublishCheck({
+        context: context,
+        packed: { name: name, version: version, integrity: packed.value.integrity },
+        receipt: finalized.value,
+        visibility: visibility,
+      });
     }
 
     return {
@@ -466,6 +533,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
         version: version,
         integrity: finalized.value.integrity,
         sizeBytes: sizeBytes,
+        visibility: visibility,
         publishedAt: finalized.value.publishedAt,
         ...(check === undefined ? {} : { platformCheck: check }),
       },
@@ -473,7 +541,8 @@ export const publishCommand: Command<'publish', PublishResult> = {
   },
   blocks: (result) =>
   {
-    const label = formatPackageVersionDisplayName(result.name, result.version);
+    const name = formatPackageVersionDisplayName(result.name, result.version);
+    const label = result.visibility === 'private' ? `${name} as private` : name;
 
     if (!result.isDryRun)
     {
@@ -493,7 +562,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
         // A dry run is there to show them.
         body: [buildNote(...result.entryPaths)],
       }),
-      buildNext({ command: 'publish', text: null }),
+      buildNext({ command: result.visibility === null ? 'publish' : `publish --${result.visibility}`, text: null }),
     ];
   },
   exitStatus: (result) =>
