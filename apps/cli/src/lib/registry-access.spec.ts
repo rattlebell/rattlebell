@@ -15,9 +15,8 @@ import type { CommandEvent } from '../command.ts';
 import type { ReadingToken } from '../private-packages/reading-token.ts';
 import type { RegistryAccess } from './registry-access.ts';
 
-import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { listSpecNoticeTexts, SPEC_LOGIN_CALL, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { buildSpecRegistryReading, listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
@@ -32,7 +31,6 @@ import { buildSpecDocumentRoute, SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/se
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { saveJsonFile } from './json-file.ts';
 import { openRegistryAccess } from './registry-access.ts';
-import { buildRepeatingFetch } from './registry-fetch.ts';
 import { createRegistryRecords } from './registry-records.ts';
 
 // A full disk, which no spec makes.
@@ -74,14 +72,7 @@ const openSpecAccess = (params: {
   const events: CommandEvent[] = [];
   const access = openRegistryAccess({
     registryUrl: SPEC_REGISTRY_URL,
-    registryReading: createRegistryReading({
-      registryUrl: SPEC_REGISTRY_URL,
-      token: null,
-      readingToken: params.readingToken ?? null,
-      loginCall: SPEC_LOGIN_CALL,
-      buildRepeatingFetch: buildRepeatingFetch,
-      reportNotice: () => undefined,
-    }),
+    registryReading: buildSpecRegistryReading({ readingToken: params.readingToken ?? null }),
     fetch: params.fetch ?? fakeRegistry.fetch,
     now: params.now ?? (() => NOW),
     report: (event) =>
@@ -284,14 +275,7 @@ describe('openRegistryAccess for a scoped package', () =>
   it('sends no request offline over the reading of a run online', async () =>
   {
     const storeFolderPath = await createOpenStore();
-    const reading = createRegistryReading({
-      registryUrl: SPEC_REGISTRY_URL,
-      token: SPEC_LOGIN_TOKEN,
-      readingToken: login,
-      loginCall: SPEC_LOGIN_CALL,
-      buildRepeatingFetch: buildRepeatingFetch,
-      reportNotice: () => undefined,
-    });
+    const reading = buildSpecRegistryReading({ token: SPEC_LOGIN_TOKEN, readingToken: login });
     const openAccess = (isOffline: boolean): RegistryAccess =>
     {
       return openRegistryAccess({

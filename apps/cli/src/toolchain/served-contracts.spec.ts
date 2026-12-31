@@ -103,7 +103,7 @@ describe('createServedContractsReader', () =>
       throw new Error('The spec lists versions.');
     }
 
-    fakeRegistry.answerRoute(buildSpecContractsRoute(version.name, version.version), [UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(buildSpecContractsRoute(version), [UNREACHABLE_ANSWER]);
 
     const reader = createServedContractsReader(buildFakeRegistrySpecContext({}).context);
     await reader.loadAhead([version]);

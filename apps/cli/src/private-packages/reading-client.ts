@@ -25,9 +25,15 @@ import { addPrivatePackageHint } from './missing-package.ts';
 import { listSearchedNames } from './searched-names.ts';
 import { findSignedPath, removeProgramSignatures } from './signed-programs.ts';
 
+type PublicSearch<TPage> = {
+  text: string;
+  emptyPage: TPage;
+  askEverybody: () => Promise<BellResult<TPage>>;
+};
+
 export type ReadingClient = RegistryClient & {
-  // Whether the text spells the full name of a private package the run reads.
-  hasPrivateName: (text: string) => Promise<BellResult<boolean>>;
+  // Answers the empty page, and sends no search, where its text spells the name of a private package.
+  searchPublicly: <TPage>(search: PublicSearch<TPage>) => Promise<BellResult<TPage>>;
 };
 
 // What the clients of one run share.
@@ -427,12 +433,7 @@ export const createReadingClient = (params: ReadingClientParams): ReadingClient 
     return { success: true, value: false };
   };
 
-  // Answers the empty page, and sends no search, where its text spells the name of a private package.
-  const searchPublicly = async <TPage>(search: {
-    text: string;
-    emptyPage: TPage;
-    askEverybody: () => Promise<BellResult<TPage>>;
-  }): Promise<BellResult<TPage>> =>
+  const searchPublicly = async <TPage>(search: PublicSearch<TPage>): Promise<BellResult<TPage>> =>
   {
     const isPrivate = await hasPrivateName(search.text);
 
@@ -447,7 +448,7 @@ export const createReadingClient = (params: ReadingClientParams): ReadingClient 
   return {
     ...params.everybody,
     ...packageGroups,
-    hasPrivateName: hasPrivateName,
+    searchPublicly: searchPublicly,
     packages: {
       ...packageGroups.packages,
       getPackageDocument: (request) => loadDocument(packageNameSchema.parse(request.name)),
