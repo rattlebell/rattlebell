@@ -80,6 +80,46 @@ describe('spoolVerifiedFile', () =>
     expect(counting.getPulledByteCount()).toBeLessThan(1024 * 1024);
   });
 
+  it.each([0, 1, 200_000])('takes a file of %i bytes where nothing names its size', async (sizeBytes) =>
+  {
+    const filePath = path.join(await createTemporaryFolder(), 'program');
+    const bytes = Buffer.alloc(sizeBytes, 'x');
+
+    const spooled = await spoolVerifiedFile({
+      stream: Readable.from([bytes]),
+      filePath: filePath,
+      expectedIntegrity: computeIntegrity(bytes),
+      expectedSizeBytes: null,
+      fileText: FILE_TEXT,
+    });
+
+    expect(spooled).toEqual({ success: true, value: null });
+    expect(await fs.readFile(filePath)).toEqual(bytes);
+  });
+
+  it('refuses a file with another integrity where nothing names its size', async () =>
+  {
+    const bytes = Buffer.from('other bytes');
+
+    const spooled = await spoolVerifiedFile({
+      stream: Readable.from([bytes]),
+      filePath: path.join(await createTemporaryFolder(), 'program'),
+      expectedIntegrity: computeIntegrity(FILE_BYTES),
+      expectedSizeBytes: null,
+      fileText: FILE_TEXT,
+    });
+
+    expect(spooled).toMatchObject({
+      success: false,
+      error: {
+        code: 'integrity-mismatch',
+        message: `rattlebell got ${FILE_TEXT} with the integrity ${computeIntegrity(bytes)}, but ${
+          computeIntegrity(FILE_BYTES)
+        } was expected.`,
+      },
+    });
+  });
+
   it.each([
     { case: 'breaks off with an error', failure: new Error('connection reset'), cause: 'connection reset' },
     { case: 'closes before its end', failure: null, cause: 'Premature close' },

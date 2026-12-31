@@ -1,9 +1,10 @@
-import type { ProofCrate, ProofProject } from '../proof-system.ts';
+import type { BuiltCrate, ProofCrate, ProofProject } from '../proof-system.ts';
+import type { TakeOrders } from './built-crates.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { ToolFolders } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
@@ -14,7 +15,8 @@ import { describe, expect, it } from 'vitest';
 
 import { loadPackageTestFiles } from '../package/tests.ts';
 import { getRootCrate } from '../proof-project.ts';
-import { loadSourceTexts, loadToolText, writeToolProject } from './project-folder.ts';
+import { buildTakeOrders, listBuiltFileNames } from './built-crates.ts';
+import { loadSourceTexts, loadToolText, writeBuiltCrates, writeToolProject } from './project-folder.ts';
 import {
   addFiles,
   addInternalCrates,
@@ -27,7 +29,8 @@ import {
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
-import { getToolFolders } from './tool-places.ts';
+import { buildSpecBuiltCrate, createSpecBuiltCrate, getSpecBuiltFileText } from './spec-project.fixtures.ts';
+import { getToolFolders, toolPathSchema } from './tool-places.ts';
 import { buildProofToolProject, buildTestToolProject, buildToolProject } from './tool-project.ts';
 
 type WriteParams = Parameters<typeof writeToolProject>[0];
@@ -161,9 +164,12 @@ describe('writeToolProject', () =>
     await mkdir(join(folders.targetFolderPath, 'prove'), { recursive: true });
     await writeFile(join(folders.targetFolderPath, 'prove', 'record.json'), '{}');
     await writeFile(join(folders.targetFolderPath, 'prove', 'cache'), '');
+    await mkdir(join(folders.builtCratesFolderPath, 'acme__old'), { recursive: true });
+    await writeFile(join(folders.builtCratesFolderPath, 'acme__old', 'acme__old.rti'), '');
 
     await writeSpecProject(buildToolProject(project), folders);
 
+    expect(await readdir(folders.workFolderPath)).not.toContain('built');
     expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
     expect(await listFolderFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
   });
@@ -421,6 +427,109 @@ describe('writeToolProject, for the digest of what a proof reads', () =>
     ]);
 
     expect(new Set(digests).size).toBe(digests.length);
+  });
+});
+
+describe('writeBuiltCrates', () =>
+{
+  const writeSpecCrates = async (
+    builtCrates: BuiltCrate[],
+  ): Promise<{ written: Awaited<ReturnType<typeof writeBuiltCrates>>; orders: TakeOrders; folders: ToolFolders; }> =>
+  {
+    const folders = getToolFolders(join(await createTemporaryFolder(), 'work'), join);
+    const orders = buildTakeOrders({
+      toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
+      builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
+      builtCrates: builtCrates,
+    });
+    const written = await writeBuiltCrates({ builtCrates: builtCrates, orders: orders, folders: folders });
+
+    return { written: written, orders: orders, folders: folders };
+  };
+
+  const loadFolderTexts = async (folderPath: string): Promise<Record<string, string>> =>
+  {
+    const texts: Record<string, string> = {};
+
+    for (const filePath of await listFolderFilePaths(folderPath))
+    {
+      texts[filePath] = await readFile(join(folderPath, filePath), 'utf8');
+    }
+
+    return texts;
+  };
+
+  it('lays a copy of each crate and the orders where the tool looks, and leaves the given files as they were', async () =>
+  {
+    const builtCrates = [await createSpecBuiltCrate('acme__base'), await createSpecBuiltCrate('acme__base___table')];
+    const { written, orders, folders } = await writeSpecCrates(builtCrates);
+    const expectedTexts: Record<string, string> = { 'orders.json': JSON.stringify(orders) };
+
+    for (const builtCrate of builtCrates)
+    {
+      const fileNames = listBuiltFileNames(builtCrate.name);
+      const givenTexts = fileNames.map((fileName) => [fileName, getSpecBuiltFileText(fileName)] as const);
+
+      expect(await loadFolderTexts(builtCrate.folderPath)).toEqual(Object.fromEntries(givenTexts));
+
+      for (const [fileName, text] of givenTexts)
+      {
+        expectedTexts[`${builtCrate.name}/${fileName}`] = text;
+      }
+    }
+
+    expect(written).toEqual({ success: true, value: null });
+    expect(await loadFolderTexts(folders.builtCratesFolderPath)).toEqual(expectedTexts);
+  });
+
+  it('refuses a link in the folder, also one to a file of the right bytes', async () =>
+  {
+    const builtCrate = await createSpecBuiltCrate('acme__base');
+    const linkPath = join(builtCrate.folderPath, 'acme__base.rtc');
+    const targetPath = join(await createTemporaryFolder(), 'acme__base.rtc');
+
+    await rename(linkPath, targetPath);
+    await symlink(targetPath, linkPath);
+
+    expect((await writeSpecCrates([builtCrate])).written).toMatchObject({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message:
+          'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__base has acme__base.rtc, which is no regular file',
+      },
+    });
+  });
+
+  it('refuses a file of other bytes than its integrity names, and writes no orders', async () =>
+  {
+    const builtCrate = await createSpecBuiltCrate('acme__base');
+
+    await writeFile(join(builtCrate.folderPath, 'acme__base.rtc'), 'other bytes');
+
+    const { written, folders } = await writeSpecCrates([builtCrate]);
+
+    expect(written).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
+    expect(written.success ? null : written.error.message).toContain(
+      'the file acme__base.rtc of the built crate acme__base',
+    );
+    expect(await readdir(folders.builtCratesFolderPath)).toEqual(['acme__base']);
+  });
+
+  it('says that the folder of a crate cannot be read, with its path and the system code', async () =>
+  {
+    const folderPath = join(await createTemporaryFolder(), 'missing');
+
+    const { written } = await writeSpecCrates([{ ...buildSpecBuiltCrate('acme__base'), folderPath: folderPath }]);
+
+    expect(written).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message:
+          `rattlebell could not read the folder of the built crate acme__base ${folderPath}: the file system answered ENOENT.`,
+      },
+    });
   });
 });
 
