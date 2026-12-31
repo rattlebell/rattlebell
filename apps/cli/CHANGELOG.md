@@ -12,7 +12,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   `bell pack` and `bell publish` now read `crates/` and `bins/` too. They end with `invalid-package-folder` where one holds what does not belong there, or where `rattlebell.json` spells the root `./src/lib.rt` instead of `src/lib.rt`. The message names each fault. Move the folder out of `crates/`, or give it the form of [an internal crate](https://rattlebell.com/docs/manifest#internal-crates).
 
-  A package no longer carries a folder with a `rattlebell.json` of its own, such as an example project, and `bell pack` names each one it leaves out. Publish it from its own folder, or delete that `rattlebell.json` if the files belong to the package around it.
+  A package no longer carries a folder with a `rattlebell.json` of its own, such as an example project, and `bell pack` names each one it leaves out. Below `bins/`, such a folder is no program of the package anymore, so `bell run` does not find it, and `bell build`, `bell check`, and `bell test` leave it out. Run these commands and `bell publish` in its own folder, or delete that `rattlebell.json` if the files belong to the package around it.
 
   A proof now covers the internal crates as well, so `bell test` names no proof from before the update. Run `bell check` once to have it back.
 
@@ -79,12 +79,12 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - offer to start Colima, OrbStack, or Podman on a Mac where Docker uses it (#239)
 - resume an interrupted download of a toolchain, also with the next command, and show its progress (#233, #240, #243)
 - choose what `bell fetch` prepares with `--target`, `--packages-only`, and `--build-only` (#322, #348, #351)
-- check with `bell doctor` whether a project can work offline, for one target or with an unpacked Mac compiler (#252, #350, #352)
+- check with `bell doctor --project` whether a project can work offline, for one target with `--target` and with an unpacked Mac compiler with `--compiler` (#252, #350, #352)
 - list the stored packages with `bell store ls`, and check or repair them with `bell store verify` (#247, #264)
 - list the toolchains on this machine with `bell toolchain ls --local` (#258)
 - let backup programs skip the stored packages and toolchains (#384)
 
-  The next download writes a `CACHEDIR.TAG` into both folders. A backup program that heeds this file leaves them out, and `bell` downloads them again after a restore.
+  The next download into each of the two folders writes a `CACHEDIR.TAG` there, so the folder of the toolchains gets its own only with the next toolchain or proof kit. A backup program that heeds this file leaves the folder out, and `bell` downloads its content again after a restore.
 
 - complete option values, programs, test files, and indirect dependencies in the shell (#251, #261, #267, #283)
 
