@@ -200,7 +200,7 @@ describe('the private packages of bell search', () =>
 
   it('are left out of a ranking, with no request to a member route', async () =>
   {
-    expect(getSpecValue(await runMemberSearch({ sort: 'stars' })).privatePackages).toEqual([]);
+    expect(getSpecValue(await runMemberSearch({ sort: 'bells' })).privatePackages).toEqual([]);
     expect(listSpecRequestedPaths()).toEqual([RANKINGS_PATH]);
   });
 
