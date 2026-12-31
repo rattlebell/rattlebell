@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ProgramName } from './names.ts';
 
 import { archivePathSchema } from './archive-paths.ts';
+import { buildBoundedListSchema } from './bounded-collections.ts';
 import { compilerIdentitySchema, compilerTargetSchema, knownCompilerMarkerSchema } from './compilers.ts';
 import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
@@ -63,7 +64,7 @@ const reportedNameSchema = z.string()
   .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
   .refine((name) => name.search(reportedNameRefusedCharacters) === -1, 'holds a character a name refuses');
 
-const reportedNamesSchema = z.array(reportedNameSchema).max(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
+const reportedNamesSchema = buildBoundedListSchema(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT, z.array(reportedNameSchema));
 
 export const unprovedGoalSchema = z.object({
   place: sourcePlaceSchema,
@@ -94,7 +95,7 @@ const buildRefusedCauseSchema = <TGoal extends z.ZodType<UnprovedGoal>>(goal: TG
       kind: z.literal('goals-unproved'),
       // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
       // its bound.
-      goals: z.array(goal).min(1).max(CHECK_GOAL_MAX_COUNT),
+      goals: buildBoundedListSchema(CHECK_GOAL_MAX_COUNT, z.array(goal).min(1)),
       // Only the local and checker schemas refuse a lower count. A released bell still reads an older run.
       goalCount: z.number().int().positive(),
     }),
@@ -120,7 +121,10 @@ const undecidedCauseSchema = z.discriminatedUnion('kind', [
 
 const uncheckableCauseSchema = z.discriminatedUnion('kind', [
   // The package asks for something no proof system checks, such as an axiom or an unproved module.
-  z.object({ kind: z.literal('setting-unsupported'), settings: reportedNamesSchema.min(1) }),
+  z.object({
+    kind: z.literal('setting-unsupported'),
+    settings: reportedNamesSchema.refine((settings) => settings.length > 0, 'names no setting'),
+  }),
   // A program calls functions of another language; empty where the proof system does not name them.
   z.object({ kind: z.literal('foreign-call'), functionNames: reportedNamesSchema }),
   // A package below is uncheckable itself.
