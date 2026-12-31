@@ -1,17 +1,21 @@
-import type { PlatformCheckCallerId, PlatformCheckResultFolder } from '@rattlebell/contract/checks';
+import type { PutObjectCommandInput } from '@aws-sdk/client-s3';
+import type { PlatformCheckCallerId, PlatformCheckResultFolder, PlatformCheckTask } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 
+import { createReadStream } from 'node:fs';
 import { addAbortSignal, Readable } from 'node:stream';
 
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import {
-  buildPlatformCheckProgramKey,
-  buildPlatformCheckResultKey,
-  platformCheckCallerIdSchema,
-} from '@rattlebell/contract/checks';
+import { platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
+import { integrityToBase64Digest } from '@rattlebell/contract/versions';
 
-import type { CheckObjectSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
+import type {
+  CheckObject,
+  CheckObjectSave,
+  PlatformCheckStorage,
+  RegistryObjectLoad,
+} from './platform-check-storage.ts';
 
 import { formatErrorCause } from './error-cause.ts';
 
@@ -89,12 +93,9 @@ const loadS3Object = async (params: {
   }
 };
 
-const saveS3Object = async (params: {
+const putS3Object = async (params: {
   s3: S3Client;
-  bucketName: string;
-  key: string;
-  body: string | Buffer;
-  contentType: string;
+  input: PutObjectCommandInput;
   // null for a save nothing ends early.
   signal: AbortSignal | null;
 }): Promise<CheckObjectSave> =>
@@ -102,12 +103,7 @@ const saveS3Object = async (params: {
   try
   {
     await params.s3.send(
-      new PutObjectCommand({
-        Bucket: params.bucketName,
-        Key: params.key,
-        Body: params.body,
-        ContentType: params.contentType,
-      }),
+      new PutObjectCommand(params.input),
       params.signal === null ? {} : { abortSignal: params.signal },
     );
 
@@ -117,6 +113,50 @@ const saveS3Object = async (params: {
   {
     return { success: false, error: formatErrorCause(e) };
   }
+};
+
+const saveS3Object = async (params: {
+  s3: S3Client;
+  bucketName: string;
+  key: string;
+  object: CheckObject;
+  signal: AbortSignal | null;
+}): Promise<CheckObjectSave> =>
+{
+  const { body, contentType } = params.object;
+  const input = { Bucket: params.bucketName, Key: params.key, ContentType: contentType };
+
+  if (body.kind === 'bytes')
+  {
+    return putS3Object({ s3: params.s3, input: { ...input, Body: body.bytes }, signal: params.signal });
+  }
+
+  const stream = createReadStream(body.filePath);
+  const streamFault = new AbortController();
+
+  // The SDK listens to no error of a stream: without this the error would end the runner, and the save would wait for the
+  // missing bytes.
+  stream.on('error', (e) =>
+  {
+    streamFault.abort(e);
+  });
+
+  const saved = await putS3Object({
+    s3: params.s3,
+    input: {
+      ...input,
+      Body: stream,
+      ContentLength: body.sizeBytes,
+      ChecksumSHA256: integrityToBase64Digest(body.integrity),
+    },
+    signal: params.signal === null ? streamFault.signal : AbortSignal.any([params.signal, streamFault.signal]),
+  });
+
+  stream.destroy();
+
+  return streamFault.signal.aborted
+    ? { success: false, error: `its file could not be read: ${formatErrorCause(streamFault.signal.reason)}` }
+    : saved;
 };
 
 // Asks STS once for the caller id that names the folder of the result; the clients take their credentials from the
@@ -136,7 +176,7 @@ export const createAwsPlatformCheckStorage = async (params: {
   }
 
   const s3 = new S3Client({ region: params.region });
-  const keyParts = { resultFolder: params.resultFolder, callerId: callerId.value };
+  const task: PlatformCheckTask = { resultFolder: params.resultFolder, callerId: callerId.value };
 
   return {
     success: true,
@@ -145,26 +185,14 @@ export const createAwsPlatformCheckStorage = async (params: {
       {
         return loadS3Object({ s3: s3, bucketName: params.registryBucketName, key: key, signal: signal });
       },
-      saveProgram: (program, signal) =>
+      saveObject: (object, signal) =>
       {
         return saveS3Object({
           s3: s3,
           bucketName: params.resultsBucketName,
-          key: buildPlatformCheckProgramKey({ ...keyParts, programName: program.name }),
-          body: program.bytes,
-          contentType: 'application/octet-stream',
+          key: object.buildKey(task),
+          object: object,
           signal: signal,
-        });
-      },
-      saveResultDocument: (document) =>
-      {
-        return saveS3Object({
-          s3: s3,
-          bucketName: params.resultsBucketName,
-          key: buildPlatformCheckResultKey(keyParts),
-          body: JSON.stringify(document),
-          contentType: 'application/json',
-          signal: null,
         });
       },
     },

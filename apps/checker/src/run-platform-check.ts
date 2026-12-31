@@ -19,6 +19,7 @@ import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
+import { buildPlatformCheckProgramKey, buildPlatformCheckResultKey } from '@rattlebell/contract/checks';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
@@ -326,7 +327,11 @@ const saveProgram = async (
     return loaded;
   }
 
-  const saved = await check.run.storage.saveProgram({ name: program.name, bytes: loaded.value }, check.signal);
+  const saved = await check.run.storage.saveObject({
+    buildKey: (task) => buildPlatformCheckProgramKey({ ...task, programName: program.name }),
+    body: { kind: 'bytes', bytes: loaded.value },
+    contentType: 'application/octet-stream',
+  }, check.signal);
 
   return saved.success
     ? { success: true, value: { ...program, sizeBytes: loaded.value.length } }
@@ -420,15 +425,19 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     proofSystem: cargoRattleIdentity,
     bellVersion: params.bellVersion,
   };
-  const saved = await params.storage.saveResultDocument(
-    buildResultDocument({
-      identity: params.environment,
-      provenance: provenance,
-      answer: answer,
-      programs: saves.programs,
-      unsavedPrograms: saves.unsavedPrograms,
-    }),
-  );
+  const document = buildResultDocument({
+    identity: params.environment,
+    provenance: provenance,
+    answer: answer,
+    programs: saves.programs,
+    unsavedPrograms: saves.unsavedPrograms,
+  });
+  // The last save of a check, since the registry reads the check as answered once the document stands.
+  const saved = await params.storage.saveObject({
+    buildKey: buildPlatformCheckResultKey,
+    body: { kind: 'bytes', bytes: JSON.stringify(document) },
+    contentType: 'application/json',
+  }, null);
 
   if (!saved.success)
   {

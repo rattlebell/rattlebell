@@ -22,6 +22,7 @@ import {
 import {
   buildReportedProgram,
   compilerKey,
+  listSavedTexts,
   runningCheck,
   runSpecCheck,
   STARTED_AT_MS,
@@ -118,9 +119,9 @@ describe('runPlatformCheck', () =>
       programTexts: { 2048: 'a game', serve: 'a server', unreported: 'a file' },
     });
 
-    expect(run.savedPrograms).toEqual([
-      { name: '2048', text: 'a game', isAfterDocument: false },
-      { name: 'serve', text: 'a server', isAfterDocument: false },
+    expect(listSavedTexts(run)).toEqual([
+      { path: 'programs/2048', text: 'a game' },
+      { path: 'programs/serve', text: 'a server' },
     ]);
     expect(run.savedDocuments).toEqual([
       buildSavedDocument(acceptedAnswer, {
@@ -137,11 +138,11 @@ describe('runPlatformCheck', () =>
         programs: [buildReportedProgram('migrate', 'the proved bytes'), buildReportedProgram('serve', 'a server')],
       },
       programTexts: { migrate: 'other bytes', serve: 'a server' },
-      saveProgram: (program) => program.name === 'serve' ? { success: false, error: 'AccessDenied' } : null,
+      refuseSave: (path) => path === 'programs/serve' ? 'AccessDenied' : null,
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedPrograms).toEqual([]);
+    expect(listSavedTexts(run)).toEqual([]);
     expect(run.savedDocuments).toEqual([
       buildSavedDocument(acceptedAnswer, { unsavedPrograms: ['migrate', 'serve'] }),
     ]);
@@ -339,7 +340,7 @@ describe('runPlatformCheck', () =>
 
   it('ends with result-not-saved for a failed save, and logs it', async () =>
   {
-    const run = await runSpecCheck({ save: { success: false, error: 'AccessDenied' } });
+    const run = await runSpecCheck({ refuseSave: () => 'AccessDenied' });
 
     expect(run.end).toBe('result-not-saved');
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-not-saved', facts: { reason: 'AccessDenied' } });

@@ -1,12 +1,12 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { CheckResultDocument } from '@rattlebell/contract/checks';
+import type { CheckResultDocument, PlatformCheckTask } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog, CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
-import type { CheckObjectSave, ProgramFile, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
@@ -17,6 +17,12 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import {
+  buildPlatformCheckObjectKey,
+  checkResultDocumentSchema,
+  platformCheckCallerIdSchema,
+  platformCheckResultFolderSchema,
+} from '@rattlebell/contract/checks';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
@@ -41,6 +47,11 @@ import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts
 
 export const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
 export const compilerKey = formatCompilerKey(checkIdentity.compiler);
+
+const specTask: PlatformCheckTask = {
+  resultFolder: platformCheckResultFolderSchema.parse('runs/2026-12-21'),
+  callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f1c2b7e'),
+};
 
 // Stands for this program under its command prove: it keeps its ids, its env, its stdin, and its arguments. What the
 // spec left for it, it puts in its place: the line on stderr, the programs in the work folder, and the output. It exits
@@ -111,13 +122,14 @@ type SpecProcesses = SpecProcessesOfImage | SpecProcessesOwn;
 
 export type SpecCheckEnd = {
   end: PlatformCheckRunEnd;
+  // Each object the storage took, in the order of the saves.
+  savedObjects: SpecSavedObject[];
+  // The result documents among them.
   savedDocuments: CheckResultDocument[];
-  // Each saved program with whether the document stood already.
-  savedPrograms: { name: string; text: string; isAfterDocument: boolean; }[];
   // null where the prover process was not started.
   prover: SpecProver | null;
   // What stood when the processes of the user were ended; null when they were not.
-  atProcessesEnd: { hasProverRun: boolean; hasSavedDocument: boolean; } | null;
+  atProcessesEnd: { hasProverRun: boolean; hasSavedObject: boolean; } | null;
   // What the home folder of the user held after the run, and each file below it.
   homeFileNames: string[];
   homeFiles: SpecHomeFile[];
@@ -127,6 +139,12 @@ export type SpecCheckEnd = {
 };
 
 type SpecHomeFile = {
+  path: string;
+  bytes: Buffer;
+};
+
+type SpecSavedObject = {
+  // Below the folder of the check.
   path: string;
   bytes: Buffer;
 };
@@ -148,9 +166,8 @@ export type SpecCheckParams = {
   timeoutSeconds?: number;
   // Stands before the bucket of the registry; null for an object the bucket answers.
   loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
-  save?: CheckObjectSave;
-  // null for a program that is saved.
-  saveProgram?: (program: ProgramFile, signal: AbortSignal) => CheckObjectSave | null;
+  // Answers why the storage does not take the object of a path; null for one it takes.
+  refuseSave?: (path: string) => string | null;
   // Runs at the moment the processes of the user end, with the folder the prover process left its programs in and what
   // takes a line the end writes to stderr.
   onProcessesEnd?: (programsFolderPath: string, onStderrLine: (line: string) => void) => Promise<void>;
@@ -279,6 +296,16 @@ const loadProver = async (programFolderPath: string): Promise<SpecProver | null>
   };
 };
 
+// Each object a run saved before its result document, with its text.
+export const listSavedTexts = (run: SpecCheckEnd): { path: string; text: string; }[] =>
+{
+  const documentIndex = run.savedObjects.findIndex((object) => object.path === 'result.json');
+
+  return run.savedObjects
+    .slice(0, documentIndex === -1 ? undefined : documentIndex)
+    .map((object) => ({ path: object.path, text: object.bytes.toString('utf8') }));
+};
+
 // Runs a check whose prover process is a script, against the registry the spec names. It loads without vitest, since the
 // image runs it too, so its folders go with the run and not with a test.
 export const runSpecCheckAgainst = async (
@@ -321,8 +348,7 @@ export const runSpecCheckAgainst = async (
 
   await writeFile(join(programFolder.path, 'exit'), String(params.exitCode === undefined ? 0 : params.exitCode));
 
-  const savedDocuments: CheckResultDocument[] = [];
-  const savedPrograms: SpecCheckEnd['savedPrograms'] = [];
+  const savedObjects: SpecSavedObject[] = [];
   let atProcessesEnd: SpecCheckEnd['atProcessesEnd'] = null;
   const registryObjects = buildRegistryObjects(params.packages);
   const bucketKeys: string[] = [];
@@ -348,28 +374,22 @@ export const runSpecCheckAgainst = async (
 
         return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(buildBucketObjectLoad(registryObjects, key));
       },
-      saveProgram: (program, signal) =>
+      saveObject: async ({ buildKey, body }) =>
       {
-        const refusal = params.saveProgram?.(program, signal) ?? null;
+        const path = buildKey(specTask).slice(buildPlatformCheckObjectKey(specTask, '').length);
+        const refusal = params.refuseSave?.(path) ?? null;
 
         if (refusal !== null)
         {
-          return Promise.resolve(refusal);
+          return { success: false, error: refusal };
         }
 
-        savedPrograms.push({
-          name: program.name,
-          text: program.bytes.toString('utf8'),
-          isAfterDocument: savedDocuments.length > 0,
+        savedObjects.push({
+          path: path,
+          bytes: body.kind === 'file' ? await readFile(body.filePath) : Buffer.from(body.bytes),
         });
 
-        return Promise.resolve({ success: true, value: null });
-      },
-      saveResultDocument: (document) =>
-      {
-        savedDocuments.push(document);
-
-        return Promise.resolve(params.save ?? { success: true, value: null });
+        return { success: true, value: null };
       },
     },
     fetch: params.fetch,
@@ -382,7 +402,7 @@ export const runSpecCheckAgainst = async (
     {
       atProcessesEnd = {
         hasProverRun: await hasProverRun(programFolder.path),
-        hasSavedDocument: savedDocuments.length > 0,
+        hasSavedObject: savedObjects.length > 0,
       };
       await params.onProcessesEnd?.(
         join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'),
@@ -399,8 +419,10 @@ export const runSpecCheckAgainst = async (
 
   return {
     end: end,
-    savedDocuments: savedDocuments,
-    savedPrograms: savedPrograms,
+    savedObjects: savedObjects,
+    savedDocuments: savedObjects
+      .filter((object) => object.path === 'result.json')
+      .map((object) => checkResultDocumentSchema.parse(JSON.parse(object.bytes.toString('utf8')))),
     prover: await loadProver(programFolder.path),
     atProcessesEnd: atProcessesEnd,
     homeFileNames: await readdir(homeFolder.path),
