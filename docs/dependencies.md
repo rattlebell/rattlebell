@@ -170,6 +170,7 @@ It needs no `--allow-young` and no entry in `minimumReleaseAgeExclude`, and `bel
 
 It holds for that one version alone:
 
+- **Only in place of an affected version.** Once the affected versions are yanked, the fix skips the age only where the lockfile or this machine still holds one of them. [A new install](/docs/advisories#a-weakness-nobody-knows-yet) would take none of them, so the fix waits there.
 - **Only the nearest fix.** A second young version behind it waits, and so does each young version of a package no advisory reaches. A newer version that is old enough and that no advisory reaches goes first.
 - **Every other rule stays.** The fix has to be in the range, not yanked, and accepted by the platform with its proofs. An entry in `unsafeDependencies` or `failedProofDependencies` does not stand in for the proof here.
 - **The registry has to say so.** Where it sends [no word on advisories](/docs/advisories#a-registry-without-advisories), nothing skips the age.

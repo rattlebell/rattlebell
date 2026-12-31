@@ -18,7 +18,9 @@ In a package you own:
 2. [File the advisory](#bell-advisory-file), with the fixed version as the end of its range.
 3. [Yank](/docs/unpublishing#bell-yank) the affected versions, so new installs stay off them.
 
-Once the advisory is filed and the platform accepted the fixed version, that version [skips the minimum release age](/docs/dependencies#the-fix-of-a-security-advisory): `bell update` and `bell audit --fix` take it at once, and so does a new install. Where the fix needs a new version of another package, both wait for the age of that one, 72 hours by default. Say in `--details` how to avoid the weakness for those who cannot move yet.
+Once the advisory is filed and the platform accepted the fixed version, that version [skips the minimum release age](/docs/dependencies#the-fix-of-a-security-advisory) for everyone who has an affected one: `bell update` and `bell audit --fix` take it at once, also after the yank. Where the fix needs a new version of another package, both wait for the age of that one, 72 hours by default. Say in `--details` how to avoid the weakness for those who cannot move yet.
+
+A new install takes the fix at once too, as long as it would take an affected version without it. Once every affected version is yanked, it would not. It then takes an older version no advisory reaches, or ends with `release-age-unmet` until the fix is old enough.
 
 Your users see that the version skipped the age, how old it is, and the id, the severity, and the summary of the advisory. [Security](/docs/security#advisories) says what this exception costs.
 
@@ -99,7 +101,7 @@ bell advisory change RATTLEBELL-2026-0001 --affected ">=1.0.0 <1.4.3" --severity
 bell advisory withdraw RATTLEBELL-2026-0001
 ```
 
-`bell advisory withdraw <id>` takes an advisory back for good, for example because the weakness turned out to be none. The advisory stays readable, marked as withdrawn, and reaches no version any more. The version that fixed it then [waits for the minimum release age](/docs/dependencies#the-fix-of-a-security-advisory) like any other. It needs the same login as `bell advisory file`.
+`bell advisory withdraw <id>` takes an advisory back for good, for example because the weakness turned out to be none. The advisory stays readable, marked as withdrawn, and reaches no version any more. The command needs the same login as `bell advisory file`. The version that fixed the weakness then [waits for the minimum release age](/docs/dependencies#the-fix-of-a-security-advisory) like any other.
 
 ## Reading advisories
 
@@ -153,6 +155,6 @@ OSV has a fixed list of ecosystems, and none of them is Rattle. So three things 
 
 Another registry, or an older one, may take no advisories. There, the commands of `bell advisory` end with `not-implemented`, and those that write change nothing.
 
-The documents of its packages say nothing of advisories either, and neither does a document the store saved before its registry sent them, which a run with [--offline](/docs/offline) reads. `bell audit` then names the packages it has no word on. That is not the same as a registry that knows no advisory for them: one that reaches such a package would not show. No version of such a package skips the minimum release age. It leaves the exit status as it is.
+The documents of its packages say nothing of advisories either, and neither does a document the store saved before its registry sent them, which a run with [--offline](/docs/offline) reads. `bell audit` then names the packages it has no word on. That is not the same as a registry that knows no advisory for them: one that reaches such a package would not show. It leaves the exit status as it is. No version of such a package skips the minimum release age.
 
 A document that `bell` 0.14.0 saved is the exception: that version saved an empty list also where the registry sent none, so with `--offline` it reads as one without an advisory. The next run with a network loads the document again.
