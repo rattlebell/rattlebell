@@ -292,7 +292,7 @@ After a step that changes a range or an entry, run `bell audit --fix` again. It 
 
 ## The store
 
-Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
+Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project. A backup can [leave the store out](/docs/toolchains#leave-it-out-of-backups).
 
 The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it. Beside a package version it keeps [what the compiler read of its capabilities](/docs/capabilities#what-bell-keeps), which goes when the version is removed.
 

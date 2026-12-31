@@ -76,6 +76,41 @@ const buildFreeDiskBytesSequence = (answers: number[]): FreeDiskBytesLoader =>
   };
 };
 
+describe('the cache tag of createUnpackedArchiveStore', () =>
+{
+  it('marks the root as a cache once an archive stands in it', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const store = createStore(rootFolderPath);
+
+    expect((await addKit(store)).success).toBe(true);
+    // Backup programs compare these first 43 bytes.
+    expect((await readFile(join(rootFolderPath, 'CACHEDIR.TAG'), 'utf8')).slice(0, 43))
+      .toBe('Signature: 8a477f597d28d172789f06886806bc55');
+    expect((await readdir(rootFolderPath)).toSorted()).toEqual(['CACHEDIR.TAG', 'kit']);
+  });
+
+  it('leaves a tag that stands there as it is', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const tagPath = join(rootFolderPath, 'CACHEDIR.TAG');
+
+    await writeFile(tagPath, 'mine');
+    expect((await addKit(createStore(rootFolderPath))).success).toBe(true);
+    expect(await readFile(tagPath, 'utf8')).toBe('mine');
+  });
+
+  it('adds the archive also where the tag cannot be written', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const store = createStore(rootFolderPath);
+
+    await mkdir(join(rootFolderPath, 'CACHEDIR.TAG'));
+    expect((await addKit(store)).success).toBe(true);
+    expect(await store.has('kit')).toBe(true);
+  });
+});
+
 describe('add of createUnpackedArchiveStore', () =>
 {
   it('prepares the unpacked tree before it stands, and places what the prepare wrote read-only', async () =>
@@ -127,7 +162,7 @@ describe('add of createUnpackedArchiveStore', () =>
 
     getSpecValue(await addKit(createStore(rootFolderPath)));
 
-    expect(await readdir(rootFolderPath)).toEqual(['kit']);
+    expect(await readdir(rootFolderPath)).toEqual(['CACHEDIR.TAG', 'kit']);
   });
 
   it('refuses an archive the free space cannot hold before it reads a byte', async () =>

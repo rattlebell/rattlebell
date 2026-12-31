@@ -1151,7 +1151,7 @@ describe('the capability readings of a version', () =>
 
     getSpecValue(await store.deleteStoredEntry(entry));
 
-    expect(await readdir(testFolderPath)).toEqual(['.capabilities']);
+    expect(await readdir(testFolderPath)).toEqual(['.capabilities', 'CACHEDIR.TAG']);
     expect(await readdir(join(testFolderPath, '.capabilities'))).toEqual([]);
   });
 });
@@ -1179,7 +1179,7 @@ describe('deleteStoredEntry', () =>
     const secondEntry = { ...firstEntry, version: versionSchema.parse('2.0.0') };
 
     expect(await store.deleteStoredEntry(secondEntry)).toEqual({ success: true, value: 'deleted' });
-    expect(await readdir(testFolderPath)).toEqual([]);
+    expect(await readdir(testFolderPath)).toEqual(['CACHEDIR.TAG']);
   });
 
   it('deletes a folder of the layout without an integrity and leaves the archive the store holds beside it', async () =>
@@ -1272,7 +1272,7 @@ describe('deleteStoredEntry', () =>
       success: true,
       value: 'deleted',
     });
-    expect(await readdir(testFolderPath)).toEqual([]);
+    expect(await readdir(testFolderPath)).toEqual(['CACHEDIR.TAG']);
   });
 
   it('refuses a link at the place of a version and leaves it and its target', async () =>

@@ -15,6 +15,7 @@ import type { FreeDiskBytesLoader } from './file-system.ts';
 
 import {
   attemptFileSystemCall,
+  createFileWhole,
   deleteFolder,
   loadEntryStats,
   validateFreeDiskBytes,
@@ -62,6 +63,13 @@ type UnpackedArchiveStoreSettings<TKey> = {
 };
 
 const WORK_FOLDER_PREFIX = '.unpack-';
+
+// The convention of https://bford.info/cachedir/. A backup program can skip the folder that holds this file.
+const CACHE_TAG_FILE_NAME = 'CACHEDIR.TAG';
+const CACHE_TAG_CONTENT = `Signature: 8a477f597d28d172789f06886806bc55
+# This file marks a cache folder of bell, which downloads the files here again when it needs them.
+# For information about cache directory tags see https://bford.info/cachedir/
+`;
 
 const removeEntryWriteRights = async (entryPath: string, mode: number): Promise<BellResult<null>> =>
 {
@@ -372,6 +380,18 @@ const addThroughWorkFolder = async <TKey>(
   }
 };
 
+// The archive stands already, so a tag that cannot be written fails nothing.
+const markCacheFolder = async (rootFolderPath: string): Promise<void> =>
+{
+  const filePath = join(rootFolderPath, CACHE_TAG_FILE_NAME);
+  const entry = await loadEntryStats(filePath);
+
+  if (entry.success && entry.value === null)
+  {
+    await createFileWhole({ filePath: filePath, content: CACHE_TAG_CONTENT });
+  }
+};
+
 export const createUnpackedArchiveStore = <TKey>(
   settings: UnpackedArchiveStoreSettings<TKey>,
 ): UnpackedArchiveStore<TKey> =>
@@ -396,12 +416,19 @@ export const createUnpackedArchiveStore = <TKey>(
         return { success: true, value: { folderPath: folderPath } };
       }
 
-      return addThroughWorkFolder({
+      const added = await addThroughWorkFolder({
         ...addition,
         settings: settings,
         folderPath: folderPath,
         prepareTree: addition.prepareTree ?? null,
       });
+
+      if (added.success)
+      {
+        await markCacheFolder(settings.rootFolderPath);
+      }
+
+      return added;
     },
   };
 };
