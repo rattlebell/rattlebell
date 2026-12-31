@@ -36,6 +36,7 @@ export const planArtifactEntry = (
     {
       const plan = plans.get(name);
 
+      // The closure holds the package itself too, which has no plan yet.
       return plan === undefined ? [] : [[name, { version: plan.inputs.version, key: plan.key }] as const];
     });
     const inputs: ArtifactEntryInputs = {

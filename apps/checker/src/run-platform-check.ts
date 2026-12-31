@@ -351,7 +351,7 @@ const runProver = async (check: ListedCheck): Promise<ProverReport> =>
 
 type CheckProof = {
   report: ProverReport;
-  // null for a check that asks for no entry, and for one that ended before its crate list.
+  // null for a check that asks for no entry, and for one that ended before its proof.
   entryPlanning: EntryPlanning | null;
 };
 
