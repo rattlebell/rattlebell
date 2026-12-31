@@ -139,6 +139,14 @@ export const integritySchema = z.string().regex(/^sha256-[A-Za-z0-9+/]{43}=$/u).
 
 export type Integrity = z.infer<typeof integritySchema>;
 
+// The bytes of a file by their hash and their count, 0 for an empty one.
+export const sizedIntegritySchema = z.object({
+  integrity: integritySchema,
+  sizeBytes: z.number().int().nonnegative(),
+});
+
+export type SizedIntegrity = z.infer<typeof sizedIntegritySchema>;
+
 export const integrityToBase64Digest = (integrity: Integrity): string =>
 {
   return integrity.slice('sha256-'.length);
