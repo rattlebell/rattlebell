@@ -6,14 +6,13 @@ import type { ToolStart, ToolStartFile } from './recipe.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { createAcceptedRuns } from '@rattlebell/proof-system/accepted-runs.fixtures';
 
 import { buildProofFolderPath, createCheckerProofSystem, proveJob } from '../src/prove-package.ts';
-import { createSpecProverJob } from '../src/prover-job.fixtures.ts';
+import { createSpecProverJob, packSamplePackages } from '../src/prover-job.fixtures.ts';
 
 const PATH_PLACEHOLDER = '<path>';
 const CRATE_TAKER_PLACEHOLDER = '<crate taker>';
@@ -81,21 +80,9 @@ const buildToolStart = async (params: {
 
 const recordAcceptedRun = async (acceptedRun: AcceptedRun, folderPath: string): Promise<ToolStart[]> =>
 {
-  const rootName = acceptedRun.packages.at(-1)?.manifest.name;
-
-  if (rootName === undefined)
-  {
-    throw new Error(`The sample "${acceptedRun.title}" holds no package.`);
-  }
-
-  const packages = acceptedRun.packages.map(({ manifest, files }) =>
-  {
-    return { name: manifest.name, version: manifest.version, ...packPackageFiles(manifest, files) };
-  });
   const job = await createSpecProverJob({
     folderPath: folderPath,
-    rootName: rootName,
-    packages: packages,
+    packages: packSamplePackages(acceptedRun.packages),
     toolchain: acceptedRun.toolchain,
     proofDeadlineMs: PROOF_TIME_MS,
   });
