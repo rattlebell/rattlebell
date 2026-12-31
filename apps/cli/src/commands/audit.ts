@@ -4,20 +4,19 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
-import type { ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
+import type { YoungFix } from '@rattlebell/resolver/version-refusals';
 
 import { advisorySeverities, compareSeverities } from '@rattlebell/contract/advisories';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { compareVersions } from '@rattlebell/contract/versions';
 import { formatLimitedList } from '@rattlebell/resolver/format-limited-list';
-import { formatReleaseAgeEnd, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
+import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
 import type { Block, RichText, Span } from '../output/blocks.ts';
 import type { FindingGroup, GroupedFindings } from '../output/finding-blocks.ts';
-import type { FixStep, HeldFix } from '../resolve/held-fix.ts';
+import type { FixStep, HeldFix, HeldFixAge } from '../resolve/held-fix.ts';
 import type {
   AdvisoryReport,
   LockedVersionFinding,
@@ -44,18 +43,19 @@ import {
   formatWaivedLine,
   formatYankedLine,
   listUncheckedBlocks,
+  listYoungFixBlocks,
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
-import { formatFixStep } from '../resolve/held-fix.ts';
-import { buildAdvisoryReport, listLockedVersionFindings } from '../resolve/locked-versions.ts';
+import { formatFixStep, formatFixWait } from '../resolve/held-fix.ts';
+import { buildAdvisoryReport, listLockedVersionFindings, listLockedYoungFixes } from '../resolve/locked-versions.ts';
 import { emptyAuditFix, installAdvisoryFix, listAuditFixBlocks, loadAdvisoryFix } from './audit-fix.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
-// When a version no advisory reaches installs, and how to take it before.
-type FixedReleaseAge = {
+// When a version no advisory reaches installs, what it waits for, and how to take it before. The fields keep their
+// names, because scripts read them from the --json result.
+type FixedReleaseAge = HeldFixAge & {
   version: Version;
-  wait: ReleaseAgeWait;
   // Those of the held fix.
   steps: FixStep[];
 };
@@ -78,6 +78,8 @@ export type AuditResult = {
   unchecked: UnansweredPackage[];
   // The packages whose registry sends no advisories, so one that reaches them is no finding.
   unservedAdvisories: PackageName[];
+  // The locked versions that skip the minimum release age, also after the fix, where the command made one.
+  youngFixes: YoungFix[];
   // The lowest severity of an advisory that ends the command with 2.
   failingSeverity: AdvisorySeverity;
   // null without --fix.
@@ -166,17 +168,15 @@ const listReleaseAgeLines = (finding: AuditFinding): RichText[] =>
     return [];
   }
 
-  const { version, wait, steps } = finding.fixedReleaseAge;
-  const texts = [`${version} installs from ${formatReleaseAgeEnd(wait)}.`];
+  const { version, youngVersions, steps } = finding.fixedReleaseAge;
+  const waitText = formatFixWait({
+    name: finding.name,
+    lockedVersion: finding.version,
+    version: version,
+    youngVersions: youngVersions,
+  });
 
-  if (compareVersions(version, finding.version) < 0)
-  {
-    texts.push('It is an older version.');
-  }
-
-  texts.push(`To take it now: ${steps.map(formatFixStep).join(' ')}`);
-
-  return [parseAsideProse(texts.join(' '))];
+  return [parseAsideProse(`Waits: ${waitText} To take it now: ${steps.map(formatFixStep).join(' ')}`)];
 };
 
 const listFixLines = (finding: AuditFinding, fix: AuditFix | null): RichText[] =>
@@ -228,6 +228,7 @@ const listUnservedBlocks = (names: PackageName[]): Block[] =>
 
 type GraphAudit = LockedVersionFindings & {
   advisories: AdvisoryReport;
+  youngFixes: YoungFix[];
   // Whether no document loaded of a graph that locks a package of the registry.
   isUnanswered: boolean;
 };
@@ -254,6 +255,12 @@ const loadGraphAudit = async (params: {
   return {
     ...found,
     advisories: buildAdvisoryReport(locked, registry),
+    youngFixes: listLockedYoungFixes({
+      locked: locked,
+      root: params.manifest,
+      lockfile: params.lockfile,
+      now: params.context.now(),
+    }),
     isUnanswered: locked.length > 0 && found.unchecked.length === locked.length,
   };
 };
@@ -264,7 +271,7 @@ const findFixedReleaseAge = (heldFixes: HeldFix[], name: PackageName): FixedRele
 
   return held === undefined || held.reason.kind !== 'too-young'
     ? null
-    : { version: held.reason.version, wait: held.reason.releaseAge.wait, steps: held.steps };
+    : { ...held.reason.releaseAge, version: held.reason.version, steps: held.steps };
 };
 
 const buildAuditFinding = (params: {
@@ -358,6 +365,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
         }),
         unchecked: params.audit.unchecked,
         unservedAdvisories: params.audit.advisories.unserved,
+        youngFixes: params.audit.youngFixes,
         failingSeverity: failingSeverity.value,
         fix: params.fix,
       };
@@ -395,7 +403,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
         context.report({
           kind: 'notice',
           text:
-            `The audit could not plan a fix, so it does not say when a version no advisory reaches installs. ${loaded.error.message}`,
+            `The audit could not plan a fix, so it does not say whether one waits for the minimum release age. ${loaded.error.message}`,
         });
       }
 
@@ -460,6 +468,7 @@ export const auditCommand: Command<'audit', AuditResult> = {
       ...(result.fix === null ? [] : listAuditFixBlocks(result.fix)),
       ...(isClean ? [buildStatus({ state: 'done', title: 'Nothing in the locked graph is known to be bad' })] : []),
       ...findingBlocks,
+      ...listYoungFixBlocks(result.youngFixes),
       ...listUncheckedBlocks(result.unchecked),
       ...listUnservedBlocks(result.unservedAdvisories),
     ];

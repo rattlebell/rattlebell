@@ -15,7 +15,7 @@ import type { AuditResult } from './audit.ts';
 
 import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { listSpecNoticeTexts } from '../testing/command-context.ts';
+import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -23,12 +23,12 @@ import {
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecOfflineCommandContext,
+  publishSpecAgedPackage,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -107,18 +107,27 @@ type AgedProject = {
 
 const setUpAgedProject = (params: AgedProject): void =>
 {
-  specWorld.documents = Object.entries(params.packages).map(([name, versions]) =>
+  for (const [name, versions] of Object.entries(params.packages))
   {
-    return buildSpecAgedPackageDocument({ name: name, now: buildSpecCommandContext().now(), versions: versions });
-  });
+    publishSpecAgedPackage(name, versions);
+  }
+
   specWorld.manifest = buildSpecProjectManifest('app', params.project);
   specWorld.lockfile = buildSpecLockfile(params.locked);
 };
 
 const affectedJson: SpecAgedVersion = { version: '1.2.0', advisories: [advisory] };
 const youngJson: SpecAgedVersion = { version: '1.4.2', hoursAgo: 30 };
+// No advisory reaches it and it fits no graph, since no bytes satisfies its range. So youngJson above it is not the
+// nearest fix and waits for its age.
+const unfittingJson: SpecAgedVersion = { version: '1.3.0', dependencies: { bytes: '^9.0.0' } };
+const bytesVersions: SpecAgedVersion[] = [{ version: '1.0.0' }];
 // Until youngJson is older than the 72 hours of the minimum release age.
 const youngJsonWait = { comesOfAgeAt: '2026-01-02T18:00:00.000Z', remainingMs: 42 * 60 * 60 * 1000 };
+
+const YOUNG_JSON_PLAIN_BLOCK = `warning  Skipped the minimum release age to close an advisory: 1 package
+  json 1.4.2, published 30 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.
+`;
 
 const lockedJson = { json: buildLockedRegistryPackage('json', '1.2.0') };
 const lockedHttpAndJson = { http: buildLockedRegistryPackage('http', '1.0.0', ['json']), ...lockedJson };
@@ -129,13 +138,26 @@ const buildHttpAcceptedWith = (combinations: Record<string, string>[]): SpecAged
   return [{ version: '1.0.0', dependencies: { json: '^1.0.0' }, platform: [buildSpecAcceptedCheck(combinations)] }];
 };
 
-const setUpYoungFixBelowHttp = (dependencies: Record<string, string>): void =>
+const setUpYoungFixBelowHttp = (): void =>
+{
+  setUpAgedProject({
+    project: { dependencies: { http: '^1.0.0' } },
+    packages: {
+      http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
+      json: [{ version: '1.1.0' }, affectedJson, youngJson],
+    },
+    locked: lockedHttpAndJson,
+  });
+};
+
+const setUpWaitingFixBelowHttp = (dependencies: Record<string, string>): void =>
 {
   setUpAgedProject({
     project: { dependencies: dependencies },
     packages: {
       http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
-      json: [affectedJson, youngJson],
+      json: [affectedJson, unfittingJson, youngJson],
+      bytes: bytesVersions,
     },
     locked: lockedHttpAndJson,
   });
@@ -230,10 +252,10 @@ describe('auditCommand of an advisory', () =>
     },
   ])('says until when a fixed version is too young, and names $title', async ({ dependencies, expected }) =>
   {
-    setUpYoungFixBelowHttp(dependencies);
+    setUpWaitingFixBelowHttp(dependencies);
 
     expect(drawSpecResult(auditCommand, getSpecValue(await runAudit())).plain).toContain(
-      `\n  1.4.2 installs from 2026-01-02T18:00:00.000Z, in 42 hours. To take it now: ${expected} Run \`bell audit --fix --registry https://r.test\`.\n  Fix: \`bell audit --fix --registry https://r.test\`\n`,
+      `\n  Waits: the minimum release age keeps out 1.4.2, which no advisory reaches. An install takes it from 2026-01-02T18:00:00.000Z, in 42 hours. To take it now: ${expected} Run \`bell audit --fix --registry https://r.test\`.\n  Fix: \`bell audit --fix --registry https://r.test\`\n`,
     );
   });
 
@@ -246,8 +268,69 @@ describe('auditCommand of an advisory', () =>
     });
 
     expect(drawSpecResult(auditCommand, getSpecValue(await runAudit())).plain).toContain(
-      '\n  1.1.5 installs from 2026-01-02T18:00:00.000Z, in 42 hours. It is an older version. To take it now: Add "json" to minimumReleaseAgeExclude in rattlebell.json. Run `bell audit --fix --registry https://r.test`.\n',
+      '\n  Waits: the minimum release age keeps out 1.1.5, an older version no advisory reaches. An install takes it from 2026-01-02T18:00:00.000Z, in 42 hours. To take it now: Add "json" to minimumReleaseAgeExclude in rattlebell.json. Run `bell audit --fix --registry https://r.test`.\n',
     );
+  });
+
+  it('names the young version of another package a fix waits for, and until when', async () =>
+  {
+    setUpAgedProject({
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: {
+        json: [affectedJson, { ...youngJson, dependencies: { bytes: '^1.0.0' } }],
+        bytes: [{ version: '1.0.0', hoursAgo: 24 }],
+      },
+      locked: lockedJson,
+    });
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited).toMatchObject({
+      findings: [{
+        fixedReleaseAge: {
+          version: '1.4.2',
+          wait: { comesOfAgeAt: '2026-01-03T00:00:00.000Z' },
+          entries: ['bytes'],
+          youngVersions: [{ name: 'bytes', version: '1.0.0' }],
+        },
+      }],
+      youngFixes: [],
+    });
+    expect(drawSpecResult(auditCommand, audited).plain).toContain(
+      '\n  Waits: the minimum release age keeps out 1.4.2, which no advisory reaches. An install takes it together with bytes 1.0.0, which is too young, from 2026-01-03T00:00:00.000Z, in 2 days. To take it now: ',
+    );
+  });
+
+  it('names no wait for a young version that skips the minimum release age, and points to the fix', async () =>
+  {
+    setUpYoungFixBelowHttp();
+
+    const audited = getSpecValue(await runAudit());
+    const { plain } = drawSpecResult(auditCommand, audited);
+
+    expect(audited).toMatchObject({ findings: [{ name: 'json', fixedReleaseAge: null }], youngFixes: [] });
+    expect(plain).toContain('\n  Fix: `bell audit --fix --registry https://r.test`\n');
+    expect(plain).not.toContain('Waits:');
+    expect(plain).not.toContain('--allow-young');
+  });
+
+  it('lists a locked version that skips the minimum release age, without a status of its own', async () =>
+  {
+    setUpAgedProject({
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: { json: [affectedJson, youngJson] },
+      locked: { json: buildLockedRegistryPackage('json', '1.4.2') },
+    });
+
+    const audited = getSpecValue(await runAudit());
+
+    expect(audited).toMatchObject({
+      findings: [],
+      youngFixes: [{ name: 'json', version: '1.4.2', closedAdvisories: [advisory] }],
+    });
+    expect(getExitStatus(audited)).toBe(0);
+    expect(drawSpecResult(auditCommand, audited).plain).toBe(`Nothing in the locked graph is known to be bad
+${YOUNG_JSON_PLAIN_BLOCK}`);
   });
 
   it.each<AgedProject & { title: string; }>([
@@ -257,9 +340,11 @@ describe('auditCommand of an advisory', () =>
       packages: {
         json: [
           { ...affectedJson, dependencies: { text: '^1.0.0' } },
+          unfittingJson,
           { ...youngJson, dependencies: { text: '^2.0.0' } },
         ],
         text: [{ version: '1.0.0' }, { version: '2.0.0' }],
+        bytes: bytesVersions,
       },
       locked: {
         json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
@@ -272,6 +357,7 @@ describe('auditCommand of an advisory', () =>
       packages: {
         json: [
           { ...affectedJson, dependencies: { text: '^1.0.0' } },
+          unfittingJson,
           {
             ...youngJson,
             dependencies: { text: '^1.0.0' },
@@ -279,6 +365,7 @@ describe('auditCommand of an advisory', () =>
           },
         ],
         text: [{ version: '1.0.0' }, { version: '1.1.0' }],
+        bytes: bytesVersions,
       },
       locked: {
         json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
@@ -294,7 +381,7 @@ describe('auditCommand of an advisory', () =>
     {
       title: 'an override of the project keeps the fixed version out',
       project: { dependencies: { json: '^1.0.0' }, overrides: { json: '1.2.0' } },
-      packages: { json: [affectedJson, youngJson] },
+      packages: { json: [affectedJson, unfittingJson, youngJson], bytes: bytesVersions },
       locked: lockedJson,
     },
     {
@@ -302,14 +389,19 @@ describe('auditCommand of an advisory', () =>
       project: { dependencies: { http: '^1.0.0' } },
       packages: {
         http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
-        json: [affectedJson, youngJson],
+        json: [affectedJson, unfittingJson, youngJson],
+        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
     },
     {
       title: 'the platform accepted a locked package with the locked version alone',
       project: { dependencies: { http: '^1.0.0' } },
-      packages: { http: buildHttpAcceptedWith([{ json: '1.2.0' }]), json: [affectedJson, youngJson] },
+      packages: {
+        http: buildHttpAcceptedWith([{ json: '1.2.0' }]),
+        json: [affectedJson, unfittingJson, youngJson],
+        bytes: bytesVersions,
+      },
       locked: lockedHttpAndJson,
     },
   ])('names no wait where $title', async (example) =>
@@ -327,8 +419,9 @@ describe('auditCommand of an advisory', () =>
       project: { dependencies: { http: '^1.0.0', json: '^1.0.0' } },
       packages: {
         http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.0.0' }]),
-        json: [affectedJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
+        json: [affectedJson, unfittingJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
         text: [{ version: '1.0.0' }],
+        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
@@ -338,8 +431,9 @@ describe('auditCommand of an advisory', () =>
       project: { dependencies: { http: '^1.0.0', json: '^1.0.0', text: '^1.0.0' } },
       packages: {
         http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.1.0' }]),
-        json: [affectedJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
+        json: [affectedJson, unfittingJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
         text: [{ version: '1.0.0' }, { version: '1.1.0' }],
+        bytes: bytesVersions,
       },
       locked: { ...lockedHttpAndJson, text: buildLockedRegistryPackage('text', '1.0.0') },
       wait: youngJsonWait,
@@ -348,7 +442,13 @@ describe('auditCommand of an advisory', () =>
       title: 'another advisory reaches the fixed version, and a newer one is free of any',
       project: { dependencies: { json: '^1.0.0' } },
       packages: {
-        json: [affectedJson, { ...youngJson, advisories: [mediumAdvisory] }, { version: '1.5.0', hoursAgo: 24 }],
+        json: [
+          affectedJson,
+          unfittingJson,
+          { ...youngJson, advisories: [mediumAdvisory] },
+          { version: '1.5.0', hoursAgo: 24 },
+        ],
+        bytes: bytesVersions,
       },
       locked: lockedJson,
       wait: { comesOfAgeAt: '2026-01-03T00:00:00.000Z', remainingMs: 48 * 60 * 60 * 1000 },
@@ -358,7 +458,8 @@ describe('auditCommand of an advisory', () =>
       project: { dependencies: { http: '^1.0.0' }, overrides: { json: '^1.0.0' } },
       packages: {
         http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
-        json: [affectedJson, youngJson],
+        json: [affectedJson, unfittingJson, youngJson],
+        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
@@ -366,14 +467,18 @@ describe('auditCommand of an advisory', () =>
     {
       title: 'unsafeDependencies waives what the platform accepted the package above with',
       project: { unsafeDependencies: { http: '^1.0.0' } },
-      packages: { http: buildHttpAcceptedWith([{ json: '1.2.0' }]), json: [affectedJson, youngJson] },
+      packages: {
+        http: buildHttpAcceptedWith([{ json: '1.2.0' }]),
+        json: [affectedJson, unfittingJson, youngJson],
+        bytes: bytesVersions,
+      },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
     },
     {
       title: 'a fix takes an older version meanwhile',
       project: { dependencies: { json: '^1.0.0' } },
-      packages: { json: [{ version: '1.1.0' }, affectedJson, youngJson] },
+      packages: { json: [{ version: '1.1.0' }, affectedJson, unfittingJson, youngJson], bytes: bytesVersions },
       locked: lockedJson,
       wait: youngJsonWait,
     },
@@ -421,7 +526,7 @@ describe('auditCommand of an advisory', () =>
     expect(getExitStatus(audited)).toBe(2);
     expect(fixError.code).toBe(localsFailure?.code ?? 'not-found');
     expect(noticeTexts).toEqual([
-      `The audit could not plan a fix, so it does not say when a version no advisory reaches installs. ${fixError.message}`,
+      `The audit could not plan a fix, so it does not say whether one waits for the minimum release age. ${fixError.message}`,
     ]);
   });
 
@@ -567,9 +672,85 @@ Nothing in the locked graph is known to be bad
 `);
   });
 
-  it('lifts no minimum release age, and says until when it holds the fixed version back', async () =>
+  it('takes the young version that closes the advisory, and names it in the question, the result, and both forms', async () =>
   {
-    setUpYoungFixBelowHttp({ http: '^1.0.0', json: '^1.2.0' });
+    setUpYoungFixBelowHttp();
+
+    const person = buildSpecPerson('y');
+    const fixed = getSpecValue(
+      await auditCommand.run({ options: { fix: true, severity: null }, positionals: [] }, {
+        ...buildSpecCommandContext(),
+        askPerson: person.askPerson,
+      }),
+    );
+
+    expect(person.questions).toEqual([`
+  ▲ b audit --fix moves 1 package
+
+    json   1.2.0 → 1.4.2
+
+    Resolves RATTLEBELL-2026-0001 of json 1.2.0
+
+  ▲ Skipped the minimum release age to close an advisory: 1 package
+    json 1.4.2, published 30 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes
+    the folder it is joined to.
+Install it? [y/N]`]);
+    expect(specWorld.savedLockfiles).toEqual([buildSpecLockedHttpWithJson('1.4.2')]);
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(fixed).toMatchObject({
+      findings: [],
+      youngFixes: [{
+        name: 'json',
+        version: '1.4.2',
+        publishedAt: '2025-12-30T18:00:00.000Z',
+        ageMs: 30 * 60 * 60 * 1000,
+        closedAdvisories: [advisory],
+      }],
+      fix: { held: [] },
+    });
+    expect(getExitStatus(fixed)).toBe(0);
+    expect(drawSpecResult(auditCommand, fixed)).toEqual({
+      person: `
+  ✓ Packages   1 changed
+  ✓ Lockfile   written
+
+  json   1.2.0 → 1.4.2
+
+  ✓ Resolved: 1 security advisory
+    json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it
+    is joined to.
+
+  ✓ Nothing in the locked graph is known to be bad
+
+  ▲ Skipped the minimum release age to close an advisory: 1 package
+    json 1.4.2, published 30 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes
+    the folder it is joined to.
+`,
+      plain: `Packages  1 changed
+Lockfile  written
+json  1.2.0 → 1.4.2
+Resolved: 1 security advisory
+  json 1.2.0: RATTLEBELL-2026-0001 (high), fixed in 1.4.2: A crafted path escapes the folder it is joined to.
+Nothing in the locked graph is known to be bad
+${YOUNG_JSON_PLAIN_BLOCK}`,
+    });
+  });
+
+  it('names the young version in the notice of a run without a terminal', async () =>
+  {
+    setUpYoungFixBelowHttp();
+
+    const fixed = getSpecValue(await runAuditFix());
+    const [noticeText] = listSpecNoticeTexts(specWorld.events);
+
+    expect(`${noticeText}\n`).toContain(YOUNG_JSON_PLAIN_BLOCK);
+    expect(fixed.youngFixes).toHaveLength(1);
+    expect(specWorld.savedLockfiles).toEqual([buildSpecLockedHttpWithJson('1.4.2')]);
+  });
+
+  it('holds a young version that is not the nearest fix, and says from when an install takes it', async () =>
+  {
+    setUpWaitingFixBelowHttp({ http: '^1.0.0', json: '^1.2.0' });
 
     const held = getSpecValue(await runAuditFix());
 
@@ -579,7 +760,7 @@ Nothing in the locked graph is known to be bad
     expect(drawSpecResult(auditCommand, held).plain).toBe(`Packages  none moved
 Lockfile  unchanged
 warning  Not fixed: 1 package
-  json 1.2.0: Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches, until 2026-01-02T18:00:00.000Z, in 42 hours.
+  json 1.2.0: Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches. An install takes it from 2026-01-02T18:00:00.000Z, in 42 hours.
   Run \`bell add --allow-young --registry https://r.test json@^1.2.0\`.
   Run \`bell audit --fix --registry https://r.test\`.
 Reached by a security advisory: 1 package
@@ -799,6 +980,7 @@ warning  Could not check 1 package for a yank, an advisory, or the platform chec
       findings: [],
       unchecked: [],
       unservedAdvisories: [],
+      youngFixes: [],
       failingSeverity: 'low',
       fix: null,
     });

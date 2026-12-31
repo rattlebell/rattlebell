@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RangeRequirement } from '@rattlebell/resolver/search';
+import type { YoungVersion } from '@rattlebell/resolver/version-refusals';
 
 import type { HeldFix, HeldFixAge, HeldFixReason } from './held-fix.ts';
 
@@ -15,9 +16,28 @@ const jsonName = packageNameSchema.parse('acme__json');
 const httpName = packageNameSchema.parse('http');
 const fixedVersion = versionSchema.parse('2.0.0');
 
+const wait = { comesOfAgeAt: '2026-06-02T00:00:00.000Z', remainingMs: 86_400_000 };
+
+const buildYoungVersion = (name: string, version: string): YoungVersion =>
+{
+  return {
+    name: packageNameSchema.parse(name),
+    version: versionSchema.parse(version),
+    publishedAt: '2026-05-30T00:00:00.000Z',
+    reason: { kind: 'too-young', ...wait, acceptanceRefusal: null },
+  };
+};
+
 const releaseAge: HeldFixAge = {
-  wait: { comesOfAgeAt: '2026-06-02T00:00:00.000Z', remainingMs: 86_400_000 },
+  wait: wait,
   entries: ['acme__json'],
+  youngVersions: [buildYoungVersion('acme__json', '1.4.2')],
+};
+
+const bytesReleaseAge: HeldFixAge = {
+  wait: wait,
+  entries: ['bytes'],
+  youngVersions: [buildYoungVersion('bytes', '3.1.0')],
 };
 
 const httpRequirement: RangeRequirement = {
@@ -111,12 +131,23 @@ describe('listHeldFixTexts', () =>
       title: 'too-young',
       reason: { kind: 'too-young', version: versionSchema.parse('1.4.2'), releaseAge: releaseAge },
       texts: [
-        'Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches, until 2026-06-02T00:00:00.000Z, in 24 hours.',
+        'Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches. An install takes it from 2026-06-02T00:00:00.000Z, in 24 hours.',
         'Run `bell add --allow-young @acme/json@^1.0.0`.',
         'Run `bell audit --fix`.',
       ],
       olderText:
-        'Stays locked, because the minimum release age keeps out 1.4.2, an older version no advisory reaches, until 2026-06-02T00:00:00.000Z, in 24 hours.',
+        'Stays locked, because the minimum release age keeps out 1.4.2, an older version no advisory reaches. An install takes it from 2026-06-02T00:00:00.000Z, in 24 hours.',
+    },
+    {
+      title: 'too-young for another package alone',
+      reason: { kind: 'too-young', version: versionSchema.parse('1.4.2'), releaseAge: bytesReleaseAge },
+      texts: [
+        'Stays locked, because the minimum release age keeps out 1.4.2, which no advisory reaches. An install takes it together with bytes 3.1.0, which is too young, from 2026-06-02T00:00:00.000Z, in 24 hours.',
+        'Run `bell add --allow-young @acme/json@^1.0.0`.',
+        'Run `bell audit --fix`.',
+      ],
+      olderText:
+        'Stays locked, because the minimum release age keeps out 1.4.2, an older version no advisory reaches. An install takes it together with bytes 3.1.0, which is too young, from 2026-06-02T00:00:00.000Z, in 24 hours.',
     },
     {
       title: 'out-of-range',
@@ -133,12 +164,12 @@ describe('listHeldFixTexts', () =>
       title: 'out-of-range with the age',
       reason: { ...declaredReason, releaseAge: releaseAge },
       texts: [
-        'Stays locked, because the ranges of the dependencies keep out 2.0.0, which no advisory reaches, and so does the minimum release age until 2026-06-02T00:00:00.000Z, in 24 hours.',
+        'Stays locked, because the ranges of the dependencies keep out 2.0.0, which no advisory reaches, and so does the minimum release age. Once the ranges admit it, the age still counts. An install takes it from 2026-06-02T00:00:00.000Z, in 24 hours.',
         'Run `bell add --allow-young @acme/json@^2.0.0`.',
         'Run `bell audit --fix`.',
       ],
       olderText:
-        'Stays locked, because the ranges of the dependencies keep out 2.0.0, an older version no advisory reaches, and so does the minimum release age until 2026-06-02T00:00:00.000Z, in 24 hours.',
+        'Stays locked, because the ranges of the dependencies keep out 2.0.0, an older version no advisory reaches, and so does the minimum release age. Once the ranges admit it, the age still counts. An install takes it from 2026-06-02T00:00:00.000Z, in 24 hours.',
     },
     {
       title: 'kept-out',
