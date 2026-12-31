@@ -1,4 +1,4 @@
-import type { ArtifactEntryInputs } from '@rattlebell/contract/artifact-entry';
+import type { ArtifactEntryInputs, ArtifactEntryKey } from '@rattlebell/contract/artifact-entry';
 import type { CrateName } from '@rattlebell/contract/names';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -24,7 +24,19 @@ import { describe, expect, it } from 'vitest';
 
 import { computeArtifactEntryKey } from './artifact-entry-key.ts';
 
-const specKey = computeArtifactEntryKey('proof', specArtifactEntryInputs);
+const computeKey = (inputs: ArtifactEntryInputs): ArtifactEntryKey =>
+{
+  const key = computeArtifactEntryKey('proof', inputs);
+
+  if (!key.success)
+  {
+    throw new Error(`The inputs of the spec have no key: ${key.error}`);
+  }
+
+  return key.value;
+};
+
+const specKey = computeKey(specArtifactEntryInputs);
 
 const stringsName = packageNameSchema.parse('acme__strings');
 
@@ -137,7 +149,7 @@ describe('computeArtifactEntryKey', () =>
   {
     const changedKeys = Object.values(inputChanges).flat().map((change) =>
     {
-      return computeArtifactEntryKey('proof', { ...specArtifactEntryInputs, ...change });
+      return computeKey({ ...specArtifactEntryInputs, ...change });
     });
     const keys = [specKey, ...changedKeys];
 
@@ -170,16 +182,18 @@ describe('computeArtifactEntryKey', () =>
   ])('answers the same key for another order of the $case', (testCase) =>
   {
     expect(JSON.stringify(testCase.inputs)).not.toBe(JSON.stringify(specArtifactEntryInputs));
-    expect(computeArtifactEntryKey('proof', testCase.inputs)).toBe(specKey);
+    expect(computeKey(testCase.inputs)).toBe(specKey);
   });
 
   it('answers the same key with values beside the inputs that are none, at every depth', () =>
   {
-    expect(computeArtifactEntryKey('proof', buildInputsWithUnknownFields())).toBe(specKey);
+    expect(computeKey(buildInputsWithUnknownFields())).toBe(specKey);
   });
 
-  it.each(brokenArtifactEntryInputs)('throws for inputs where $message', (testCase) =>
+  it.each(brokenArtifactEntryInputs)('refuses inputs where $message', (testCase) =>
   {
-    expect(() => computeArtifactEntryKey('proof', testCase.inputs)).toThrow(testCase.message);
+    const key = computeArtifactEntryKey('proof', testCase.inputs);
+
+    expect(key.success ? null : key.error).toContain(testCase.message);
   });
 });

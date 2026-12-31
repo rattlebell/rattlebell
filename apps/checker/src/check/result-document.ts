@@ -6,6 +6,7 @@ import type {
   CheckResultDocument,
 } from '@rattlebell/contract/checks';
 import type { ProgramName } from '@rattlebell/contract/names';
+import type { SizedIntegrity } from '@rattlebell/contract/versions';
 
 import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
 import { getJsonByteCount, listFittingEntries } from '@rattlebell/contract/json-text';
@@ -19,6 +20,8 @@ export const buildResultDocument = (params: {
   // The saved ones.
   programs: CheckedProgram[];
   unsavedPrograms: ProgramName[];
+  // The document of the saved entry; null where the check saved none.
+  artifactEntry: SizedIntegrity | null;
 }): CheckResultDocument =>
 {
   const document: CheckResultDocument = {
@@ -38,6 +41,11 @@ export const buildResultDocument = (params: {
   if (params.unsavedPrograms.length > 0)
   {
     document.unsavedPrograms = params.unsavedPrograms;
+  }
+
+  if (params.artifactEntry !== null)
+  {
+    document.artifactEntry = params.artifactEntry;
   }
 
   if (params.answer.state !== 'refused' || params.answer.cause.kind !== 'goals-unproved')

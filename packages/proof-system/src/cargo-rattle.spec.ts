@@ -25,7 +25,7 @@ import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from '@rattle
 import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { cargoRattleFirstTestingVersion, createCargoRattle } from './cargo-rattle.ts';
+import { cargoRattleFirstTestingVersion, createCargoRattle, getMadeCratesFolderPath } from './cargo-rattle.ts';
 import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
@@ -1635,6 +1635,14 @@ describe('testProject', () =>
       { text: '     Running tests/volume.rt', isRoutine: true },
       { text: 'warning: unused variable: `volume`', isRoutine: false },
     ]);
+  });
+});
+
+describe('getMadeCratesFolderPath', () =>
+{
+  it('answers a folder below the target folder of the tool', () =>
+  {
+    expect(getMadeCratesFolderPath('/work/proof')).toBe('/work/proof/target/prove/crates');
   });
 });
 

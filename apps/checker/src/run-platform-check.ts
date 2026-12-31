@@ -1,17 +1,18 @@
-import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { ChildProcessOutcome, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckedProgram, CheckProvenance } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { SizedIntegrity, Version } from '@rattlebell/contract/versions';
+import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
-import type { CheckDeadlines } from './check/deadline.ts';
+import type { CheckDeadlines, HardStopDistance } from './check/deadline.ts';
 import type { CheckedVersion } from './check/versions.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
-import type { CheckerLog } from './checker/log.ts';
+import type { CheckerLog, CheckerLogEvent } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
 import type { PackageSource } from './package-source.ts';
 import type { PlatformCheckStorage } from './platform-check-storage.ts';
-import type { ProverJob, ProverReport } from './prover-job.ts';
+import type { ConfinedRun, ConfinedRunFault, ProverJob, ProverReport } from './prover-job.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -19,22 +20,39 @@ import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
+import { buildPlatformCheckProgramKey, buildPlatformCheckResultKey } from '@rattlebell/contract/checks';
 import { createRegistryClient } from '@rattlebell/contract/client';
-import { collectResults } from '@rattlebell/contract/errors';
+import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
-import { getCheckDeadlines, getProverTimeout } from './check/deadline.ts';
+import { planCheckEntry } from './artifact-entry/plan-check-entry.ts';
+import { saveArtifactEntry } from './artifact-entry/save-artifact-entry.ts';
+import { getArtifactEntryMs, getCheckDeadlines, getCrateListTimeout, getProverTimeout } from './check/deadline.ts';
 import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
-import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
+import {
+  buildCheckerHomePaths,
+  clearCheckerTemporaryFolder,
+  createCheckerFolders,
+  runAsCheckerUser,
+} from './checker/user.ts';
+import { formatErrorCause } from './error-cause.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { createMemberPackageSource } from './member-package-source.ts';
 import { loadProvedProgram } from './proved-program.ts';
-import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, decideProverReport } from './prover-job.ts';
+import {
+  buildAnswerReport,
+  buildNoVerdictReport,
+  buildProofFolderPath,
+  buildProvedProgramPath,
+  decideProverReport,
+  parseCrateList,
+  readCrateListLine,
+} from './prover-job.ts';
 import { createRoutePackageSource } from './route-package-source.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
@@ -46,9 +64,9 @@ type PlatformCheckRunParams = {
   storage: PlatformCheckStorage;
   fetch: typeof fetch;
   checkerUser: CheckerUser;
-  // The PATH of the prover process.
+  // The PATH of a process of the checker user.
   pathVariable: string;
-  // What starts this program again; the words of its command prove follow.
+  // What starts this program again; the words of one of its commands, list-crates or prove, follow.
   programCommand: string[];
   toolchainsFolderPath: string;
   bellVersion: Version;
@@ -62,12 +80,14 @@ type ListedCheck = {
   run: PlatformCheckRunParams;
   toolchain: ProvingToolchain;
   packageSource: PackageSource;
+  // Of what the runner knows itself: a package under check could have written what a process of the checker user prints.
+  provenance: CheckProvenance;
   deadlines: CheckDeadlines;
   // Aborts at the hard stop.
   signal: AbortSignal;
 };
 
-type CheckStep = 'toolchain' | 'tarballs' | 'proof' | 'programs';
+type CheckStep = 'toolchain' | 'tarballs' | 'crates' | 'proof' | 'programs' | 'artifacts';
 
 const measureStep = async <T>(run: PlatformCheckRunParams, step: CheckStep, call: () => Promise<T>): Promise<T> =>
 {
@@ -132,32 +152,28 @@ const spoolTarball = async (version: CheckedVersion, tarballFilePath: string): P
   return spooled.success ? null : `${tarballText} is not the listed one: ${spooled.error.message}`;
 };
 
-const spoolTarballs = async (
+const spoolTarballs = (
   versions: CheckedVersion[],
   tarballsFolderPath: string,
 ): Promise<Result<ProverJob['packages'], string>> =>
 {
-  const packages: ProverJob['packages'] = [];
-
-  for (const version of versions)
+  return collectEachResult(versions, async (version): Promise<Result<ProverJob['packages'][number], string>> =>
   {
     const tarballFilePath = join(tarballsFolderPath, `${version.name}.tgz`);
     const fault = await spoolTarball(version, tarballFilePath);
 
-    if (fault !== null)
-    {
-      return { success: false, error: fault };
-    }
-
-    packages.push({
-      name: version.name,
-      version: version.version,
-      integrity: version.integrity,
-      tarballFilePath: tarballFilePath,
-    });
-  }
-
-  return { success: true, value: packages };
+    return fault === null
+      ? {
+        success: true,
+        value: {
+          name: version.name,
+          version: version.version,
+          integrity: version.integrity,
+          tarballFilePath: tarballFilePath,
+        },
+      }
+      : { success: false, error: fault };
+  });
 };
 
 // Puts into the home of the checker user what the prover process reads, the verified tarballs and its job, which belong
@@ -205,48 +221,152 @@ const prepareProverInput = async (params: {
     : { success: false, error: `the input of the prover process could not be written: ${prepared.error.code}` };
 };
 
-const runProver = async (check: ListedCheck): Promise<ProverReport> =>
+type ConfinedCommandName = 'list-crates' | 'prove';
+
+const stderrEvents: Record<ConfinedCommandName, CheckerLogEvent> = {
+  'list-crates': 'crate-list-stderr',
+  prove: 'prover-stderr',
+};
+
+// Starts this program again as the checker user over the job, and ends every process of that user after it.
+const runConfined = async (params: {
+  check: ListedCheck;
+  commandName: ConfinedCommandName;
+  timeout: ChildProcessTimeout;
+}): Promise<ConfinedRun> =>
 {
-  const timeout = getProverTimeout({ hardStopMs: check.deadlines.hardStopMs, nowMs: check.run.now() });
+  const { run } = params.check;
+  const logStderrLine = (line: string): void =>
+  {
+    run.log(stderrEvents[params.commandName], { line: line });
+  };
+  const command = await runAsCheckerUser({
+    user: run.checkerUser,
+    pathVariable: run.pathVariable,
+    command: [
+      ...run.programCommand,
+      params.commandName,
+      buildCheckerHomePaths(run.checkerUser.home).jobFilePath,
+    ],
+    timeout: params.timeout,
+    onStderrLine: logStderrLine,
+  });
+  // The command has ended, but a process below it may live on.
+  const processesEnd = await run.endCheckerProcesses(logStderrLine);
+
+  return { ...command, processesEnd: processesEnd };
+};
+
+const getHardStopDistance = (check: ListedCheck): HardStopDistance =>
+{
+  return { hardStopMs: check.deadlines.hardStopMs, nowMs: check.run.now() };
+};
+
+// An entry never costs a verdict, so an error nobody expects of one is a reason too.
+const attemptEntry = async <T>(
+  makeEntry: () => Promise<Result<T, string>> | Result<T, string>,
+): Promise<Result<T, string>> =>
+{
+  try
+  {
+    return await makeEntry();
+  }
+  catch (e)
+  {
+    return { success: false, error: `the entry failed with an unexpected error: ${formatErrorCause(e)}` };
+  }
+};
+
+type EntryPlanning = Result<ArtifactEntryPlan, ConfinedRunFault>;
+
+const NO_ENTRY_TIME_REASON = 'the hard stop leaves the entry no time';
+
+// The plan stands before the prover process starts, so nothing that process writes reaches the key.
+const planEntry = async (check: ListedCheck, versions: CheckedVersion[]): Promise<EntryPlanning> =>
+{
+  const timeout = getCrateListTimeout(getHardStopDistance(check));
 
   if (timeout === null)
   {
-    return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
+    return { success: false, error: { kind: 'timed-out', reason: NO_ENTRY_TIME_REASON } };
   }
 
-  const logStderrLine = (line: string): void =>
-  {
-    check.run.log('prover-stderr', { line: line });
-  };
-  const prover = await runAsCheckerUser({
-    user: check.run.checkerUser,
-    pathVariable: check.run.pathVariable,
-    command: [
-      ...check.run.programCommand,
-      'prove',
-      buildCheckerHomePaths(check.run.checkerUser.home).jobFilePath,
-    ],
-    timeout: timeout,
-    onStderrLine: logStderrLine,
-  });
-  // The prover process has ended, but a process below it may live on.
-  const processesEnd = await check.run.endCheckerProcesses(logStderrLine);
+  const line = readCrateListLine(
+    await runConfined({ check: check, commandName: 'list-crates', timeout: timeout }),
+  );
 
-  return decideProverReport({
-    proverEnd: prover.end,
-    stdoutLines: prover.stdoutLines,
-    processesEnd: processesEnd,
-    timeoutSeconds: check.run.environment.timeoutSeconds,
+  if (!line.success && line.error.kind === 'processes-live-on')
+  {
+    return line;
+  }
+
+  // Whatever the end of the list was, so the proof has the room on the disk that the unpacked packages took.
+  const cleared = await attemptEntry(() => clearCheckerTemporaryFolder(check.run.checkerUser));
+
+  if (!cleared.success)
+  {
+    return {
+      success: false,
+      error: {
+        kind: 'failed',
+        reason: line.success ? cleared.error : `${line.error.reason}, and ${cleared.error}`,
+      },
+    };
+  }
+
+  if (!line.success)
+  {
+    return line;
+  }
+
+  const plan = await attemptEntry(() =>
+  {
+    const crateList = parseCrateList(line.value);
+
+    return crateList.success
+      ? planCheckEntry({
+        crateList: crateList.value,
+        versions: versions,
+        rootName: check.run.environment.name,
+        compiler: check.toolchain.compiler,
+        provenance: check.provenance,
+      })
+      : crateList;
   });
+
+  return plan.success ? plan : { success: false, error: { kind: 'failed', reason: plan.error } };
 };
 
-const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>
+const runProver = async (check: ListedCheck): Promise<ProverReport> =>
+{
+  const timeout = getProverTimeout(getHardStopDistance(check));
+
+  return timeout === null
+    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
+    : decideProverReport(
+      await runConfined({ check: check, commandName: 'prove', timeout: timeout }),
+      check.run.environment.timeoutSeconds,
+    );
+};
+
+type CheckProof = {
+  report: ProverReport;
+  // null for a check that asks for no entry, and for one that ended before its proof.
+  entryPlanning: EntryPlanning | null;
+};
+
+const buildUnprovedCheck = (reason: string): CheckProof =>
+{
+  return { report: buildNoVerdictReport(reason), entryPlanning: null };
+};
+
+const proveCheck = async (check: ListedCheck): Promise<CheckProof> =>
 {
   const versions = await loadCheckedVersions(check);
 
   if (!versions.success)
   {
-    return buildNoVerdictReport(versions.error);
+    return buildUnprovedCheck(versions.error);
   }
 
   const toolchainFolderPath = await measureStep(check.run, 'toolchain', () =>
@@ -263,7 +383,7 @@ const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>
 
   if (!toolchainFolderPath.success)
   {
-    return buildNoVerdictReport(toolchainFolderPath.error);
+    return buildUnprovedCheck(toolchainFolderPath.error);
   }
 
   const proverInput = await measureStep(check.run, 'tarballs', () =>
@@ -277,31 +397,41 @@ const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>
 
   if (!proverInput.success)
   {
-    return buildNoVerdictReport(proverInput.error);
+    return buildUnprovedCheck(proverInput.error);
   }
 
-  return measureStep(check.run, 'proof', () =>
+  const entryPlanning = check.run.environment.savesArtifacts
+    ? await measureStep(check.run, 'crates', () => planEntry(check, versions.value))
+    : null;
+
+  // A process that lives on could take the prover process over, since both have one uid.
+  if (entryPlanning !== null && !entryPlanning.success && entryPlanning.error.kind === 'processes-live-on')
   {
-    return runProver(check);
-  });
+    return buildUnprovedCheck(entryPlanning.error.reason);
+  }
+
+  return {
+    report: await measureStep(check.run, 'proof', () => runProver(check)),
+    entryPlanning: entryPlanning,
+  };
 };
 
-const decideCheck = async (check: ListedCheck): Promise<ProverReport> =>
+const decideCheck = async (check: ListedCheck): Promise<CheckProof> =>
 {
-  const report = await proveCheck(check);
-  const { answer } = report;
+  const proof = await proveCheck(check);
+  const { answer } = proof.report;
 
   if (answer.state !== 'undecided' || answer.cause.kind !== 'no-verdict')
   {
-    return report;
+    return proof;
   }
 
   check.run.log('check-undecided', { reason: answer.cause.message });
 
   // A load the hard stop aborted fails with a cause of its own.
   return check.signal.aborted
-    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
-    : report;
+    ? { ...proof, report: buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds)) }
+    : proof;
 };
 
 type ProgramSaves = {
@@ -326,7 +456,11 @@ const saveProgram = async (
     return loaded;
   }
 
-  const saved = await check.run.storage.saveProgram({ name: program.name, bytes: loaded.value }, check.signal);
+  const saved = await check.run.storage.saveObject({
+    buildKey: (task) => buildPlatformCheckProgramKey({ ...task, programName: program.name }),
+    body: { kind: 'bytes', bytes: loaded.value },
+    contentType: 'application/octet-stream',
+  }, check.signal);
 
   return saved.success
     ? { success: true, value: { ...program, sizeBytes: loaded.value.length } }
@@ -355,6 +489,45 @@ const savePrograms = async (check: ListedCheck, programs: ProverReport['programs
   }
 
   return saves;
+};
+
+const saveEntryFiles = (
+  check: ListedCheck,
+  plan: ArtifactEntryPlan,
+): Promise<Result<SizedIntegrity, string>> | Result<SizedIntegrity, string> =>
+{
+  const { home, uid } = check.run.checkerUser;
+  const entryMs = getArtifactEntryMs(getHardStopDistance(check));
+
+  if (entryMs === null)
+  {
+    return { success: false, error: NO_ENTRY_TIME_REASON };
+  }
+
+  return saveArtifactEntry({
+    plan: plan,
+    proofFolderPath: buildProofFolderPath(buildCheckerHomePaths(home)),
+    ownerUid: uid,
+    storage: check.run.storage,
+    signal: AbortSignal.any([check.signal, AbortSignal.timeout(entryMs)]),
+  });
+};
+
+// Of an accepted version alone. Answers null, and logs why, where the entry does not stand whole.
+const saveEntry = async (check: ListedCheck, planning: EntryPlanning): Promise<SizedIntegrity | null> =>
+{
+  const saved: Result<SizedIntegrity, string> = planning.success
+    ? await measureStep(check.run, 'artifacts', () => attemptEntry(() => saveEntryFiles(check, planning.value)))
+    : { success: false, error: planning.error.reason };
+
+  if (!saved.success)
+  {
+    check.run.log('artifact-entry-not-saved', { reason: saved.error });
+
+    return null;
+  }
+
+  return saved.value;
 };
 
 // Decides the answer of the check and saves it. Without a listed toolchain there is no provenance, so no document
@@ -403,10 +576,15 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     run: params,
     toolchain: toolchain.value,
     packageSource: packageSource,
+    provenance: {
+      ...toolchain.value.integrities,
+      proofSystem: cargoRattleIdentity,
+      bellVersion: params.bellVersion,
+    },
     deadlines: deadlines,
     signal: signal,
   };
-  const { answer, programs } = await decideCheck(check);
+  const { report: { answer, programs }, entryPlanning } = await decideCheck(check);
 
   params.log('check-answered', { state: answer.state, cause: answer.cause.kind });
 
@@ -414,21 +592,23 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     ? { programs: [], unsavedPrograms: [] }
     : await measureStep(params, 'programs', () => savePrograms(check, programs));
 
-  // Of what the runner knows itself: a package under check could have written what the prover process prints.
-  const provenance: CheckProvenance = {
-    ...toolchain.value.integrities,
-    proofSystem: cargoRattleIdentity,
-    bellVersion: params.bellVersion,
-  };
-  const saved = await params.storage.saveResultDocument(
-    buildResultDocument({
-      identity: params.environment,
-      provenance: provenance,
-      answer: answer,
-      programs: saves.programs,
-      unsavedPrograms: saves.unsavedPrograms,
-    }),
-  );
+  const artifactEntry = answer.state === 'accepted' && entryPlanning !== null
+    ? await saveEntry(check, entryPlanning)
+    : null;
+  const document = buildResultDocument({
+    identity: params.environment,
+    provenance: check.provenance,
+    answer: answer,
+    programs: saves.programs,
+    unsavedPrograms: saves.unsavedPrograms,
+    artifactEntry: artifactEntry,
+  });
+  // The last save of a check, since the registry reads the check as answered once the document stands.
+  const saved = await params.storage.saveObject({
+    buildKey: buildPlatformCheckResultKey,
+    body: { kind: 'bytes', bytes: JSON.stringify(document) },
+    contentType: 'application/json',
+  }, null);
 
   if (!saved.success)
   {

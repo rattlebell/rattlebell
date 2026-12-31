@@ -11,8 +11,9 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { createAcceptedRuns } from '@rattlebell/proof-system/accepted-runs.fixtures';
 
-import { buildProofFolderPath, createCheckerProofSystem, proveJob } from '../src/prove-package.ts';
+import { createCheckerProofSystem, proveJob } from '../src/prove-package.ts';
 import { createSpecProverJob, packSamplePackages } from '../src/prover-job.fixtures.ts';
+import { buildProofFolderPath } from '../src/prover-job.ts';
 
 const PATH_PLACEHOLDER = '<path>';
 const CRATE_TAKER_PLACEHOLDER = '<crate taker>';

@@ -1,6 +1,6 @@
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuiltCrate, InstalledProofToolchain, ProofOutcome } from './proof-system.ts';
+import type { BuiltCrate, InstalledProofToolchain, ProofOutcome, ProofProject } from './proof-system.ts';
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { crateNameSchema } from '@rattlebell/contract/names';
 import { tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
+import { getMadeCratesFolderPath } from './cargo-rattle.ts';
 import { listBuiltFileNames } from './cargo-rattle/built-crates.ts';
 import {
   addFiles,
@@ -70,12 +71,6 @@ export const sampleLibraryPackages: Record<SampleProjectName, [greeting: SampleP
 // The program acme__app above acme__shout, which declares a foreign function that nothing calls.
 export const foreignFunctionPackages = [greetingPackage, shoutWithForeignFunctionPackage, appPackage];
 
-// The folder of the tool below its target folder that holds a folder for each crate of the last proof.
-export const getMadeCratesFolderPath = (workFolderPath: string): string =>
-{
-  return join(workFolderPath, 'target', 'prove', 'crates');
-};
-
 const startWithoutModule: StartTool = (tool) =>
 {
   const [pythonPath, isolationOption, , ...toolArguments] = tool.command;
@@ -102,6 +97,7 @@ const startWithoutModule: StartTool = (tool) =>
 export type SampleProof = {
   outcome: ProofOutcome;
   madeCratesFolderPath: string;
+  project: ProofProject;
 };
 
 // Proves the packages with the plain tool, which leaves the files of each crate it reached, whatever it answers.
@@ -133,7 +129,11 @@ export const proveSamplePackages = async (params: {
     throw new Error(`The sample packages could not be proved: ${result.error.message}`);
   }
 
-  return { outcome: result.value, madeCratesFolderPath: getMadeCratesFolderPath(run.workFolderPath) };
+  return {
+    outcome: result.value,
+    madeCratesFolderPath: getMadeCratesFolderPath(run.workFolderPath),
+    project: run.project,
+  };
 };
 
 // A proof of each sample project, the honest one below the calling program acme__app.

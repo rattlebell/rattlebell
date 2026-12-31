@@ -20,17 +20,17 @@ import {
   collectSampleCrate,
   crateTakerPath,
   foreignFunctionPackages,
-  getMadeCratesFolderPath,
   proveSampleProjects,
   sampleLibraryPackages,
 } from '@rattlebell/proof-system/built-crates.fixtures';
-import { startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
+import { getMadeCratesFolderPath, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 import { loadReleaseToolchain, releaseFolderPath } from '@rattlebell/proof-system/release.fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { buildCheckedPackage } from './checked-packages.fixtures.ts';
-import { buildProofFolderPath, createCheckerProofSystem, proveJob } from './prove-package.ts';
+import { createCheckerProofSystem, proveJob } from './prove-package.ts';
 import { createSpecProverJob, packSamplePackages } from './prover-job.fixtures.ts';
+import { buildProofFolderPath } from './prover-job.ts';
 
 const PROOF_TIMEOUT_MS = 30 * 60 * 1000;
 

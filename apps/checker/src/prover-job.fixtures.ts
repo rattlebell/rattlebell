@@ -7,6 +7,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { packPackageFiles } from '@rattlebell/archive/archive.fixtures';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
+
+import { checkIdentity, parserName } from './checked-packages.fixtures.ts';
 
 export type PackedPackage = Pick<CheckedPackage, 'name' | 'version' | 'tarball' | 'integrity'>;
 
@@ -59,4 +63,21 @@ export const createSpecProverJob = async (params: {
     proofDeadlineMs: params.proofDeadlineMs,
     timeoutSeconds: 3600,
   };
+};
+
+// The job of a check of acme__parser over these packages, in a temporary folder of the test. The deadline and the built
+// crates count for a spec that makes a proof alone.
+export const createParserProverJob = async (
+  packages: CheckedPackage[],
+  proof: Partial<Pick<ProverJob, 'proofDeadlineMs' | 'builtCrates'>> = {},
+): Promise<ProverJob> =>
+{
+  return createSpecProverJob({
+    folderPath: await createTemporaryFolder(),
+    rootName: parserName,
+    packages: packages,
+    toolchain: { compiler: checkIdentity.compiler, integrities: specIntegrities, folderPath: '/opt/toolchain' },
+    builtCrates: proof.builtCrates ?? [],
+    proofDeadlineMs: proof.proofDeadlineMs ?? 0,
+  });
 };

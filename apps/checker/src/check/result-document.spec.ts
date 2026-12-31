@@ -50,6 +50,7 @@ describe('buildResultDocument', () =>
       answer: testCase.answer,
       programs: [],
       unsavedPrograms: [],
+      artifactEntry: null,
     });
 
     expect(document).toEqual({
@@ -60,8 +61,9 @@ describe('buildResultDocument', () =>
     });
   });
 
-  it('lists the saved and the unsaved programs of an accepted version', () =>
+  it('lists the saved and the unsaved programs of an accepted version, and names its artifact entry', () =>
   {
+    const artifactEntry = { integrity: specIntegrities.buildIntegrity, sizeBytes: 4120 };
     const programs = [
       { name: programNameSchema.parse('serve'), integrity: specIntegrities.compilerIntegrity, sizeBytes: 79_720 },
     ];
@@ -71,10 +73,12 @@ describe('buildResultDocument', () =>
       answer: acceptedAnswer,
       programs: programs,
       unsavedPrograms: [programNameSchema.parse('fetch')],
+      artifactEntry: artifactEntry,
     });
 
     expect(document.programs).toEqual(programs);
     expect(document.unsavedPrograms).toEqual(['fetch']);
+    expect(document.artifactEntry).toEqual(artifactEntry);
   });
 
   it('lists as many goals as the bound of a result holds, and keeps their count', () =>
@@ -86,6 +90,7 @@ describe('buildResultDocument', () =>
       answer: buildGoalsAnswer(goals, 130),
       programs: [],
       unsavedPrograms: [],
+      artifactEntry: null,
     });
     const listed = document.answer.state === 'refused' && document.answer.cause.kind === 'goals-unproved'
       ? document.answer.cause.goals
@@ -109,6 +114,7 @@ describe('buildResultDocument', () =>
       answer: buildGoalsAnswer(goals, 3),
       programs: [],
       unsavedPrograms: [],
+      artifactEntry: null,
     });
 
     expect(document.answer).toEqual(buildGoalsAnswer(goals.slice(0, 2), 3));

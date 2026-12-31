@@ -106,7 +106,12 @@ import {
 } from './cargo-rattle/project-folder.ts';
 import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
 import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
-import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
+import {
+  MADE_CRATES_PATH,
+  parseProofRecord,
+  PROOF_RECORD_PATH,
+  PROVED_PROGRAMS_PATH,
+} from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import { keepOwnStrengthMarks } from './cargo-rattle/strength-marks.ts';
 import { readStrengthEntry } from './cargo-rattle/strength-report.ts';
@@ -147,6 +152,12 @@ export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview
 
 // The first tool with strength and its JSON answers.
 export const cargoRattleFirstStrengthVersion = versionSchema.parse('0.1.0-preview.4');
+
+// The folder below the work folder of a run where its proof leaves a folder with the files of each crate it made.
+export const getMadeCratesFolderPath = (workFolderPath: string): string =>
+{
+  return join(getToolFolders(workFolderPath, join).targetFolderPath, MADE_CRATES_PATH);
+};
 
 // A compiler without a version counts as too old.
 export const canCompilerRunTests = (compilerVersion: Version | null): boolean =>

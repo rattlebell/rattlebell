@@ -3,7 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 
 import type { PasswdEntry } from '../passwd-entry.ts';
 
-import { chown, mkdir, readFile } from 'node:fs/promises';
+import { chown, mkdir, readFile, rm } from 'node:fs/promises';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
@@ -76,6 +76,12 @@ export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
   };
 };
 
+const createCheckerFolder = async (user: CheckerUser, folderPath: string): Promise<void> =>
+{
+  await mkdir(folderPath);
+  await chown(folderPath, user.uid, user.gid);
+};
+
 // The two folders of its home the user writes to, which belong to it. Throws an error of the system.
 export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
 {
@@ -83,9 +89,27 @@ export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
 
   for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
   {
-    await mkdir(folderPath);
-    await chown(folderPath, user.uid, user.gid);
+    await createCheckerFolder(user, folderPath);
   }
+};
+
+// Only once every process of the user is dead, since root removes here what that user could swap for a link meanwhile.
+// The folder is made anew and not emptied, because the user could have left a link to another folder in its place.
+export const clearCheckerTemporaryFolder = async (user: CheckerUser): Promise<Result<null, string>> =>
+{
+  const { temporaryFolderPath } = buildCheckerHomePaths(user.home);
+  const cleared = await attemptSystemCall(async () =>
+  {
+    await rm(temporaryFolderPath, { recursive: true, force: true });
+    await createCheckerFolder(user, temporaryFolderPath);
+  });
+
+  return cleared.success
+    ? { success: true, value: null }
+    : {
+      success: false,
+      error: `the temporary folder of the checker user could not be cleared: ${cleared.error.code}`,
+    };
 };
 
 // Every process of the user starts by this command. One that started another way could have the network, and a process a

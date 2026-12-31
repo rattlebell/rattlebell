@@ -1,13 +1,17 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { Result } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 
+import type { CheckerCommandRun } from './checker/user.ts';
+
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
+import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { buildBoundedListSchema } from '@rattlebell/contract/bounded-collections';
 import { checkAnswerSchema, checkedProgramSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
-import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
+import { ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT, PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { crateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { hasUniqueNames } from '@rattlebell/contract/unique-texts';
@@ -52,6 +56,12 @@ export const proverJobSchema = z.object({
 
 export type ProverJob = z.infer<typeof proverJobSchema>;
 
+// The work folder of the proof system, which holds everything the tool is handed and all it builds.
+export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): string =>
+{
+  return `${job.workFolderPath}/proof`;
+};
+
 // Where the prover process leaves the file of a proved program. The runner builds the path itself and takes none from
 // the prover process.
 export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, programName: ProgramName): string =>
@@ -91,53 +101,125 @@ export const buildNoVerdictReport = (reason: string): ProverReport =>
   return buildAnswerReport(buildNoVerdictAnswer(reason));
 };
 
-// The one line the prover process prints. A package it read may have written it, so what is no such line is no verdict.
-export const parseProverReport = (stdoutLines: string[] | null): ProverReport =>
+const listedPackageSchema = z.object({
+  name: packageNameSchema,
+  crates: artifactEntryInputsSchema.shape.crates,
+});
+
+const crateListSchema = z.object({
+  // As many as the inputs of an entry name, the version under check among them. parseCrateList reads each.
+  packages: z.array(z.unknown()).max(ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT + 1),
+});
+
+// The crates of every package of a check, the version under check last.
+export type CrateList = {
+  packages: z.infer<typeof listedPackageSchema>[];
+};
+
+// What stands of a command that ran as the checker user, after every process of that user was told to end.
+export type ConfinedRun = CheckerCommandRun & {
+  processesEnd: ChildProcessOutcome;
+};
+
+export type ConfinedRunFault = {
+  // After processes-live-on, the runner starts nothing more as the checker user and takes nothing from it.
+  kind: 'processes-live-on' | 'timed-out' | 'failed';
+  reason: string;
+};
+
+// The one line a command printed, which a package it read may have written. A failed end of the processes wins over
+// every other fault, since a process that lives on could change what the runner takes.
+const readConfinedLine = (processText: string, run: ConfinedRun): Result<string, ConfinedRunFault> =>
 {
-  if (stdoutLines === null)
+  const commandFault = hasSucceeded(run.end) ? null : `${processText} ${formatChildProcessOutcome(run.end)}`;
+
+  if (!hasSucceeded(run.processesEnd))
   {
-    return buildNoVerdictReport('the prover process printed more than the runner reads');
+    const processesFault = `the end of the processes of the checker user ${
+      formatChildProcessOutcome(run.processesEnd)
+    }`;
+
+    return {
+      success: false,
+      error: {
+        kind: 'processes-live-on',
+        reason: commandFault === null || run.end.kind === 'timed-out'
+          ? processesFault
+          : `${commandFault}, and ${processesFault}`,
+      },
+    };
   }
 
-  const [line] = stdoutLines;
-
-  if (line === undefined || stdoutLines.length !== 1)
+  if (commandFault !== null)
   {
-    return buildNoVerdictReport(`the prover process printed ${stdoutLines.length} lines, not one`);
+    return {
+      success: false,
+      error: { kind: run.end.kind === 'timed-out' ? 'timed-out' : 'failed', reason: commandFault },
+    };
   }
 
-  const report = proverReportSchema.safeParse(parseJsonText(line));
+  if (run.stdoutLines === null)
+  {
+    return { success: false, error: { kind: 'failed', reason: `${processText} printed more than the runner reads` } };
+  }
+
+  const [line] = run.stdoutLines;
+
+  return line === undefined || run.stdoutLines.length !== 1
+    ? {
+      success: false,
+      error: { kind: 'failed', reason: `${processText} printed ${run.stdoutLines.length} lines, not one` },
+    }
+    : { success: true, value: line };
+};
+
+export const decideProverReport = (run: ConfinedRun, timeoutSeconds: number): ProverReport =>
+{
+  const line = readConfinedLine('the prover process', run);
+
+  if (!line.success)
+  {
+    return line.error.kind === 'timed-out'
+      ? buildAnswerReport(buildTimedOutAnswer(timeoutSeconds))
+      : buildNoVerdictReport(line.error.reason);
+  }
+
+  const report = proverReportSchema.safeParse(parseJsonText(line.value));
 
   return report.success ? report.data : buildNoVerdictReport('the prover process printed no answer');
 };
 
-// A failed end of the processes wins over a timeout, since a process that lives on could change what the runner takes.
-export const decideProverReport = (params: {
-  proverEnd: ChildProcessOutcome;
-  stdoutLines: string[] | null;
-  processesEnd: ChildProcessOutcome;
-  timeoutSeconds: number;
-}): ProverReport =>
+export const readCrateListLine = (run: ConfinedRun): Result<string, ConfinedRunFault> =>
 {
-  const isTimedOut = params.proverEnd.kind === 'timed-out';
-  const faults: string[] = [];
+  return readConfinedLine('the process of the crate list', run);
+};
 
-  if (!isTimedOut && !hasSucceeded(params.proverEnd))
+// Apart from the read of the line, which alone decides whether the prover process may start.
+export const parseCrateList = (line: string): Result<CrateList, string> =>
+{
+  const noCrateList = { success: false as const, error: 'the process of the crate list printed no crate list' };
+  const crateList = crateListSchema.safeParse(parseJsonText(line));
+
+  if (!crateList.success)
   {
-    faults.push(`the prover process ${formatChildProcessOutcome(params.proverEnd)}`);
+    return noCrateList;
   }
 
-  if (!hasSucceeded(params.processesEnd))
+  const packages: CrateList['packages'] = [];
+
+  // One after the other up to the first fault, since zod keeps an issue for each, and a line of nothing but faults takes
+  // it gigabytes.
+  for (const entry of crateList.data.packages)
   {
-    faults.push(`the end of the processes of the checker user ${formatChildProcessOutcome(params.processesEnd)}`);
+    const listedPackage = listedPackageSchema.safeParse(entry);
+
+    if (!listedPackage.success)
+    {
+      return noCrateList;
+    }
+
+    packages.push(listedPackage.data);
   }
 
-  if (faults.length > 0)
-  {
-    return buildNoVerdictReport(faults.join(', and '));
-  }
-
-  return isTimedOut
-    ? buildAnswerReport(buildTimedOutAnswer(params.timeoutSeconds))
-    : parseProverReport(params.stdoutLines);
+  return { success: true, value: { packages: packages } };
 };

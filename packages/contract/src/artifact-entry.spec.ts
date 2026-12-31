@@ -15,7 +15,14 @@ import {
   specPackageBelow,
   specUnknownFields,
 } from './artifact-entry.fixtures.ts';
-import { buildArtifactFileName, parseArtifactEntry } from './artifact-entry.ts';
+import {
+  buildArtifactFileName,
+  buildPlatformCheckArtifactEntryKey,
+  buildPlatformCheckArtifactKey,
+  parseArtifactEntry,
+  sumSizeBytes,
+} from './artifact-entry.ts';
+import { platformCheckCallerIdSchema, platformCheckResultFolderSchema } from './checks.ts';
 import {
   ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT,
   ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT,
@@ -59,6 +66,24 @@ describe('buildArtifactFileName', () =>
   {
     expect(buildArtifactFileName(specInternalCrateName, 'contracts.below')).toBe('acme__http___codec.contracts.below');
     expect(buildArtifactFileName(libraryCrateNameSchema.parse('std'), 'rti')).toBe('std.rti');
+  });
+});
+
+describe('the keys of an entry below the folder of a checker task', () =>
+{
+  const task = {
+    resultFolder: platformCheckResultFolderSchema.parse('platform-checks/results'),
+    callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c'),
+  };
+
+  it('key an artifact by the name of its file, and the document beside it', () =>
+  {
+    expect(buildPlatformCheckArtifactKey({ ...task, crateName: specInternalCrateName, kind: 'contracts.below' })).toBe(
+      'platform-checks/results/AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c/artifacts/acme__http___codec.contracts.below.zst',
+    );
+    expect(buildPlatformCheckArtifactEntryKey(task)).toBe(
+      'platform-checks/results/AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c/artifacts/entry.json',
+    );
   });
 });
 
@@ -362,7 +387,7 @@ describe('parseArtifactEntry', () =>
     ] as const,
   )('takes $form artifacts up to the bound of their sum', ({ form, maxBytes, message }) =>
   {
-    const heldBytes = specArtifactEntry.artifacts.reduce((sum, artifact) => sum + artifact[form].sizeBytes, 0);
+    const heldBytes = sumSizeBytes(specArtifactEntry.artifacts, form);
     const buildSizedDocument = (sumBytes: number): unknown =>
     {
       return buildDocumentWithArtifact({
