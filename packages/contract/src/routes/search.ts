@@ -32,9 +32,8 @@ const packageRankingPageSchema = z.object({
 export type PackageRankingPage = z.infer<typeof packageRankingPageSchema>;
 
 export const searchRoutes = {
-  // The packages in which every word of the query starts a word of the name, a keyword, the owner, or a word of the
-  // description, the closest match first; with a keyword, only those of them whose listing indexes it. searchPackages
-  // lists the packages by name instead.
+  // The packages whose listing isMatchingSearch of package-search.ts matches, the closest match first; with a keyword,
+  // only those of them whose listing indexes it. searchPackages lists the packages by name instead.
   findPackages: {
     kind: 'json',
     method: 'GET',

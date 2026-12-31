@@ -1,6 +1,6 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 
 type ServedFile = {
   answer: BellResult<Response>;
@@ -34,6 +34,27 @@ export const toServedFileBody = (params: ServedFile): BellResult<ReadableStream<
   return { success: true, value: body };
 };
 
+// Words the fault of a body itself, since a reader puts the message of the error it meets into its own, and one of the
+// connection could quote a signed URL.
+const relayBody = (body: Readable): Readable =>
+{
+  const relayed = new PassThrough();
+
+  body.on('error', () =>
+  {
+    relayed.destroy(new Error('the connection of the download broke off'));
+  });
+  // An error event before the caller reads would end the process; the stream still answers the error to its reader.
+  relayed.on('error', () => null);
+  // A pipe leaves its source open when its target closes early.
+  relayed.on('close', () =>
+  {
+    body.destroy();
+  });
+
+  return body.pipe(relayed);
+};
+
 export const toServedFileStream = (params: ServedFile): BellResult<Readable> =>
 {
   const body = toServedFileBody(params);
@@ -43,11 +64,5 @@ export const toServedFileStream = (params: ServedFile): BellResult<Readable> =>
     return body;
   }
 
-  const stream = Readable.fromWeb(body.value);
-
-  // A body that breaks off before the caller reads emits its error to nobody, and an error event without a listener ends
-  // the process. The stream still answers the error to its reader.
-  stream.on('error', () => null);
-
-  return { success: true, value: stream };
+  return { success: true, value: relayBody(Readable.fromWeb(body.value)) };
 };
