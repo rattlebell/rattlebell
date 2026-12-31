@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { contractsDocumentSchema, findingStatementSchema } from '../contracts-document.ts';
-import { functionSearchScopes, functionSearchTextSchema, functionTypeTextSchema } from '../function-search.ts';
+import {
+  functionSearchScopeChoices,
+  functionSearchScopes,
+  functionSearchTextSchema,
+  functionTypeTextSchema,
+} from '../function-search.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { buildKnownListSchema } from '../known-values.ts';
 import { FUNCTION_SEARCH_OFFSET_MAX, PACKAGE_RANKING_OFFSET_MAX, PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
@@ -148,11 +153,11 @@ export const searchRoutes = {
       takes: functionTypeTextSchema.nullable().default(null),
       // Of the result.
       returns: functionTypeTextSchema.nullable().default(null),
-      within: z.enum(functionSearchScopes).default('function'),
+      within: z.enum(functionSearchScopes, `is not ${functionSearchScopeChoices}`).default('function'),
       cursor: buildOffsetCursorSchema(FUNCTION_SEARCH_OFFSET_MAX).nullable().default(null),
     }).refine(
       (request) => request.query !== null || request.takes !== null || request.returns !== null,
-      'neither a query nor a type',
+      'asks for neither a word nor a type',
     ),
     response: functionSearchPageSchema,
   },

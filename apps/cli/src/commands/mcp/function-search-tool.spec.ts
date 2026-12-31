@@ -97,7 +97,7 @@ describe('search_functions', () =>
       isError: true,
       document: {
         error: { code: 'invalid-request' },
-        untrusted: { message: 'A search of functions needs a word, --takes, or --returns.' },
+        untrusted: { message: 'bell functions asks for neither a word nor a type.' },
       },
     });
   });

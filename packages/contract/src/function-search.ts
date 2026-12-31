@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { formatChoices } from './format-choices.ts';
 import {
   FUNCTION_SEARCH_TEXT_MAX_LENGTH,
   FUNCTION_SEARCH_WORD_MAX_COUNT,
@@ -13,6 +14,7 @@ import { toPackageSearchWords } from './package-search.ts';
 // Where the words have to stand: anywhere in the function, or all of them in one clause of its contract. The keyword and
 // the name of a clause are words of it.
 export const functionSearchScopes = ['function', 'clause'] as const;
+export const functionSearchScopeChoices = formatChoices(functionSearchScopes);
 
 export type FunctionSearchScope = (typeof functionSearchScopes)[number];
 

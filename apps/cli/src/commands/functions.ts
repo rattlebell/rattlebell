@@ -1,48 +1,46 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { FunctionSearchScope, FunctionSearchText, FunctionTypeText } from '@rattlebell/contract/function-search';
+import type { FunctionSearchText } from '@rattlebell/contract/function-search';
 import type { FoundFunction, FunctionSearchPage } from '@rattlebell/contract/routes/search';
+import type { z } from 'zod';
 
 import { toOneLine, toShortLine } from '@rattlebell/contract/foreign-text';
+import { formatTextList } from '@rattlebell/contract/format-choices';
 import {
+  functionSearchScopeChoices,
   functionSearchTextSchema,
-  functionTypeTextSchema,
   toFunctionSearchText,
   toFunctionTypeText,
 } from '@rattlebell/contract/function-search';
 import {
+  FUNCTION_SEARCH_MATCH_MAX_COUNT,
   FUNCTION_SEARCH_TEXT_MAX_LENGTH,
   FUNCTION_SEARCH_WORD_MAX_COUNT,
   FUNCTION_TYPE_TEXT_MAX_LENGTH,
 } from '@rattlebell/contract/limits';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
-import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
 import { refuseArguments } from '../command.ts';
-import { parseChoiceOption } from '../lib/choice-option.ts';
-import { formatTextList } from '../lib/format-text-list.ts';
+import { buildLatestVersionRefusal } from '../lib/latest-version-refusal.ts';
 import { explainRouteNotFound, REGISTRY_UPDATE_FIX } from '../lib/missing-route.ts';
 import { loadOffsetPages } from '../lib/offset-pages.ts';
+import { parseOptionRequest } from '../lib/option-request.ts';
 import { buildAside, buildNote, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import { listEntryPartBlocks } from '../output/docs/blocks.ts';
 import { formatClause } from '../resolve/docs/declaration-text.ts';
 import { INCOMPLETE_CONTRACT_MARK, TRUSTED_CONTRACT_MARK } from '../resolve/docs/page.ts';
 
-type FunctionSearch = {
-  // As the registry compared them; null where the search took none.
-  query: FunctionSearchText | null;
-  takes: FunctionTypeText | null;
-  returns: FunctionTypeText | null;
-  within: FunctionSearchScope;
-};
+// The words and the types as the registry compared them; null where the search took none.
+type FunctionSearch = Omit<z.output<typeof searchRoutes.findFunctions.request>, 'cursor'>;
 
 export type FunctionsResult = FunctionSearch & {
   // The closest match first.
   functions: FoundFunction[];
-  // Whether more functions match than functions holds.
+  // Whether more functions match than functions holds. Also true at FUNCTION_SEARCH_MATCH_MAX_COUNT functions, where the
+  // registry does not say whether more match.
   hasMoreFunctions: boolean;
   // Whether something asked for stands in more places than one search reads, so a match can be missing.
   isPartial: boolean;
@@ -79,80 +77,54 @@ const parseWords = (text: string): BellResult<FunctionSearchText | null> =>
   return { success: true, value: query.data };
 };
 
-const parseTypeOption = (optionName: 'takes' | 'returns', text: string | null): BellResult<FunctionTypeText | null> =>
+const formatTypeFix = (example: string): string =>
 {
-  if (text === null)
-  {
-    return { success: true, value: null };
-  }
-
-  const type = functionTypeTextSchema.safeParse(toFunctionTypeText(text));
-
-  if (!type.success)
-  {
-    return refuseArguments(
-      'functions',
-      `--${optionName} takes a type of at most ${FUNCTION_TYPE_TEXT_MAX_LENGTH} characters that says more than _ alone, but got: ${text}.`,
-    );
-  }
-
-  return { success: true, value: type.data };
+  return `Write a type of at most ${FUNCTION_TYPE_TEXT_MAX_LENGTH} characters that says more than _ alone, such as "${example}", then run the command again.`;
 };
 
-const parseFunctionSearch = (params: {
-  text: string;
-  takes: string | null;
-  returns: string | null;
-  within: string | null;
-}): BellResult<FunctionSearch> =>
+const parseFunctionSearch = (
+  positionals: string[],
+  options: { takes: string | null; returns: string | null; within: string | null; },
+): BellResult<FunctionSearch> =>
 {
-  const query = parseWords(params.text);
+  const query = parseWords(positionals.join(' '));
+  const request = parseOptionRequest({
+    commandName: 'functions',
+    example: 'bell functions closest --returns "Option<usize>"',
+    requiredOptions: [],
+    fields: query.success
+      ? {
+        success: true,
+        value: {
+          query: query.value,
+          // The normal form rather than the text, so what counts for nothing counts for no limit.
+          takes: options.takes === null ? null : toFunctionTypeText(options.takes),
+          returns: options.returns === null ? null : toFunctionTypeText(options.returns),
+          within: options.within ?? undefined,
+        },
+      }
+      : query,
+    schema: searchRoutes.findFunctions.request,
+    optionFixes: {
+      takes: formatTypeFix('&[_]'),
+      returns: formatTypeFix('Option<usize>'),
+      within: `Write ${functionSearchScopeChoices} after --within, then run the command again.`,
+    },
+  });
 
-  if (!query.success)
+  if (!request.success)
   {
-    return query;
+    return request;
   }
 
-  const takes = parseTypeOption('takes', params.takes);
+  const { query: searchText, takes, returns, within } = request.value;
 
-  if (!takes.success)
-  {
-    return takes;
-  }
-
-  const returns = parseTypeOption('returns', params.returns);
-
-  if (!returns.success)
-  {
-    return returns;
-  }
-
-  const within = parseChoiceOption({ commandName: 'functions', optionName: 'within', text: params.within });
-
-  if (!within.success)
-  {
-    return within;
-  }
-
-  if (query.value === null && takes.value === null && returns.value === null)
-  {
-    return refuseArguments('functions', 'A search of functions needs a word, --takes, or --returns.');
-  }
-
-  if (query.value === null && within.value === 'clause')
+  if (searchText === null && within === 'clause')
   {
     return refuseArguments('functions', '--within clause says where the words have to stand, so it needs a word.');
   }
 
-  return {
-    success: true,
-    value: {
-      query: query.value,
-      takes: takes.value,
-      returns: returns.value,
-      within: within.value ?? 'function',
-    },
-  };
+  return { success: true, value: { query: searchText, takes: takes, returns: returns, within: within } };
 };
 
 const explainRateLimit = <TAnswer>(answer: BellResult<TAnswer>): BellResult<TAnswer> =>
@@ -203,19 +175,24 @@ const loadPages = async (params: {
   return page.success ? { success: true, value: [page.value] } : page;
 };
 
+const isAtMatchLimit = (functions: FoundFunction[]): boolean =>
+{
+  return functions.length >= FUNCTION_SEARCH_MATCH_MAX_COUNT;
+};
+
 const buildVersionLine = (found: FoundFunction): RichText =>
 {
   const { name, latestVersion, latestVersionCheckState, isLatestVersionDeprecated } = found.package;
-  const facts = [
-    ...latestVersion === null || latestVersion === found.version ? [] : [`newest ${latestVersion}`],
-    ...latestVersionCheckState === 'refused' ? [formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })] : [],
-    ...isLatestVersionDeprecated ? ['deprecated'] : [],
-  ];
-  const versionText = formatPackageVersionDisplayName(name, found.version);
+  const newestText = latestVersion === null || latestVersion === found.version ? '' : `, newest ${latestVersion}`;
+  // The number of the newest version stands before the brackets, so what they say is read of that one.
+  const asideText = `${newestText}${isLatestVersionDeprecated ? ' (deprecated)' : ''}`;
+  const refusal = buildLatestVersionRefusal(latestVersionCheckState);
 
-  return facts.length === 0
-    ? versionText
-    : [{ role: 'content', text: `${versionText} ` }, ...buildAside(`(${facts.join(', ')})`)];
+  return [
+    { role: 'content', text: formatPackageVersionDisplayName(name, found.version) },
+    ...asideText === '' ? [] : buildAside(asideText),
+    ...refusal === null ? [] : [...buildAside(' '), refusal],
+  ];
 };
 
 const listClauseCountMarks = (contract: FoundFunction['contract']): string[] =>
@@ -287,12 +264,7 @@ const formatNoMatchText = (search: FunctionSearch): string =>
 export const functionsCommand: Command<'functions', FunctionsResult> = {
   run: async (input, context) =>
   {
-    const search = parseFunctionSearch({
-      text: input.positionals.join(' '),
-      takes: input.options.takes,
-      returns: input.options.returns,
-      within: input.options.within,
-    });
+    const search = parseFunctionSearch(input.positionals, input.options);
 
     if (!search.success)
     {
@@ -306,14 +278,15 @@ export const functionsCommand: Command<'functions', FunctionsResult> = {
       return pages;
     }
 
+    const functions = pages.value.flatMap((page) => page.functions);
     const nextCursor = pages.value.at(-1)?.nextCursor ?? null;
 
     return {
       success: true,
       value: {
         ...search.value,
-        functions: pages.value.flatMap((page) => page.functions),
-        hasMoreFunctions: nextCursor !== null,
+        functions: functions,
+        hasMoreFunctions: nextCursor !== null || isAtMatchLimit(functions),
         isPartial: pages.value.some((page) => page.isPartial),
       },
     };
@@ -339,7 +312,9 @@ export const functionsCommand: Command<'functions', FunctionsResult> = {
     if (result.hasMoreFunctions)
     {
       blocks.push(buildNote(buildAside(
-        'More functions match. Add --all to see the rest, or another word or a type to narrow the search.',
+        isAtMatchLimit(result.functions)
+          ? `The registry offers at most ${FUNCTION_SEARCH_MATCH_MAX_COUNT} matches of a search, and more functions can match. Add another word or a type to narrow it.`
+          : 'More functions match. Add --all to see the rest, or another word or a type to narrow the search.',
       )));
     }
 

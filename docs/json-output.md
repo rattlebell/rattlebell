@@ -1287,7 +1287,7 @@ The result of [bell functions](/docs/finding-packages#bell-functions) for `bell 
   - `package`: the name of the package with its newest version that is published and not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, and whether its owner deprecated it. `version` is the one the function was read from, which can be older.
   - `contract`: its `standing` is `none` for a function without a clause, and the object then holds nothing else. It is `proved` where Rattle proved every clause, `declared` for a function of a trait, whose clauses Rattle proves for each implementation, and `on-trust` where the body is of another language, so nobody proved the clauses. `clauseCount` counts all clauses, and `clauses` holds at most three of them.
   - `findings`: what Rattle proved or refuted of the function, without a counterexample; see [the findings](/docs/contracts-document#the-findings).
-- `hasMoreFunctions`: whether more functions match than `functions` holds.
+- `hasMoreFunctions`: whether more functions match than `functions` holds. It is also `true` where the list holds the 220 matches the registry offers at most, since more can match then.
 - `isPartial`: whether something you asked for stands in more places than one search reads, so that a match can be missing.
 
 ## What a bisect finds

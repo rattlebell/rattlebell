@@ -1,12 +1,19 @@
-import type { CommandName } from '@rattlebell/contract/commands';
+import type { CommandCatalogue, CommandName, CommandOptions, CommandOptionValue } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { commandCatalogue } from '@rattlebell/contract/commands';
 import { buildPositiveIntegerTextSchema } from '@rattlebell/contract/integer-text';
 
-import type { ValueOptionName } from './value-option.ts';
-
 import { refuseArguments } from '../command.ts';
-import { getValueOption } from './value-option.ts';
+
+// The options of a command that take a value, such as timeout of check.
+type ValueOptionName<TName extends CommandName> = Extract<
+  {
+    [TOption in keyof CommandCatalogue[TName]['options']]: CommandCatalogue[TName]['options'][TOption] extends
+      CommandOptionValue ? TOption : never;
+  }[keyof CommandCatalogue[TName]['options']],
+  string
+>;
 
 // Null for an option the arguments leave out.
 export const parsePositiveIntegerOption = <TName extends CommandName>(params: {
@@ -21,7 +28,15 @@ export const parsePositiveIntegerOption = <TName extends CommandName>(params: {
     return { success: true, value: null };
   }
 
-  const option = getValueOption(params.commandName, params.optionName);
+  // Read as CommandOptions, since TypeScript cannot index the options of a generic command by a generic name.
+  const options: CommandOptions = commandCatalogue[params.commandName].options;
+  const option = options[params.optionName];
+
+  if (option?.type !== 'string')
+  {
+    throw new Error(`${params.optionName} of ${params.commandName} is no option that takes a value.`);
+  }
+
   const parsed = buildPositiveIntegerTextSchema(params.maximum).safeParse(params.text);
 
   if (!parsed.success)

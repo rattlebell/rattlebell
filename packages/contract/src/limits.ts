@@ -162,3 +162,5 @@ export const FUNCTION_SEARCH_PAGE_SIZE = 20;
 export const FOUND_CLAUSE_MAX_COUNT = 3;
 // Where the last page of a search starts, so no request makes the registry rank and skip more.
 export const FUNCTION_SEARCH_OFFSET_MAX = 200;
+// Every match the pages of one search offer. The last page names no next one, also where more functions match.
+export const FUNCTION_SEARCH_MATCH_MAX_COUNT = FUNCTION_SEARCH_OFFSET_MAX + FUNCTION_SEARCH_PAGE_SIZE;

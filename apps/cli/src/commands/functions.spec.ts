@@ -81,8 +81,12 @@ const specClause = { keyword: 'ensures', name: 'sorted', text: 'is_sorted(values
 describe('the arguments of bell functions', () =>
 {
   it.each([
-    { title: 'neither a word nor a type', input: {}, message: 'needs a word, --takes, or --returns' },
-    { title: 'a blank word alone', input: { positionals: [' '] }, message: 'needs a word, --takes, or --returns' },
+    { title: 'neither a word nor a type', input: {}, message: 'bell functions asks for neither a word nor a type.' },
+    {
+      title: 'a blank word alone',
+      input: { positionals: [' '] },
+      message: 'bell functions asks for neither a word nor a type.',
+    },
     {
       title: 'words without a letter and a digit',
       input: { positionals: ['&[_]'] },
@@ -104,32 +108,11 @@ describe('the arguments of bell functions', () =>
       message: 'at most 8 words of at most 200 characters together',
     },
     {
-      title: 'a parameter type that is too long',
-      input: { takes: 'k'.repeat(101) },
-      message: '--takes takes a type of at most 100 characters',
-    },
-    {
-      title: 'a result type that is too long',
-      input: { returns: 'k'.repeat(101) },
-      message: '--returns takes a type of at most 100 characters',
-    },
-    {
-      title: 'a type that says nothing',
-      input: { positionals: ['sorted'], takes: '_' },
-      message: '--takes takes a type of at most 100 characters that says more than _ alone, but got: _.',
-    },
-    { title: 'an empty type', input: { returns: '' }, message: '--returns takes a type' },
-    {
-      title: 'an unknown scope',
-      input: { positionals: ['sorted'], within: 'package' },
-      message: '--within takes function or clause, but got: package.',
-    },
-    {
       title: 'the scope of a clause without a word',
       input: { takes: 'u32', within: 'clause' },
       message: '--within clause says where the words have to stand, so it needs a word.',
     },
-  ])('refuses $title before a request', async ({ input, message }) =>
+  ])('refuses $title before a request and shows the usage', async ({ input, message }) =>
   {
     const { outcome, requestedUrls } = await runFunctions({ ...input, answers: [] });
     const error = getSpecError(outcome);
@@ -138,6 +121,60 @@ describe('the arguments of bell functions', () =>
     expect(error.message).toContain(message);
     expect(error.fix).toContain('bell functions [<word>...]');
     expect(requestedUrls).toEqual([]);
+  });
+
+  const TAKES_FIX =
+    'Write a type of at most 100 characters that says more than _ alone, such as "&[_]", then run the command again.';
+  const RETURNS_FIX =
+    'Write a type of at most 100 characters that says more than _ alone, such as "Option<usize>", then run the command again.';
+
+  it.each([
+    {
+      title: 'a parameter type that is too long',
+      input: { takes: 'k'.repeat(101) },
+      message: 'The option --takes holds more than 100 characters.',
+      fix: TAKES_FIX,
+    },
+    {
+      title: 'a result type that is too long',
+      input: { returns: 'k'.repeat(101) },
+      message: 'The option --returns holds more than 100 characters.',
+      fix: RETURNS_FIX,
+    },
+    {
+      title: 'a type that says nothing',
+      input: { positionals: ['sorted'], takes: '_' },
+      message: 'The option --takes holds nothing to compare.',
+      fix: TAKES_FIX,
+    },
+    {
+      title: 'an empty type',
+      input: { returns: '' },
+      message: 'The option --returns holds nothing to compare.',
+      fix: RETURNS_FIX,
+    },
+    {
+      title: 'an unknown scope',
+      input: { positionals: ['sorted'], within: 'package' },
+      message: 'The option --within is not function or clause.',
+      fix: 'Write function or clause after --within, then run the command again.',
+    },
+  ])('refuses $title before a request and says what to write', async ({ input, message, fix }) =>
+  {
+    const { outcome, requestedUrls } = await runFunctions({ ...input, answers: [] });
+
+    expect(getSpecError(outcome)).toEqual({ code: 'invalid-request', message: message, fix: fix });
+    expect(requestedUrls).toEqual([]);
+  });
+
+  it('counts no blank and no module of a type for its limit', async () =>
+  {
+    const { outcome } = await runFunctions({
+      takes: `${'module::'.repeat(20)}Vec< u32 >`,
+      answers: [buildPageAnswer()],
+    });
+
+    expect(getSpecValue(outcome).takes).toBe('vec<u32>');
   });
 
   it('counts no blank, no sign, and no repeated word for a limit', async () =>
@@ -213,6 +250,42 @@ describe('the search of bell functions', () =>
     expect(listNames(result.functions)).toEqual(['first', 'second']);
     expect(result).toMatchObject({ query: null, hasMoreFunctions: false, isPartial: true });
   });
+
+  it.each([
+    { lastPageCount: 20, hasMoreFunctions: true },
+    { lastPageCount: 19, hasMoreFunctions: false },
+  ])(
+    'answers hasMoreFunctions $hasMoreFunctions with --all where the last page the registry offers holds $lastPageCount',
+    async ({ lastPageCount, hasMoreFunctions }) =>
+    {
+      const found = buildSpecFoundFunction();
+      const { outcome, requestedUrls } = await runFunctions({
+        positionals: ['ensures'],
+        all: true,
+        answers: [
+          ...Array.from({ length: 10 }, (_, index) =>
+          {
+            return buildPageAnswer({
+              functions: Array.from({ length: 20 }, () => found),
+              nextCursor: String((index + 1) * 20),
+            });
+          }),
+          buildPageAnswer({ functions: Array.from({ length: lastPageCount }, () => found) }),
+        ],
+      });
+      const result = getSpecValue(outcome);
+
+      expect(requestedUrls).toHaveLength(11);
+      expect(result.functions).toHaveLength(200 + lastPageCount);
+      expect(result.hasMoreFunctions).toBe(hasMoreFunctions);
+
+      for (const text of drawBothForms(result))
+      {
+        expect(text).not.toContain('Add --all');
+        expect(text.includes('at most 220 matches of a search')).toBe(hasMoreFunctions);
+      }
+    },
+  );
 
   it.each(['20', '10', '201', 'page-3'])('stops at a cursor "%s" that leads no further than 20', async (cursor) =>
   {
@@ -336,12 +409,17 @@ Run \`bell docs <name>@<version>\` for a function whole: every clause, which of 
     {
       title: 'a newer version that is deprecated',
       fields: { latestVersion: '1.1.0', isLatestVersionDeprecated: true },
-      line: '@acme/shapes 1.0.0 (newest 1.1.0, deprecated)',
+      line: '@acme/shapes 1.0.0, newest 1.1.0 (deprecated)',
     },
     {
       title: 'a newer version that is refused',
       fields: { latestVersion: '1.1.0', latestVersionCheckState: 'refused' as const },
-      line: '@acme/shapes 1.0.0 (newest 1.1.0, the platform refused its proof)',
+      line: '@acme/shapes 1.0.0, newest 1.1.0 (the platform refused its proof)',
+    },
+    {
+      title: 'a newer version that is deprecated and refused',
+      fields: { latestVersion: '1.1.0', latestVersionCheckState: 'refused' as const, isLatestVersionDeprecated: true },
+      line: '@acme/shapes 1.0.0, newest 1.1.0 (deprecated) (the platform refused its proof)',
     },
     {
       title: 'a deprecation of the version itself',
@@ -354,6 +432,25 @@ Run \`bell docs <name>@<version>\` for a function whole: every clause, which of 
     const text = drawPlainFunction({ package: { ...found.package, ...fields } });
 
     expect(text.split('\n').map((textLine) => textLine.trim())).toContain(line);
+  });
+
+  it('draws the refusal of the newest version as broken, apart from the aside', () =>
+  {
+    const found = buildSpecFoundFunction();
+    const refused = { ...found.package, latestVersion: '1.1.0', latestVersionCheckState: 'refused' as const };
+    const result = buildResult({ functions: [buildSpecFoundFunction({ package: refused })] });
+    const [block] = functionsCommand.blocks(result, { form: 'person', isVerbose: false, platform: 'linux' });
+    const [versionNote] = block?.kind === 'section' ? block.body : [];
+
+    expect(versionNote).toEqual({
+      kind: 'note',
+      lines: [[
+        { role: 'content', text: '@acme/shapes 1.0.0' },
+        { role: 'aside', text: ', newest 1.1.0' },
+        { role: 'aside', text: ' ' },
+        { role: 'broken', text: '(the platform refused its proof)' },
+      ]],
+    });
   });
 
   const INCOMPLETE_LINE = 'its contract is not whole, since a clause it inherits could not be read';

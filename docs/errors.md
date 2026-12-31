@@ -124,7 +124,7 @@ These codes come from the commands of [bell advisory](/docs/advisories), and `in
 
 These codes come from [bell functions](/docs/finding-packages#bell-functions):
 
-- `invalid-request`: the registry cannot search for what the call names. It holds neither a word nor a type, only signs in place of a word, more words or characters than a search takes, an unknown scope behind `--within`, or `--within clause` without a word. The message says which, and `bell` did not ask the registry. The fix shows how to call the command.
+- `invalid-request`: the registry cannot search for what the call names. It holds neither a word nor a type, only signs in place of a word, more words or characters than a search takes, an unknown scope behind `--within`, or `--within clause` without a word. The message says which, and `bell` did not ask the registry. The fix says what to write after a refused option, or shows how to call the command.
 - `not-implemented`: the registry has no search of functions. The fix is to try again after an update of the registry.
 - `rate-limited`: your address asked for more than 60 searches within a minute. Each page of `--all` counts as one. Wait as long as the error says, or a minute, and run the command again.
 

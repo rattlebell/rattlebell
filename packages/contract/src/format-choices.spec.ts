@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatChoices } from './format-choices.ts';
+import { formatChoices, formatTextList } from './format-choices.ts';
 
 describe('formatChoices', () =>
 {
@@ -14,5 +14,17 @@ describe('formatChoices', () =>
   ])('lists $choices as "$text"', (testCase) =>
   {
     expect(formatChoices(testCase.choices)).toBe(testCase.text);
+  });
+});
+
+describe('formatTextList', () =>
+{
+  it.each([
+    [['a'], 'a'],
+    [['a', 'b'], 'a and b'],
+    [['a', 'b', 'c'], 'a, b, and c'],
+  ])('writes %j as "%s"', (texts, text) =>
+  {
+    expect(formatTextList(texts)).toBe(text);
   });
 });

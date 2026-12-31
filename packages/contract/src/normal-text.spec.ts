@@ -20,13 +20,13 @@ describe('buildNormalTextSchema', () =>
   });
 
   it.each([
-    ['a text without a character', ''],
-    ['a text whose normal form has none', '   '],
-    ['one character too many', 'a'.repeat(21)],
-    ['one character too many before the transform alone', `${'a'.repeat(20)} `],
-    ['a text that grows past the longest', '\ufdfa'.repeat(2)],
-  ])('refuses %s', (_, text) =>
+    ['a text without a character', '', 'holds nothing to compare'],
+    ['a text whose normal form has none', '   ', 'holds nothing to compare'],
+    ['one character too many', 'a'.repeat(21), 'holds more than 20 characters'],
+    ['one character too many before the transform alone', `${'a'.repeat(20)} `, 'holds more than 20 characters'],
+    ['a text that grows past the longest', '\ufdfa'.repeat(2), 'holds more than 20 characters'],
+  ])('refuses %s', (_, text, message) =>
   {
-    expect(textSchema.safeParse(text).success).toBe(false);
+    expect(textSchema.safeParse(text).error?.issues.map((issue) => issue.message)).toEqual([message]);
   });
 });

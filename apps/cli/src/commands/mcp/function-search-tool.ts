@@ -1,7 +1,7 @@
 import type { FoundClause, FoundContract, FoundFunction } from '@rattlebell/contract/routes/search';
 
 import { functionSearchScopes } from '@rattlebell/contract/function-search';
-import { FUNCTION_SEARCH_OFFSET_MAX, FUNCTION_SEARCH_PAGE_SIZE } from '@rattlebell/contract/limits';
+import { FUNCTION_SEARCH_MATCH_MAX_COUNT, FUNCTION_SEARCH_PAGE_SIZE } from '@rattlebell/contract/limits';
 import { z } from 'zod';
 
 import type { FunctionsResult } from '../functions.ts';
@@ -66,9 +66,8 @@ export const searchFunctionsTool = defineTool({
       maxCount: ENTRIES_MAX_COUNT,
       hint: 'The closest matches come first, and a narrower search brings fewer.',
     },
-    wholeHint: `Run \`bell functions --all --json\` with the same search for at most ${
-      FUNCTION_SEARCH_OFFSET_MAX + FUNCTION_SEARCH_PAGE_SIZE
-    } matches.`,
+    wholeHint:
+      `Run \`bell functions --all --json\` with the same search for at most ${FUNCTION_SEARCH_MATCH_MAX_COUNT} matches.`,
   },
   run: async (input, context) =>
   {

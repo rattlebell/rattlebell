@@ -92,7 +92,7 @@ levenshtein::closest:
 Run `bell docs <name>@<version>` for a function whole: every clause, which of them are about raw memory, and what Rattle proved or refuted of it.
 ```
 
-Each function stands with its package and version, its signature, up to three clauses of its contract, and the start of its comment on one line. The clauses that hold the most of your words come first. A function found by its name or its types shows clauses too, which may then hold none of your words. The version is the newest one that can be installed and whose contracts the registry has read. Behind it, `(newest 1.1.0, deprecated)` names a newer version, and says when the platform refused the newest one or its owner deprecated it.
+Each function stands with its package and version, its signature, up to three clauses of its contract, and the start of its comment on one line. The clauses that hold the most of your words come first. A function found by its name or its types shows clauses too, which may then hold none of your words. The version is the newest one that can be installed and whose contracts the registry has read. Behind it, `, newest 1.1.0` names a newer version. The brackets that follow are about the newest version: `(deprecated)` where its owner deprecated it, and `(the platform refused its proof)` where the platform check refused it.
 
 One line says how far the contract is proved:
 
@@ -103,7 +103,7 @@ One line says how far the contract is proved:
 
 A further line says so when a contract [is not whole](/docs/contracts-document#what-else-a-function-states), because a clause it inherits could not be read.
 
-`bell functions` lists the 20 closest matches and says when more functions match. Add `--all` to follow every page the registry offers, which reaches at most 220 functions, or another word or a type to narrow the search. If a page fails, the command reports the error and gives no partial list. When something you ask for stands in more places than one search reads, `bell` says that a match can be missing.
+`bell functions` lists the 20 closest matches and says when more functions match. Add `--all` to follow every page the registry offers, which reaches at most 220 functions, or another word or a type to narrow the search. A list of 220 functions can lack further matches, so `bell` says that more can match, and `hasMoreFunctions` is `true` with `--json`. If a page fails, the command reports the error and gives no partial list. When something you ask for stands in more places than one search reads, `bell` says that a match can be missing.
 
 The registry answers 60 of these searches a minute for one address, and each page of `--all` counts as one. Past that the command ends with [rate-limited](/docs/errors#function-search-errors).
 

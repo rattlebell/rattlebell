@@ -8,9 +8,11 @@ export const buildNormalTextSchema = (params: {
   toNormalForm: (text: string) => string;
 }): z.ZodType<string, string> =>
 {
+  const lengthRefusal = `holds more than ${params.maxLength} characters`;
+
   return z.string()
     // Before the transform too, since a compatibility character grows to as many as 18 in it.
-    .max(params.maxLength)
+    .max(params.maxLength, lengthRefusal)
     .transform((text) => params.toNormalForm(text))
-    .pipe(z.string().min(1).max(params.maxLength));
+    .pipe(z.string().min(1, 'holds nothing to compare').max(params.maxLength, lengthRefusal));
 };

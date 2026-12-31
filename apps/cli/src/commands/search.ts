@@ -15,13 +15,13 @@ import {
   toPackageSearchText,
 } from '@rattlebell/contract/package-search';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
-import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
+import { buildLatestVersionRefusal } from '../lib/latest-version-refusal.ts';
 import { loadOffsetPages } from '../lib/offset-pages.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
@@ -142,16 +142,11 @@ const buildVersionCell = (listing: SearchListing): RichText =>
     return buildAside('no version to add');
   }
 
-  if (listing.latestVersionCheckState !== 'refused')
-  {
-    return listing.latestVersion;
-  }
+  const refusal = buildLatestVersionRefusal(listing.latestVersionCheckState);
 
-  // bell add takes such a version only with --allow-failed-proof.
-  return [
-    { role: 'content', text: `${listing.latestVersion} ` },
-    { role: 'broken', text: `(${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})` },
-  ];
+  return refusal === null
+    ? listing.latestVersion
+    : [{ role: 'content', text: `${listing.latestVersion} ` }, refusal];
 };
 
 const hasScore = (listing: SearchListing): boolean =>

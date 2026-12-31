@@ -94,6 +94,16 @@ describe('the request of findFunctions', () =>
   {
     expect(requestSchema.safeParse(testCase.request).success).toBe(false);
   });
+
+  it.each([
+    { request: {}, message: 'asks for neither a word nor a type' },
+    { request: { query: 'sorted', within: 'package' }, message: 'is not function or clause' },
+    { request: { takes: '_' }, message: 'holds nothing to compare' },
+    { request: { returns: 'k'.repeat(101) }, message: 'holds more than 100 characters' },
+  ])('says of a refused request that it $message', ({ request, message }) =>
+  {
+    expect(requestSchema.safeParse(request).error?.issues.map((issue) => issue.message)).toEqual([message]);
+  });
 });
 
 describe('the answer of findFunctions', () =>

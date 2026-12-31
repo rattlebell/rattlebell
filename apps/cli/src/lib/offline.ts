@@ -1,13 +1,13 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import { formatTextList } from '@rattlebell/contract/format-choices';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { isEnvironmentFlagSet, isEnvironmentSwitchOff } from './environment-switch.ts';
-import { formatTextList } from './format-text-list.ts';
 
 export const OFFLINE_SWITCH = 'RATTLEBELL_OFFLINE';
 
