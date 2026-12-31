@@ -1,5 +1,5 @@
 {
-  "recipe": "sha256-e3ZuTTqsek8HYJKlxiaNBBO3W+trpEwRLZ4lOvPUnbY=",
+  "recipe": "sha256-rdDrBeQNQYD+Cwhz1dgHdUHkN7KvTjL+wlWnboX1o8U=",
   "imageCases": [
     "checker-can-change-nothing-root-runs",
     "checker-cannot-read-the-environment-of-root",
@@ -17,8 +17,12 @@
   ],
   "runnerCases": [
     "no-file-above-the-bound-is-taken-for-a-program",
+    "no-file-above-the-bound-is-taken-for-an-artifact",
     "no-file-of-another-owner-is-taken-for-a-program",
+    "no-file-of-another-owner-is-taken-for-an-artifact",
     "no-link-is-taken-for-a-program",
+    "no-link-is-taken-for-an-artifact",
+    "no-prover-starts-while-processes-live-on",
     "nothing-is-taken-while-processes-live-on",
     "processes-end-before-anything-is-taken",
     "prover-gets-an-allowlisted-environment",
