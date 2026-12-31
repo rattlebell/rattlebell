@@ -154,6 +154,36 @@ describe('checkAnswerSchema', () =>
   });
 });
 
+describe('checkAnswerSchema over a list of too many entries', () =>
+{
+  const zeros = Array.from({ length: 5000 }, () => 0);
+
+  it.each([
+    { state: 'refused', cause: { kind: 'goals-unproved', goals: zeros, goalCount: zeros.length } },
+    { state: 'accepted', cause: { kind: 'proved', assumed: { functionNames: zeros, isComplete: true } } },
+    { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: zeros } },
+    { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: zeros } },
+  ])('names the count alone and no entry of $cause.kind', (answer) =>
+  {
+    const parsed = checkAnswerSchema.safeParse(answer);
+
+    expect(parsed.error?.issues.map((issue) => issue.code)).toEqual(['too_big']);
+  });
+
+  it('refuses an empty list of settings and an empty list of goals', () =>
+  {
+    expect(
+      checkAnswerSchema.safeParse({ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: [] } })
+        .success,
+    )
+      .toBe(false);
+    expect(
+      checkAnswerSchema.safeParse({ state: 'refused', cause: { kind: 'goals-unproved', goals: [], goalCount: 1 } })
+        .success,
+    ).toBe(false);
+  });
+});
+
 describe('checkRunSchema', () =>
 {
   it.each([queuedRun, runningRun, finishedRun])('keeps a run that is $progress', (run) =>

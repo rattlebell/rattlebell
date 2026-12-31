@@ -43,4 +43,6 @@ apps/checker/isolation/watched-files.ts: it watches one more file, take-crates.p
 apps/checker/isolation/watched-files.spec.ts: it only gained a case for one more file that is watched now.
 packages/proof-system/src/cargo-rattle/take-crates.py: it is new, and no check starts it, since no job names a built crate.
 apps/checker/isolation/image-cases.ts: the case of the files root runs also reads take-crates.py as the user of the checker, and asserts the same as before.
+packages/child-process/src/child-process.ts: a caller can now bound the bytes it reads of a child. Within the bound a child starts, stops, and reports its lines as before, and past it the child runs on and only its output is dropped.
+apps/checker/src/checker/user.ts: a stdout past its 16 MiB gave no verdict before and gives none now, only without the memory it took, and a shorter one is read as before. The bound of stderr shortens the log alone, from which no answer comes.
 ```

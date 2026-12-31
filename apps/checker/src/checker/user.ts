@@ -6,6 +6,7 @@ import type { PasswdEntry } from '../passwd-entry.ts';
 import { chown, mkdir, readFile, rm } from 'node:fs/promises';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
+import { cutText } from '@rattlebell/contract/cut-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { findPasswdEntry } from '../passwd-entry.ts';
@@ -37,6 +38,9 @@ const PASSWD_PATH = '/etc/passwd';
 // The image holds start-confined.py here, which takes the network from a command before it sets the user.
 const START_PROGRAM_PATH = '/opt/rattlebell/start-confined.py';
 const STDOUT_MAX_BYTES = 16 * 1024 * 1024;
+// Each line of stderr goes to the log of the run, which costs by the byte.
+const STDERR_MAX_BYTES = 4 * 1024 * 1024;
+const STDERR_LINE_MAX_LENGTH = 16 * 1024;
 
 // The end of the processes runs whatever the deadline left, and bash with one builtin needs no more.
 const PROCESSES_END_TIMEOUT: ChildProcessTimeout = { afterMs: 10_000, graceMs: 2000 };
@@ -129,7 +133,7 @@ export const runAsCheckerUser = async (params: {
 {
   const paths = buildCheckerHomePaths(params.user.home);
   const stdoutLines: string[] = [];
-  let stdoutBytes = 0;
+  const exceededStreams = new Set<'stdout' | 'stderr'>();
 
   const end = await runChildProcess({
     command: buildStartCommand(params.user, params.command),
@@ -146,22 +150,29 @@ export const runAsCheckerUser = async (params: {
     {
       if (stream === 'stderr')
       {
-        params.onStderrLine(line);
+        params.onStderrLine(cutText(line, STDERR_LINE_MAX_LENGTH));
 
         return;
       }
 
-      stdoutBytes += Buffer.byteLength(line) + 1;
-
-      if (stdoutBytes <= STDOUT_MAX_BYTES)
+      stdoutLines.push(line);
+    },
+    outputBound: {
+      maxBytes: { stdout: STDOUT_MAX_BYTES, stderr: STDERR_MAX_BYTES },
+      onExceeded: (stream) =>
       {
-        stdoutLines.push(line);
-      }
+        exceededStreams.add(stream);
+      },
     },
     timeout: params.timeout,
   });
 
-  return { end: end, stdoutLines: stdoutBytes <= STDOUT_MAX_BYTES ? stdoutLines : null };
+  if (exceededStreams.has('stderr'))
+  {
+    params.onStderrLine(`the log leaves out what the command wrote to stderr after ${STDERR_MAX_BYTES} bytes`);
+  }
+
+  return { end: end, stdoutLines: exceededStreams.has('stdout') ? null : stdoutLines };
 };
 
 // One signal to every process of the user, one that left the group of the prover process among them: run as that user,

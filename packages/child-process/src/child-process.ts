@@ -2,6 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { Transform } from 'node:stream';
 
 import { forwardProcessSignals, getInterruptScope, isWindows, stopWithGrace } from './interrupt.ts';
 
@@ -139,11 +140,43 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
 // process of its user afterwards.
 const SETTLE_AFTER_EXIT_MS = 1000;
 
+// For a child that may write without an end, or a line without one, which would fill the memory of this process.
+type OutputBound = {
+  maxBytes: Record<'stdout' | 'stderr', number>;
+  // Called once for a stream that passes the bound.
+  onExceeded: (stream: 'stdout' | 'stderr') => void;
+};
+
+// Hands on the bytes up to the bound and reads the others to drop them, so the child never waits for its pipe.
+const createBoundedStream = (maxBytes: number, onExceeded: () => void): Transform =>
+{
+  let readBytes = 0;
+
+  return new Transform({
+    transform: (chunk: Buffer, _encoding, callback) =>
+    {
+      const roomBytes = Math.max(0, maxBytes - readBytes);
+      const wasWithinBound = readBytes <= maxBytes;
+
+      readBytes += chunk.byteLength;
+
+      if (wasWithinBound && readBytes > maxBytes)
+      {
+        onExceeded();
+      }
+
+      callback(null, chunk.subarray(0, roomBytes));
+    },
+  });
+};
+
 type RunChildProcessParams = {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
   onLine: ChildProcessLineReporter;
+  // Left out, each line is reported whole, however long.
+  outputBound?: OutputBound;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
   // The signals this process passes on to the group of the child in place of ending by them; left out, SIGINT alone.
@@ -317,7 +350,14 @@ const runReportingOutput = (
 
     const reportStreamLines = (stream: Readable, streamName: 'stdout' | 'stderr'): void =>
     {
-      const reader = createInterface({ input: stream, crlfDelay: Infinity });
+      const bound = params.outputBound;
+      const input = bound === undefined
+        ? stream
+        : stream.pipe(createBoundedStream(bound.maxBytes[streamName], () =>
+        {
+          bound.onExceeded(streamName);
+        }));
+      const reader = createInterface({ input: input, crlfDelay: Infinity });
 
       readers.push(reader);
 
