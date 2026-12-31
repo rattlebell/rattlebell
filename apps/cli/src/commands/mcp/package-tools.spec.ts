@@ -9,7 +9,7 @@ import type { SpecCheckout } from '../../testing/locked-project.ts';
 
 import { createSpecInstalledCheckout } from '../../testing/locked-project.ts';
 import { createSpecProofSystem } from '../../testing/proof-system.ts';
-import { serveSpecPackage } from '../../testing/served-answers.ts';
+import { serveSpecPackage, serveSpecReleases, serveSpecVersions } from '../../testing/served-answers.ts';
 import { loadSpecMeasuringFunction, runSpecTool } from '../../testing/tool-answers.ts';
 import { addPackageTool, auditTool, getCapabilitiesTool, whyPackageTool } from './package-tools.ts';
 
@@ -18,6 +18,24 @@ const advisory = buildSpecVersionAdvisory();
 const createReadableCheckout = (): Promise<SpecCheckout> =>
 {
   return createSpecInstalledCheckout(createSpecProofSystem({ loadCrateFunctions: loadSpecMeasuringFunction }));
+};
+
+// An affected version and the one that closes its advisory, a day old by the clock of the spec.
+const serveSpecYoungFix = (name: string, affectedVersion: string, fixedVersion: string): void =>
+{
+  const releases = [affectedVersion, fixedVersion].map((version) =>
+  {
+    return { version: version, files: { 'src/lib.rt': 'pub fn read() {}\n' } };
+  });
+
+  serveSpecVersions(
+    serveSpecReleases(name, releases).map((served) =>
+    {
+      return served.version === fixedVersion
+        ? { ...served, publishedAt: '2025-12-31T00:00:00.000Z' }
+        : { ...served, advisories: [advisory] };
+    }),
+  );
 };
 
 beforeEach(() =>
@@ -170,6 +188,22 @@ describe('audit', () =>
     });
   });
 
+  it('names the locked versions that skip the minimum release age below untrusted, of one package or of all', async () =>
+  {
+    const { machine } = await createSpecInstalledCheckout();
+
+    serveSpecYoungFix('geometry', '0.9.0', '1.0.0');
+
+    const youngFixes = [{ name: 'geometry', version: '1.0.0', closedAdvisories: [{ message: advisory.message }] }];
+    const wholeAnswer = await runSpecTool({ machine: machine, tool: auditTool });
+    const geometryAnswer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'geometry' } });
+    const shapesAnswer = await runSpecTool({ machine: machine, tool: auditTool, input: { package: 'shapes' } });
+
+    expect(wholeAnswer.document).toMatchObject({ result: { untrusted: { youngFixes: youngFixes } } });
+    expect(geometryAnswer.document).toMatchObject({ result: { untrusted: { youngFixes: youngFixes } } });
+    expect(shapesAnswer.document).toMatchObject({ result: { untrusted: { youngFixes: [] } } });
+  });
+
   it('says that a package was not checked, so an answer without a finding is not read as a clean one', async () =>
   {
     const { machine } = await createSpecInstalledCheckout();
@@ -232,6 +266,29 @@ describe('add_package', () =>
       },
     });
     expect(JSON.parse(await loadManifestText(checkout))).toMatchObject({ dependencies: { circles: '^1.1.0' } });
+  });
+
+  it('names what skips the minimum release age, and what waits for it, below untrusted', async () =>
+  {
+    const checkout = await createReadableCheckout();
+
+    serveSpecYoungFix('circles', '1.0.0', '1.1.0');
+
+    const answer = await runSpecTool({
+      machine: checkout.machine,
+      tool: addPackageTool,
+      input: { package: 'circles', range: '^1.0.0' },
+    });
+
+    expect(answer.document).toMatchObject({
+      result: {
+        locked: { version: '1.1.0' },
+        untrusted: {
+          youngFixes: [{ name: 'circles', version: '1.1.0', closedAdvisories: [{ message: advisory.message }] }],
+          waitingFixes: [],
+        },
+      },
+    });
   });
 
   it('ends with the refusal of a package the platform did not accept, and changes nothing', async () =>
