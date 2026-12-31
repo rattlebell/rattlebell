@@ -71,7 +71,8 @@ const formatPart = (part: ChangedPart<PartKind>): string =>
 type ChangeDetailText = {
   // Without the function or the type it is about, which the change names.
   text: string;
-  // What the earlier version says, and what the later one says; null where the change has no such text.
+  // What the earlier version says, and what the later one says; null where the change has no such text. Of renamed
+  // parameters, before is the earlier path alone, where the names changed it.
   before: string | null;
   after: string | null;
 };

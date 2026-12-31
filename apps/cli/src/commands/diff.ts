@@ -241,6 +241,8 @@ const loadProjectPair = async (
   };
 };
 
+// These sentences speak of the next version of a project, which bell alone suggests, so they stand here and not beside
+// the shared words of a comparison.
 const formatRaise = (target: RaiseTarget): string =>
 {
   return target.version === null
