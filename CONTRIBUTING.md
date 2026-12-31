@@ -58,7 +58,7 @@ The repository is a pnpm workspace.
 | `apps/kit-publisher`            | the hourly job that publishes the proof kits as GitHub releases   |
 | `apps/vscode`                   | the extension for VS Code: helps to edit `rattlebell.json`        |
 | `packages/contract`             | the formats that cross a boundary, and the client of the registry |
-| `packages/contracts-comparison` | what changed in the contracts from one version to another         |
+| `packages/contracts-comparison` | what changed in the contracts between two versions, and its words |
 | `packages/resolver`             | the search for dependency versions, and what a range takes        |
 | `packages/proof-system`         | the way to prove, build, test, format, and read a project         |
 | `packages/archive`              | the tarballs of packages: pack, inspect, unpack                   |
@@ -104,7 +104,7 @@ flowchart LR
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once. So do the lexical rules of Rattle and AnTT, in `src/source-text.ts` and `src/logic-text.ts`, for every part that reads such a text: the comparison of contracts, the search for the crates a source uses, and in `apps/cli` the pages of docs, the paths of a function or a type, and the source `bell mutate` changes.
 - **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
-- **`packages/contracts-comparison` needs neither the compiler nor the disk.** It takes the contracts of two versions as values, so a program other than `bell` can compare them by the same rules.
+- **`packages/contracts-comparison` needs neither the compiler nor the disk.** It takes the contracts of two versions as values, so a program other than `bell` can compare them by the same rules. The version number the changes ask for and the words of a comparison stand there too, in `src/version-raise.ts` and `src/comparison-text.ts`; what only a terminal needs, such as the marks `was:` and `now:`, stays in `apps/cli/src/output`.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
 Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, `scaffold`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`, and `scaffold` holds the files of a new project. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.

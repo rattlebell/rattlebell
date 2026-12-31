@@ -2,7 +2,11 @@ import type { ContractChange, ContractChangeTier } from '@rattlebell/contracts-c
 
 import { toOneLine, toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { contractChangeTiers, listWeakeningChanges } from '@rattlebell/contracts-comparison/contract-change';
+import {
+  contractChangeTiers,
+  getWorstTier,
+  listWeakeningChanges,
+} from '@rattlebell/contracts-comparison/contract-change';
 
 import type { ContractReview, ReviewedPackage } from '../resolve/contracts/contract-review.ts';
 import type { HeldBackPackage } from '../resolve/contracts/held-back-packages.ts';
@@ -297,7 +301,7 @@ export const formatContractNotice = (contracts: ContractReview): string | null =
   const packageTexts = contractChangeTiers.flatMap((tier) =>
   {
     return contracts.packages
-      .filter((reviewed) => listComparedWeakenings(reviewed)[0]?.tier === tier)
+      .filter((reviewed) => getWorstTier({ changes: listComparedWeakenings(reviewed) }) === tier)
       .map((reviewed) => `${formatReviewedMove(reviewed)} (${tierGroups[tier].title.toLowerCase()})`);
   });
 

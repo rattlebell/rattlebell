@@ -156,6 +156,12 @@ export const isWeakeningTier = (tier: ContractChangeTier): boolean =>
   return weakeningTiers[tier];
 };
 
+// null without a change.
+export const getWorstTier = ({ changes }: Pick<ContractsComparison, 'changes'>): ContractChangeTier | null =>
+{
+  return changes[0]?.tier ?? null;
+};
+
 // In the order of the comparison, so what breaks callers stands first.
 export const listWeakeningChanges = ({ changes }: Pick<ContractsComparison, 'changes'>): ContractChange[] =>
 {

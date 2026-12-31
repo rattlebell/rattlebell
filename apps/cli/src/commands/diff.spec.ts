@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { VersionRaise } from '@rattlebell/contracts-comparison/version-raise';
 
 import type { CommandContext } from '../command.ts';
-import type { VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { SpecRelease } from '../testing/tarballs.ts';
