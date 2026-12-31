@@ -104,6 +104,8 @@ const servedProgram: ServedProgram = {
 };
 const PROGRAM_TEXT = 'program serve of acme__http 1.2.0';
 
+const filePathVersion = { name: parseNameOrThrow('acme__file_path'), version: versionSchema.parse('1.2.3') };
+
 // The error the client answers for the refusal of an archive of a compiler; null when it takes the answer for the
 // archive.
 const fetchRefusedArchive = async (refusal: Response): Promise<BellError | null> =>
@@ -270,11 +272,7 @@ describe('createRegistryClient', () =>
   ])('reads a tarball at the path of the registry layout, with no token, where isCi is $isCi', async (testCase) =>
   {
     const { client, seen } = createSpecClient([new Response('bytes'), new Response('', { status: 404 })], 'bell_cli_x');
-    const tarball = {
-      name: parseNameOrThrow('acme__file_path'),
-      version: versionSchema.parse('1.2.3'),
-      isCi: testCase.isCi,
-    };
+    const tarball = { ...filePathVersion, isCi: testCase.isCi };
 
     const found = await client.fetchTarball(tarball);
     const missing = await client.fetchTarball(tarball);
@@ -313,11 +311,7 @@ describe('createRegistryClient', () =>
     const refusal = new Response('refused', { status: testCase.status });
     const { client } = createSpecClient([refusal, refusal.clone()]);
 
-    const tarball = await client.fetchTarball({
-      name: parseNameOrThrow('json'),
-      version: versionSchema.parse('1.2.3'),
-      isCi: false,
-    });
+    const tarball = await client.fetchTarball({ ...filePathVersion, isCi: false });
     const archive = await client.fetchToolchainArchive(proofKit);
 
     expect(tarball).toMatchObject({ success: false, error: { code: testCase.tarball } });
@@ -512,17 +506,7 @@ describe('createRegistryClient', () =>
   it.each<{ download: string; fetchArchive: (client: RegistryClient) => Promise<BellResult<Response>>; }>([
     { download: 'archive of a compiler', fetchArchive: (client) => client.fetchCompilerArchive(compilerArchive) },
     { download: 'toolchain', fetchArchive: (client) => client.fetchToolchainArchive(proofKit) },
-    {
-      download: 'tarball',
-      fetchArchive: (client) =>
-      {
-        return client.fetchTarball({
-          name: parseNameOrThrow('json'),
-          version: versionSchema.parse('1.2.3'),
-          isCi: false,
-        });
-      },
-    },
+    { download: 'tarball', fetchArchive: (client) => client.fetchTarball({ ...filePathVersion, isCi: false }) },
   ])('cancels the body of a refusal it does not read, of a $download', async (testCase) =>
   {
     const cancel = vi.fn();
@@ -581,11 +565,7 @@ describe('createRegistryClient', () =>
     const file = { path: path, sizeBytes: 0, content: { kind: 'text', text: '' } };
     const { client, seen } = createSpecClient([Response.json(file)]);
 
-    await client.packages.getVersionFile({
-      name: parseNameOrThrow('acme__file_path'),
-      version: versionSchema.parse('1.2.3'),
-      path: path,
-    });
+    await client.packages.getVersionFile({ ...filePathVersion, path: path });
 
     const url = new URL(seen[0]?.url ?? '');
 

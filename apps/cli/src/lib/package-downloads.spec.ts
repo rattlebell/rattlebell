@@ -1,3 +1,6 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
@@ -129,62 +132,62 @@ describe('downloadMissingTarballs', () =>
     expect(await context.store.has(json)).toBe(false);
   });
 
-  it('asks for a tarball at the path of CI alone in CI', async () =>
+  describe('with the variable CI', () =>
   {
-    const { context } = await createSpecRun();
-    const ciContext = { ...context, env: { CI: 'true' } };
-    const { version: json, bytes } = buildSpecReleaseTarball('json', { version: '1.0.0' });
-    const ciPath = buildCiTarballPath(json.name, json.version);
-    fakeRegistry.answerRoute(`GET ${ciPath}`, [buildBytesAnswer(200, bytes)]);
+    const tarball = buildSpecReleaseTarball('json', { version: '1.0.0' });
+    const { version } = tarball;
+    const path = buildTarballPath(version.name, version.version);
+    const ciPath = buildCiTarballPath(version.name, version.version);
+    const servedAnswer = buildBytesAnswer(200, tarball.bytes);
+    const webPageAnswer = buildBytesAnswer(200, new TextEncoder().encode('<!doctype html>'));
 
-    expect(getSpecValue(await downloadMissingTarballs({ context: ciContext, versions: [json] }))).toEqual([json]);
-    expect(await context.store.has(json)).toBe(true);
-    expect(fakeRegistry.requests.map((request) => request.path)).toEqual([ciPath]);
-  });
+    it.each([
+      { title: 'the path without CI alone where it is false', ci: 'false', ciAnswer: servedAnswer, paths: [path] },
+      { title: 'the path of CI alone', ci: 'true', ciAnswer: servedAnswer, paths: [ciPath] },
+      { title: 'both after a 403', ci: 'true', ciAnswer: buildBytesAnswer(403, null), paths: [ciPath, path] },
+      { title: 'both after a 404', ci: 'true', ciAnswer: buildBytesAnswer(404, null), paths: [ciPath, path] },
+      { title: 'both after no answer', ci: 'true', ciAnswer: UNREACHABLE_ANSWER, paths: [ciPath, path] },
+      { title: 'both after a web page', ci: 'true', ciAnswer: webPageAnswer, paths: [ciPath, path] },
+    ])('asks for a tarball at $title', async (testCase) =>
+    {
+      const { context } = await createSpecRun();
+      const ciContext = { ...context, env: { CI: testCase.ci } };
+      serveSpecTarball(tarball);
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [testCase.ciAnswer]);
 
-  it('asks for a tarball at the path without CI alone where CI is false', async () =>
-  {
-    const { context } = await createSpecRun();
-    const json = serveSpecLibrary('json', 'pub fn read() {}\n');
+      expect(getSpecValue(await downloadMissingTarballs({ context: ciContext, versions: [version] })))
+        .toEqual([version]);
+      expect(await context.store.has(version)).toBe(true);
+      expect(fakeRegistry.requests.map((request) => request.path)).toEqual(testCase.paths);
+    });
 
-    getSpecValue(await downloadMissingTarballs({ context: { ...context, env: { CI: 'false' } }, versions: [json] }));
+    it('answers the same error as without it where both paths fail', async () =>
+    {
+      const { context } = await createSpecRun();
+      const ciContext = { ...context, env: { CI: 'true' } };
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [buildBytesAnswer(403, null)]);
+      fakeRegistry.answerRoute(`GET ${path}`, [buildBytesAnswer(404, null)]);
 
-    expect(fakeRegistry.requests.map((request) => request.path)).toEqual([buildTarballPath(json.name, json.version)]);
-  });
+      const error = getSpecError(await downloadMissingTarballs({ context: ciContext, versions: [version] }));
 
-  it.each([
-    { failure: 'a refusal of 403', answer: buildBytesAnswer(403, null) },
-    { failure: 'a refusal of 404', answer: buildBytesAnswer(404, null) },
-    { failure: 'no answer', answer: UNREACHABLE_ANSWER },
-    { failure: 'a web page', answer: buildBytesAnswer(200, new TextEncoder().encode('<!doctype html>')) },
-  ])('takes the path without CI where the path of CI gives $failure', async (testCase) =>
-  {
-    const { context } = await createSpecRun();
-    const ciContext = { ...context, env: { CI: 'true' } };
-    const json = serveSpecLibrary('json', 'pub fn read() {}\n');
-    const ciPath = buildCiTarballPath(json.name, json.version);
-    fakeRegistry.answerRoute(`GET ${ciPath}`, [testCase.answer]);
+      expect(error).toEqual(getSpecError(await downloadMissingTarballs({ context: context, versions: [version] })));
+      expect(error.message).toContain(path);
+    });
 
-    expect(getSpecValue(await downloadMissingTarballs({ context: ciContext, versions: [json] }))).toEqual([json]);
-    expect(await context.store.has(json)).toBe(true);
-    expect(fakeRegistry.requests.map((request) => request.path)).toEqual([
-      ciPath,
-      buildTarballPath(json.name, json.version),
-    ]);
-  });
+    it('asks for a tarball once where the store cannot take it', async () =>
+    {
+      const storeFilePath = join(await createTemporaryFolder(), 'store');
+      await writeFile(storeFilePath, '');
+      const { context } = buildFakeRegistrySpecContext({
+        store: createPackageStore(storeFilePath),
+        env: { CI: 'true' },
+      });
+      serveSpecTarball(tarball);
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [servedAnswer]);
 
-  it('answers the same error in CI as outside it where both paths fail', async () =>
-  {
-    const { context } = await createSpecRun();
-    const ciContext = { ...context, env: { CI: 'true' } };
-    const { version: json } = buildSpecReleaseTarball('json', { version: '1.0.0' });
-    const path = buildTarballPath(json.name, json.version);
-    fakeRegistry.answerRoute(`GET ${buildCiTarballPath(json.name, json.version)}`, [buildBytesAnswer(403, null)]);
-    fakeRegistry.answerRoute(`GET ${path}`, [buildBytesAnswer(404, null)]);
-
-    const error = getSpecError(await downloadMissingTarballs({ context: ciContext, versions: [json] }));
-
-    expect(error).toEqual(getSpecError(await downloadMissingTarballs({ context: context, versions: [json] })));
-    expect(error.message).toContain(path);
+      expect(getSpecError(await downloadMissingTarballs({ context: context, versions: [version] })).code)
+        .toBe('file-system-failed');
+      expect(fakeRegistry.requests.map((request) => request.path)).toEqual([ciPath]);
+    });
   });
 });
