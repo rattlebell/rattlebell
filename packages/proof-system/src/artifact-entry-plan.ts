@@ -23,7 +23,9 @@ export const planArtifactEntry = (
 {
   const closures = buildCrateClosures<CrateName>(params.packages.map((entry) =>
   {
-    return { name: entry.name, dependencyNames: entry.crates.flatMap((crate) => crate.dependencyNames) };
+    const dependencyNames = new Set(entry.crates.flatMap((crate) => crate.dependencyNames));
+
+    return { name: entry.name, dependencyNames: [...dependencyNames] };
   }));
   const plans = new Map<CrateName, ArtifactEntryPlan>();
   let lastPlan: ArtifactEntryPlan | null = null;

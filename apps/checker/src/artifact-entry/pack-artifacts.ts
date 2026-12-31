@@ -81,11 +81,6 @@ export const packOpenFile = async (params: {
   }
   catch (e)
   {
-    if (params.signal.aborted)
-    {
-      return { success: false, error: 'its packing was aborted' };
-    }
-
     return {
       success: false,
       error: e instanceof TooManyBytesError ? e.message : `it could not be packed: ${formatErrorCause(e)}`,

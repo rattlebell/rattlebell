@@ -19,7 +19,6 @@ import {
   parseArtifactEntry,
 } from '@rattlebell/contract/artifact-entry';
 
-import { formatErrorCause } from '../error-cause.ts';
 import { packArtifacts } from './pack-artifacts.ts';
 
 type SaveArtifactEntryParams = {
@@ -27,6 +26,7 @@ type SaveArtifactEntryParams = {
   proofFolderPath: string;
   ownerUid: number;
   storage: Pick<PlatformCheckStorage, 'saveObject'>;
+  // Aborts once the time of the entry ran out.
   signal: AbortSignal;
 };
 
@@ -77,7 +77,6 @@ const savePackedArtifact = async (
   return saved.success ? null : `${buildArtifactFileName(crateName, kind)} could not be saved: ${saved.error}`;
 };
 
-// Throws an error of the system or of the storage.
 const packAndSaveEntry = async (params: SaveArtifactEntryParams): Promise<Result<SizedIntegrity, string>> =>
 {
   // Its mode is 0700, so no other user enters it.
@@ -125,15 +124,13 @@ const packAndSaveEntry = async (params: SaveArtifactEntryParams): Promise<Result
 };
 
 // Saves the files the proof built for the package of a plan, then the document of their entry. Answers the name of the
-// entry, or why there is none, and never throws.
+// entry, or why there is none. Throws an error of the system for the folder of the packed files alone.
 export const saveArtifactEntry = async (params: SaveArtifactEntryParams): Promise<Result<SizedIntegrity, string>> =>
 {
-  try
-  {
-    return await packAndSaveEntry(params);
-  }
-  catch (e)
-  {
-    return { success: false, error: `the entry could not be made: ${formatErrorCause(e)}` };
-  }
+  const saved = await packAndSaveEntry(params);
+
+  // What the abort of the signal ended fails with a cause that does not say so.
+  return saved.success || !params.signal.aborted
+    ? saved
+    : { success: false, error: `the time of the entry ran out: ${saved.error}` };
 };

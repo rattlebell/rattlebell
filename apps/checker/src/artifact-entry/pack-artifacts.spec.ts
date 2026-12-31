@@ -102,6 +102,6 @@ describe('packArtifacts', () =>
       controller.abort();
     }, 100);
 
-    expect(await packing).toEqual({ success: false, error: 'acme__http.rti: its packing was aborted' });
+    expect(await packing).toEqual({ success: false, error: 'acme__http.rti: it could not be packed: ABORT_ERR' });
   });
 });

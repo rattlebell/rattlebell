@@ -281,19 +281,7 @@ describe('saveArtifactEntry', () =>
     },
   );
 
-  it('answers why there is no entry where the storage throws', async () =>
-  {
-    const { saved } = await saveSpecEntry({
-      refuseSave: () =>
-      {
-        throw new TypeError('a text that may quote a value');
-      },
-    });
-
-    expect(saved).toEqual({ success: false, error: 'the entry could not be made: TypeError' });
-  });
-
-  it('ends without an entry at an abort between two saves', async () =>
+  it('ends without an entry, and says that the time ran out, at an abort between two saves', async () =>
   {
     const controller = new AbortController();
     const end = await saveSpecEntry({
@@ -311,7 +299,7 @@ describe('saveArtifactEntry', () =>
 
     expect(end.saved).toEqual({
       success: false,
-      error: 'acme__http.contracts could not be saved: AbortError',
+      error: 'the time of the entry ran out: acme__http.contracts could not be saved: AbortError',
     });
     expect(end.askedPaths).toEqual(savedPaths.slice(0, 3));
   });
