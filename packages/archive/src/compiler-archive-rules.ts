@@ -30,6 +30,7 @@ const buildServedArchiveFixFormatter = (archiveName: string): (refusal: ArchiveR
         return `The registry served a ${archiveName} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
       case 'entry-refused':
       case 'too-many-entries':
+      case 'manifest-too-large':
       case 'unpacked-too-large':
       case 'compressed-too-large':
       case 'decompressed-too-large':
