@@ -4,9 +4,8 @@ import type { Result } from '@rattlebell/contract/errors';
 
 import { createReadStream } from 'node:fs';
 import { addAbortSignal, Readable } from 'node:stream';
-import { setTimeout } from 'node:timers/promises';
 
-import { GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
 import { integrityToBase64Digest } from '@rattlebell/contract/versions';
@@ -94,135 +93,65 @@ const loadS3Object = async (params: {
   }
 };
 
-type S3ObjectPut = Result<null, { reason: string; isTransient: boolean; }>;
-
 type CheckObjectFileBody = Extract<CheckObject['body'], { kind: 'file'; }>;
 
-// The wait after each failed attempt but the last: three attempts in all, as many as the SDK makes for bytes.
-const fileRetryDelaysMs = [100, 400];
-
-const connectionErrorCodes = new Set([
-  'EAI_AGAIN',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EPIPE',
-  'ETIMEDOUT',
-]);
-
-const isTransientS3Error = (error: unknown): boolean =>
+const hasHeaders = (request: unknown): request is { headers: Record<string, string>; } =>
 {
-  if (error instanceof S3ServiceException)
-  {
-    const status = error.$metadata.httpStatusCode ?? 0;
-
-    // The bucket answers 400 RequestTimeout where the next bytes took it too long.
-    return status >= 500 || status === 429 || error.name === 'RequestTimeout';
-  }
-
-  // The SDK names its own timeout of a connection TimeoutError, without a code.
-  return error instanceof Error
-    && (error.name === 'TimeoutError' || connectionErrorCodes.has(formatErrorCause(error)));
+  return typeof request === 'object' && request !== null && 'headers' in request;
 };
 
-const putS3Object = async (params: {
-  s3: S3Client;
-  input: PutObjectCommandInput;
-  // null for a save nothing ends early.
-  signal: AbortSignal | null;
-}): Promise<S3ObjectPut> =>
-{
-  try
-  {
-    await params.s3.send(
-      new PutObjectCommand(params.input),
-      params.signal === null ? {} : { abortSignal: params.signal },
-    );
-
-    return { success: true, value: null };
-  }
-  catch (e)
-  {
-    return { success: false, error: { reason: formatErrorCause(e), isTransient: isTransientS3Error(e) } };
-  }
-};
-
-const putS3File = async (params: {
-  s3: S3Client;
+// The SDK repeats no request that carries a stream into its retry, so the command names no body, and each attempt opens
+// the file anew behind the retry.
+const buildPutFileCommand = (params: {
   input: PutObjectCommandInput;
   body: CheckObjectFileBody;
-  signal: AbortSignal | null;
-}): Promise<S3ObjectPut> =>
+  fileFault: AbortController;
+}): PutObjectCommand =>
 {
-  const stream = createReadStream(params.body.filePath);
-  const streamFault = new AbortController();
-
-  // The SDK listens to no error of a stream: without this the error would end the runner, and the save would wait for the
-  // missing bytes.
-  stream.on('error', (e) =>
-  {
-    streamFault.abort(e);
+  const command = new PutObjectCommand({
+    ...params.input,
+    ContentLength: params.body.sizeBytes,
+    ChecksumSHA256: integrityToBase64Digest(params.body.integrity),
   });
 
-  const put = await putS3Object({
-    s3: params.s3,
-    input: {
-      ...params.input,
-      Body: stream,
-      ContentLength: params.body.sizeBytes,
-      ChecksumSHA256: integrityToBase64Digest(params.body.integrity),
-    },
-    signal: params.signal === null ? streamFault.signal : AbortSignal.any([params.signal, streamFault.signal]),
-  });
-
-  stream.destroy();
-
-  if (streamFault.signal.aborted)
-  {
-    const reason = `its file could not be read: ${formatErrorCause(streamFault.signal.reason)}`;
-
-    return { success: false, error: { reason: reason, isTransient: false } };
-  }
-
-  return put;
-};
-
-// Answers whether the whole delay passed: false once the signal aborts.
-const waitForDelay = async (delayMs: number, signal: AbortSignal | null): Promise<boolean> =>
-{
-  try
-  {
-    await setTimeout(delayMs, null, signal === null ? {} : { signal: signal });
-
-    return true;
-  }
-  catch
-  {
-    return false;
-  }
-};
-
-// The SDK repeats no request whose body is a stream, so each attempt here reads the file anew.
-const putS3FileWithRetries = async (params: {
-  s3: S3Client;
-  input: PutObjectCommandInput;
-  body: CheckObjectFileBody;
-  signal: AbortSignal | null;
-}): Promise<S3ObjectPut> =>
-{
-  for (const delayMs of fileRetryDelaysMs)
-  {
-    const put = await putS3File(params);
-
-    if (put.success || !put.error.isTransient || !(await waitForDelay(delayMs, params.signal)))
+  command.middlewareStack.addRelativeTo(
+    <TArgs extends { request?: unknown; }, TOutput>(next: (args: TArgs) => Promise<TOutput>) =>
+    async (args: TArgs): Promise<TOutput> =>
     {
-      return put;
-    }
-  }
+      const { request } = args;
 
-  return putS3File(params);
+      if (!hasHeaders(request))
+      {
+        throw new Error('The SDK built a request without headers.');
+      }
+
+      const stream = createReadStream(params.body.filePath);
+
+      // The SDK listens to no error of a stream: without this the error would end the runner, and the save would wait
+      // for the missing bytes.
+      stream.on('error', (e) =>
+      {
+        params.fileFault.abort(e);
+      });
+
+      try
+      {
+        // The SDK sets Expect only on a body it sees before its retry; without it a bucket that refuses is sent the
+        // whole file first.
+        const headers = { ...request.headers, Expect: '100-continue' };
+
+        return await next({ ...args, request: { ...request, headers: headers, body: stream } });
+      }
+      finally
+      {
+        stream.destroy();
+      }
+    },
+    // Behind the signer the signature would cover an empty body, which the bucket refuses.
+    { name: 'openFileMiddleware', relation: 'before', toMiddleware: 'httpSigningMiddleware' },
+  );
+
+  return command;
 };
 
 const saveS3Object = async (params: {
@@ -230,16 +159,34 @@ const saveS3Object = async (params: {
   bucketName: string;
   key: string;
   object: CheckObject;
+  // null for a save nothing ends early.
   signal: AbortSignal | null;
 }): Promise<CheckObjectSave> =>
 {
   const { body, contentType } = params.object;
   const input = { Bucket: params.bucketName, Key: params.key, ContentType: contentType };
-  const put = body.kind === 'bytes'
-    ? await putS3Object({ s3: params.s3, input: { ...input, Body: body.bytes }, signal: params.signal })
-    : await putS3FileWithRetries({ s3: params.s3, input: input, body: body, signal: params.signal });
+  const fileFault = new AbortController();
+  const command = body.kind === 'bytes'
+    ? new PutObjectCommand({ ...input, Body: body.bytes })
+    : buildPutFileCommand({ input: input, body: body, fileFault: fileFault });
 
-  return put.success ? put : { success: false, error: put.error.reason };
+  try
+  {
+    await params.s3.send(command, {
+      abortSignal: params.signal === null ? fileFault.signal : AbortSignal.any([params.signal, fileFault.signal]),
+    });
+
+    return { success: true, value: null };
+  }
+  catch (e)
+  {
+    return {
+      success: false,
+      error: fileFault.signal.aborted
+        ? `its file could not be read: ${formatErrorCause(fileFault.signal.reason)}`
+        : formatErrorCause(e),
+    };
+  }
 };
 
 // Asks STS once for the caller id that names the folder of the result; the clients take their credentials from the

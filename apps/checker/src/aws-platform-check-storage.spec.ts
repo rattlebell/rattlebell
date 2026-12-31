@@ -2,7 +2,6 @@ import type { CheckObject, PlatformCheckStorage } from './platform-check-storage
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
@@ -24,7 +23,19 @@ type SpecSave = {
   path: string;
   lengthHeader: string | undefined;
   checksumHeader: string | string[] | undefined;
+  payloadHashHeader: string | string[] | undefined;
+  expectHeader: string | undefined;
   text: string;
+};
+
+// What the bucket is sent for the object of buildFileObject.
+const packedFileSave: SpecSave = {
+  path: `/platform-check-results/runs/2026-12-21/${CALLER_ID}/artifacts/acme__http.rti.zst`,
+  lengthHeader: String(packedText.length),
+  checksumHeader: computeIntegrity(Buffer.from(packedText)).slice('sha256-'.length),
+  payloadHashHeader: 'UNSIGNED-PAYLOAD',
+  expectHeader: '100-continue',
+  text: packedText,
 };
 
 type SpecSaveAnswer = number | 'request-timeout' | 'connection-reset';
@@ -55,6 +66,8 @@ const createSpecStorage = async (
         path: decodeURIComponent(new URL(request.url ?? '', url).pathname),
         lengthHeader: request.headers['content-length'],
         checksumHeader: request.headers['x-amz-checksum-sha256'],
+        payloadHashHeader: request.headers['x-amz-content-sha256'],
+        expectHeader: request.headers.expect,
         text: Buffer.concat(chunks).toString('utf8'),
       });
 
@@ -155,12 +168,7 @@ describe('saveObject', () =>
     const saved = await storage.saveObject(buildFileObject(await createPackedFile()), null);
 
     expect(saved).toEqual({ success: true, value: null });
-    expect(saves).toEqual([{
-      path: `/platform-check-results/runs/2026-12-21/${CALLER_ID}/artifacts/acme__http.rti.zst`,
-      lengthHeader: String(packedText.length),
-      checksumHeader: computeIntegrity(Buffer.from(packedText)).slice('sha256-'.length),
-      text: packedText,
-    }]);
+    expect(saves).toEqual([packedFileSave]);
   });
 
   it('answers why a file it cannot read is not saved, and waits for no missing byte', async () =>
@@ -192,7 +200,7 @@ describe('saveObject', () =>
     const saved = await storage.saveObject(buildFileObject(await createPackedFile()), null);
 
     expect(saved).toEqual({ success: true, value: null });
-    expect(saves.map((save) => save.text)).toEqual([packedText, packedText]);
+    expect(saves).toEqual([packedFileSave, packedFileSave]);
   });
 
   it('gives a file up after three server errors', async () =>
@@ -202,30 +210,6 @@ describe('saveObject', () =>
 
     expect(saved.success).toBe(false);
     expect(saves).toHaveLength(3);
-  });
-
-  it('ends the wait for the next attempt once its signal aborts', async () =>
-  {
-    const { storage, saves } = await createSpecStorage([503]);
-    const controller = new AbortController();
-    const saving = storage.saveObject(buildFileObject(await createPackedFile()), controller.signal);
-
-    await vi.waitFor(() =>
-    {
-      expect(saves).toHaveLength(2);
-    }, { interval: 5 });
-    // The answer to the second attempt arrives, and the wait of 400 ms after it begins.
-    await setTimeout(50);
-
-    const abortedAtMs = performance.now();
-
-    controller.abort();
-
-    const saved = await saving;
-
-    expect(performance.now() - abortedAtMs).toBeLessThan(200);
-    expect(saved.success).toBe(false);
-    expect(saves).toHaveLength(2);
   });
 
   it('ends a save its signal aborts', async () =>
