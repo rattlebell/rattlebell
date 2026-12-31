@@ -65,7 +65,7 @@ const lockedGitPackageSchema = z.strictObject({
 
 const lockedPackageSchema = z.discriminatedUnion('source', [lockedRegistryPackageSchema, lockedPathPackageSchema]);
 
-const plannedPackageSchema = chooseForm(featureSupport.gitDependencies, {
+const format4PackageSchema = chooseForm(featureSupport.gitDependencies, {
   supported: z.discriminatedUnion('source', [...lockedPackageSchema.options, lockedGitPackageSchema]),
   unsupported: lockedPackageSchema,
 });
@@ -115,7 +115,7 @@ const capabilityRecordSchema = z.strictObject({
 // Apart from the packages, which an install builds anew. The key marks a project that holds its packages to what
 // somebody accepted, also while it is empty; a package without a record has nothing accepted. In memory null stands for a
 // project without the key, so whatever builds a lockfile has to say what becomes of the records.
-const plannedCapabilitiesShape = chooseForm(featureSupport.capabilityLock, {
+const format4CapabilitiesShape = chooseForm(featureSupport.capabilityLock, {
   supported: { capabilities: buildPackageMapSchema(capabilityRecordSchema).nullable().default(null) },
   unsupported: {},
 });
@@ -125,13 +125,11 @@ const missingCapabilitiesShape = chooseForm(featureSupport.capabilityLock, {
   unsupported: {},
 });
 
-const PLANNED_LOCKFILE_FORMAT_VERSION = 4;
-
-const plannedLockfileSchema = z.strictObject({
-  formatVersion: z.literal(PLANNED_LOCKFILE_FORMAT_VERSION),
+const format4DocumentSchema = z.strictObject({
+  formatVersion: z.literal(4),
   overrides: lockedOverridesSchema,
-  packages: buildPackageMapSchema(plannedPackageSchema),
-  ...plannedCapabilitiesShape,
+  packages: buildPackageMapSchema(format4PackageSchema),
+  ...format4CapabilitiesShape,
   toolchain: lockedCompilerToolchainSchema.optional(),
   macToolchain: lockedCompilerToolchainSchema.optional(),
 });
@@ -157,10 +155,10 @@ const lockfileDocumentSchema = z.discriminatedUnion('formatVersion', [
     macToolchain: lockedCompilerToolchainSchema,
   }),
   // Format 4 is read once bell acts on one of its two forms.
-  ...chooseForm(
-    chooseForm(featureSupport.gitDependencies, { supported: true, unsupported: featureSupport.capabilityLock }),
-    { supported: [plannedLockfileSchema], unsupported: [] },
-  ),
+  ...chooseForm(featureSupport.gitDependencies || featureSupport.capabilityLock, {
+    supported: [format4DocumentSchema],
+    unsupported: [],
+  }),
 ]);
 
 // The content of a lockfile. The number of its format is a fact of the file, which buildLockfileDocument alone decides.
@@ -264,7 +262,7 @@ export const findLockfileFormatError = (params: {
   if (readLockfileFormats.includes(formatVersion))
   {
     // One form of format 4 may have come to bell before the other.
-    const fault = formatVersion === PLANNED_LOCKFILE_FORMAT_VERSION
+    const fault = formatVersion === format4DocumentSchema.shape.formatVersion.value
       ? findUnsupportedKeysFault({
         json: params.json,
         plannedKeys: Object.values(plannedLockfileKeys),

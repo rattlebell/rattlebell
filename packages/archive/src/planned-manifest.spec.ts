@@ -72,8 +72,16 @@ describe('parsePackedManifestText of a bell that acts on every planned form', ()
     };
     const packed = parsePackedManifestText(JSON.stringify(manifest));
 
-    expect(packed.success ? null : packed.error.code).toBe('path-dependency-refused');
-    expect(packed.success ? null : packed.error.message).toContain('acme__other, acme__strings');
+    expect(packed).toEqual({
+      success: false,
+      error: {
+        code: 'path-dependency-refused',
+        message:
+          'rattlebell.json declares a path and a git dependency, but a published package names a range of the registry for each dependency: acme__other, acme__strings.',
+        fix:
+          'In rattlebell.json, name the range of the published version beside each path and repository, such as { "path": "../other", "version": "^1.0.0" }, which `bell publish` packs in place of the path and repository while the file stays as it is. Publish such a dependency first if the registry lacks it, then pack and publish the package again.',
+      },
+    });
   });
 });
 

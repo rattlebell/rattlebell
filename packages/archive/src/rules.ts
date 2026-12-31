@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { formatInvalidFields } from '@rattlebell/contract/errors';
 import { getFileName } from '@rattlebell/contract/file-name';
-import { formatChoices } from '@rattlebell/contract/format-choices';
+import { formatChoices, formatTextList } from '@rattlebell/contract/format-choices';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
   ARCHIVE_COMPRESSED_MAX_BYTES,
@@ -600,6 +600,9 @@ export const findPrivatePackageRefusal = (manifest: ProjectManifest): BellError 
 
 type SourcedDependency = Exclude<DirectDependency, string>;
 
+// What a fix calls the place each kind of dependency takes its package from.
+const dependencySourceTexts: Record<'path' | 'git', string> = { path: 'path', git: 'repository' };
+
 // The fields of the dependency with a range beside them, on one line as an author writes them.
 const formatRangedDependency = (dependency: SourcedDependency): string =>
 {
@@ -626,19 +629,20 @@ const findDependencySourceRefusal = (manifest: ProjectManifest): BellError | nul
     return null;
   }
 
-  const source: { code: BellError['code']; kindText: string; sourceText: string; } = 'path' in first.dependency
-    ? { code: 'path-dependency-refused', kindText: 'path', sourceText: 'path' }
-    : { code: 'invalid-manifest', kindText: 'git', sourceText: 'repository' };
+  const sourceKinds = [...new Set(refused.map(({ dependency }) => 'path' in dependency ? 'path' : 'git'))];
+  const kindsText = formatTextList(sourceKinds.map((kind) => `a ${kind}`));
+  const sourcesText = formatTextList(sourceKinds.map((kind) => dependencySourceTexts[kind]));
 
   return {
-    code: source.code,
+    // A git repository alone has no code of its own, since scripts read path-dependency-refused as a path.
+    code: sourceKinds.includes('path') ? 'path-dependency-refused' : 'invalid-manifest',
     message:
-      `${MANIFEST_FILE_NAME} declares a ${source.kindText} dependency, but a published package names a range of the registry for each dependency: ${
+      `${MANIFEST_FILE_NAME} declares ${kindsText} dependency, but a published package names a range of the registry for each dependency: ${
         refused.map(({ name }) => name).join(', ')
       }.`,
-    fix: `In ${MANIFEST_FILE_NAME}, name the range of the published version beside each ${source.sourceText}, such as ${
+    fix: `In ${MANIFEST_FILE_NAME}, name the range of the published version beside each ${sourcesText}, such as ${
       formatRangedDependency(first.dependency)
-    }, which \`bell publish\` packs in place of the ${source.sourceText} while the file stays as it is. Publish such a dependency first if the registry lacks it, then pack and publish the package again.`,
+    }, which \`bell publish\` packs in place of the ${sourcesText} while the file stays as it is. Publish such a dependency first if the registry lacks it, then pack and publish the package again.`,
   };
 };
 
