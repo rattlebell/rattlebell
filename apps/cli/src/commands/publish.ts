@@ -7,7 +7,7 @@ import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { findPrivatePackageRefusal, formatAsciiJsonString } from '@rattlebell/archive/rules';
-import { fetchAnswer } from '@rattlebell/contract/client';
+import { createRegistryClient, fetchAnswer } from '@rattlebell/contract/client';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
@@ -29,7 +29,6 @@ import { listIgnoredFiles } from '../lib/ignored-files.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { reportOtherRoots } from '../lib/package-sources.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { listArchiveLines } from '../output/packed-archive.ts';
 import { findCrateFaultsRefusal, findMissingRootFilesRefusal } from '../resolve/package-folder.ts';
@@ -216,7 +215,12 @@ const loadPublishRegistry = async (params: {
         return issued;
       }
 
-      return { success: true, value: buildRegistryClient(params.context, issued.value.secret) };
+      const { registryUrl, fetch } = params.context;
+
+      return {
+        success: true,
+        value: createRegistryClient({ baseUrl: registryUrl, fetch: fetch, token: issued.value.secret }),
+      };
     }
   }
 };

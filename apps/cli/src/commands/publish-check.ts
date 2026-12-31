@@ -11,7 +11,6 @@ import type { Block } from '../output/blocks.ts';
 
 import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';
 
 const WAIT_MS = 10 * 60 * 1000;
@@ -63,10 +62,7 @@ const pollPackage = async (
   const deadline = new AbortController();
   const endsAt = performance.now() + WAIT_MS;
   const timer = setTimeout(() => deadline.abort(), WAIT_MS);
-  const client = buildRegistryClient({
-    registryUrl: context.registryUrl,
-    fetch: buildEndingFetch(context.fetch, deadline.signal),
-  }, context.token);
+  const client = context.registryReading.openClient(buildEndingFetch(context.fetch, deadline.signal));
 
   try
   {

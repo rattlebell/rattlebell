@@ -26,6 +26,7 @@ import type { ProgramStore } from './lib/program-store.ts';
 import type { PackageStore } from './lib/store.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { ErrorView } from './output/error-view.ts';
+import type { RegistryReading } from './private-packages/registry-reading.ts';
 import type { CompilerCommandText, CompilerRoute, HostUser, PythonProbe } from './toolchain/host.ts';
 
 type CommandEventNotice = {
@@ -134,8 +135,11 @@ export type CommandContext = {
   env: Record<string, string>;
   bellVersion: Version;
   registryUrl: string;
-  // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one.
+  // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one. It comes from
+  // registryReading.
   registry: RegistryClient;
+  // Opens every other client that reads packages in this run, and says which of them are private.
+  registryReading: RegistryReading;
   // The token registry carries; null when there is none.
   token: string | null;
   // For a request outside the registry client, such as the PUT of an upload.
