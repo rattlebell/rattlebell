@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { formatCommandJsonDocumentSchema } from '@rattlebell/contract/format-command';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package/sources';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +18,6 @@ import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
@@ -34,12 +34,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 // Every call stays real; a spec may look at the disk at the moment of a rename.
-vi.mock('node:fs/promises', async (importOriginal) =>
-{
-  const actual = await importOriginal<typeof FileSystem>();
-
-  return { ...actual, rename: vi.fn(actual.rename) };
-});
+vi.mock('node:fs/promises', { spy: true });
 
 const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
 
@@ -268,7 +263,7 @@ describe('fmtCommand on a project', () =>
 
     expect(text.exitStatus).toBe(2);
     expect(text.stdout).toBe((await runFmt(project, mode, '--plain')).stdout);
-    const file = escapeAnnotationPath(join(project.projectFolderPath, path));
+    const file = escapeWorkflowProperty(join(project.projectFolderPath, path));
     expect(text.stderr).toContain(`::error file=${file},line=1,col=1,title=File needs formatting::`);
 
     const json = await run('--json');

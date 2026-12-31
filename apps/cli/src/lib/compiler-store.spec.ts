@@ -1,5 +1,3 @@
-import type * as FileSystem from 'node:fs/promises';
-
 import { link, readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -29,12 +27,7 @@ import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCompilerStore, toLockedBuild } from './compiler-store.ts';
 
 // Every call stays real; a spec may refuse a hard link, as a store on another file system does.
-vi.mock('node:fs/promises', async (importOriginal) =>
-{
-  const actual = await importOriginal<typeof FileSystem>();
-
-  return { ...actual, link: vi.fn(actual.link) };
-});
+vi.mock('node:fs/promises', { spy: true });
 
 beforeEach(() =>
 {

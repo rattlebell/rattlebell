@@ -6,7 +6,7 @@ export const escapeWorkflowMessage = (message: string): string =>
 };
 
 // A colon ends the properties of a workflow command, and a comma ends one of them.
-const escapeWorkflowProperty = (value: string): string =>
+export const escapeWorkflowProperty = (value: string): string =>
 {
   return escapeWorkflowMessage(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
 };

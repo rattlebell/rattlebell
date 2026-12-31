@@ -19,12 +19,7 @@ import { loadLinkTarget } from './file-system.ts';
 import { linkTargetToLinkedFolder, loadCrateLinkTargets, saveCrateLinks } from './links.ts';
 
 // Every call stays real; a spec may make realpath meet an entry gone since the listing.
-vi.mock('node:fs/promises', async (importOriginal) =>
-{
-  const actual = await importOriginal<typeof FileSystem>();
-
-  return { ...actual, realpath: vi.fn(actual.realpath) };
-});
+vi.mock('node:fs/promises', { spy: true });
 
 const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
 

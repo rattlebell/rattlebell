@@ -23,9 +23,9 @@ import {
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
-import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunError, getSpecRunResult, runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
@@ -116,7 +116,7 @@ beforeEach(() =>
 
 const annotationFile = (folder: string): string =>
 {
-  return escapeAnnotationPath(join(folder, 'src/lib.rt'));
+  return escapeWorkflowProperty(join(folder, 'src/lib.rt'));
 };
 
 const runDiffOnActions = (context: CommandContext, args: string[]): Promise<SpecBellRun> =>

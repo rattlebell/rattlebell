@@ -8,9 +8,9 @@ import type { MutantOutcome, MutateResult, ReportedMutant } from '@rattlebell/co
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
-import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunResult, runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
@@ -93,7 +93,7 @@ describe('mutateCommand', () =>
       });
     const text = await run('--plain', 'true');
     const local = await run('--plain', 'false');
-    const file = escapeAnnotationPath(join(project.projectFolderPath, SPEC_MUTATED_PATH));
+    const file = escapeWorkflowProperty(join(project.projectFolderPath, SPEC_MUTATED_PATH));
 
     expect(text.exitStatus).toBe(testCase.status);
     expect(text.stdout).toBe(local.stdout);
