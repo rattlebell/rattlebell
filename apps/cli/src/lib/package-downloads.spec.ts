@@ -1,10 +1,13 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
 
-import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
-import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { buildBytesAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { buildCiTarballPath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
@@ -127,5 +130,64 @@ describe('downloadMissingTarballs', () =>
     expect(getSpecError(await downloadMissingTarballs({ context: context, versions: [json] })).code)
       .toBe('registry-unreachable');
     expect(await context.store.has(json)).toBe(false);
+  });
+
+  describe('with the variable CI', () =>
+  {
+    const tarball = buildSpecReleaseTarball('json', { version: '1.0.0' });
+    const { version } = tarball;
+    const path = buildTarballPath(version.name, version.version);
+    const ciPath = buildCiTarballPath(version.name, version.version);
+    const servedAnswer = buildBytesAnswer(200, tarball.bytes);
+    const webPageAnswer = buildBytesAnswer(200, new TextEncoder().encode('<!doctype html>'));
+
+    it.each([
+      { title: 'the path without CI alone where it is false', ci: 'false', ciAnswer: servedAnswer, paths: [path] },
+      { title: 'the path of CI alone', ci: 'true', ciAnswer: servedAnswer, paths: [ciPath] },
+      { title: 'both after a 403', ci: 'true', ciAnswer: buildBytesAnswer(403, null), paths: [ciPath, path] },
+      { title: 'both after a 404', ci: 'true', ciAnswer: buildBytesAnswer(404, null), paths: [ciPath, path] },
+      { title: 'both after no answer', ci: 'true', ciAnswer: UNREACHABLE_ANSWER, paths: [ciPath, path] },
+      { title: 'both after a web page', ci: 'true', ciAnswer: webPageAnswer, paths: [ciPath, path] },
+    ])('asks for a tarball at $title', async (testCase) =>
+    {
+      const { context } = await createSpecRun();
+      const ciContext = { ...context, env: { CI: testCase.ci } };
+      serveSpecTarball(tarball);
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [testCase.ciAnswer]);
+
+      expect(getSpecValue(await downloadMissingTarballs({ context: ciContext, versions: [version] })))
+        .toEqual([version]);
+      expect(await context.store.has(version)).toBe(true);
+      expect(fakeRegistry.requests.map((request) => request.path)).toEqual(testCase.paths);
+    });
+
+    it('answers the same error as without it where both paths fail', async () =>
+    {
+      const { context } = await createSpecRun();
+      const ciContext = { ...context, env: { CI: 'true' } };
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [buildBytesAnswer(403, null)]);
+      fakeRegistry.answerRoute(`GET ${path}`, [buildBytesAnswer(404, null)]);
+
+      const error = getSpecError(await downloadMissingTarballs({ context: ciContext, versions: [version] }));
+
+      expect(error).toEqual(getSpecError(await downloadMissingTarballs({ context: context, versions: [version] })));
+      expect(error.message).toContain(path);
+    });
+
+    it('asks for a tarball once where the store cannot take it', async () =>
+    {
+      const storeFilePath = join(await createTemporaryFolder(), 'store');
+      await writeFile(storeFilePath, '');
+      const { context } = buildFakeRegistrySpecContext({
+        store: createPackageStore(storeFilePath),
+        env: { CI: 'true' },
+      });
+      serveSpecTarball(tarball);
+      fakeRegistry.answerRoute(`GET ${ciPath}`, [servedAnswer]);
+
+      expect(getSpecError(await downloadMissingTarballs({ context: context, versions: [version] })).code)
+        .toBe('file-system-failed');
+      expect(fakeRegistry.requests.map((request) => request.path)).toEqual([ciPath]);
+    });
   });
 });

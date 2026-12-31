@@ -6,8 +6,8 @@ import type { PackagePrograms, ProofCrate, ProofProject } from '@rattlebell/proo
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
-import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+import type { DownloadContext } from '../lib/package-downloads.ts';
 import type { CompilerCommandText } from './host.ts';
 
 import { loadSourceCrate } from '../lib/installed-packages.ts';
@@ -16,7 +16,7 @@ import { loadStoredPackage } from '../lib/stored-package.ts';
 import { formatProjectFault } from '../resolve/proof-project.ts';
 
 export type StoredProjectParams = {
-  context: Pick<CommandContext, 'registry' | 'store' | 'report' | 'offline'>;
+  context: DownloadContext;
   // Every package of the registry in the project, each once.
   versions: LockedRegistryVersion[];
   // The crates from other folders than those of the package store, such as a copy of the project.
