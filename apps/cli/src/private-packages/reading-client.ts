@@ -8,6 +8,7 @@ import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { fetchServedFile } from '@rattlebell/contract/client';
+import { toFunctionSearchWords } from '@rattlebell/contract/function-search';
 import { downloadSignedFile, loadMembersFirst } from '@rattlebell/contract/member-reading';
 import {
   formatPackageDisplayName,
@@ -407,9 +408,9 @@ export const createReadingClient = (params: ReadingClientParams): RegistryClient
   };
 
   // Whether a word of the search is the name of a private package.
-  const findPrivateSearchWord = async (query: string): Promise<BellResult<boolean>> =>
+  const findPrivateSearchWord = async (words: string[]): Promise<BellResult<boolean>> =>
   {
-    for (const word of toPackageSearchWords(query))
+    for (const word of words)
     {
       const name = packageNameSchema.safeParse(word);
 
@@ -446,7 +447,7 @@ export const createReadingClient = (params: ReadingClientParams): RegistryClient
       ...everybody.search,
       findPackages: async (request) =>
       {
-        const isPrivate = await findPrivateSearchWord(request.query);
+        const isPrivate = await findPrivateSearchWord(toPackageSearchWords(request.query));
 
         if (!isPrivate.success)
         {
@@ -456,6 +457,20 @@ export const createReadingClient = (params: ReadingClientParams): RegistryClient
         return isPrivate.value
           ? { success: true, value: { packages: [], nextCursor: null, similarPackages: [] } }
           : everybody.search.findPackages(request);
+      },
+      findFunctions: async (request) =>
+      {
+        const askedText = [request.query, request.takes, request.returns].join(' ');
+        const isPrivate = await findPrivateSearchWord(toFunctionSearchWords(askedText));
+
+        if (!isPrivate.success)
+        {
+          return isPrivate;
+        }
+
+        return isPrivate.value
+          ? { success: true, value: { functions: [], isPartial: false, nextCursor: null } }
+          : everybody.search.findFunctions(request);
       },
     },
     members: {

@@ -32,7 +32,7 @@ export const searchFunctionsTool = defineTool({
   name: 'search_functions',
   title: 'Search published functions',
   description:
-    `Find functions of published packages by the words of a contract, a name, a signature, or a documentation comment, by the type of a parameter, and by the type of the result. Use it before you write a function or choose a package, to see whether a proved one exists. It answers the ${FUNCTION_SEARCH_PAGE_SIZE} closest matches. hasMoreFunctions says whether more match; another word, a type, or \`within\` then narrows the search. It compares texts and decides nothing about what a contract implies. It does not mark a clause on raw memory, which states no fact about the arguments, so read the contract with \`bell docs\` before you rely on it.`,
+    `Find functions of public packages by the words of a contract, a name, a signature, or a documentation comment, by the type of a parameter, and by the type of the result. Use it before you write a function or choose a package, to see whether a proved one exists. It answers the ${FUNCTION_SEARCH_PAGE_SIZE} closest matches. hasMoreFunctions says whether more match; another word, a type, or \`within\` then narrows the search. It compares texts and decides nothing about what a contract implies. It does not mark a clause on raw memory, which states no fact about the arguments, so read the contract with \`bell docs\` before you rely on it.`,
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   input: {
     query: z.string().optional().describe(

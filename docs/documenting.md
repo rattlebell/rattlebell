@@ -17,7 +17,7 @@ Without an argument, `bell docs` shows the project itself. To show a package, na
 
 It proves nothing, and it runs no code of a package.
 
-To find a function when you do not know its package, search the contracts of every published package with [bell functions](/docs/finding-packages#bell-functions).
+To find a function when you do not know its package, search the contracts of every public package with [bell functions](/docs/finding-packages#bell-functions).
 
 ### Which version it shows
 
