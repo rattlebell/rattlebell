@@ -5,6 +5,7 @@ import type { BuiltCrate } from '../proof-system.ts';
 import type { ToolPath } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
+import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { buildOutsideCauseError } from './outside-cause-error.ts';
@@ -17,13 +18,12 @@ export const crateTakingToolIntegrity = integritySchema.parse('sha256-c4NRePA3/H
 
 export const CRATE_TAKING_TOOL_FILE_NAME = 'cargo_rattle.py';
 
-// The files of a crate that the steps of the crates above it and the verdict read. The tool also leaves its bodies, which
-// it builds again from the source before each verdict, and its records, which no step opens.
-const builtFileKinds = ['rti', 'rtc', 'typing', 'contracts', 'contracts.below', 'contracts.layouts'];
-
+// The files of a crate that the steps of the crates above it and the verdict read, the very ones an artifact entry has to
+// hold. The tool also leaves its bodies, which it builds again from the source before each verdict, and its records,
+// which no step opens.
 export const listBuiltFileNames = (crateName: CrateName): string[] =>
 {
-  return builtFileKinds.map((kind) => `${crateName}.${kind}`);
+  return requiredArtifactKinds.proof.map((kind) => buildArtifactFileName(crateName, kind));
 };
 
 // The cause is one that a function below names.

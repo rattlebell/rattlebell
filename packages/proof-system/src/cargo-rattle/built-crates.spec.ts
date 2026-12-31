@@ -12,10 +12,10 @@ import { buildProofToolProject } from './tool-project.ts';
 const baseFileNames = [
   'acme__base.rti',
   'acme__base.rtc',
-  'acme__base.typing',
   'acme__base.contracts',
   'acme__base.contracts.below',
   'acme__base.contracts.layouts',
+  'acme__base.typing',
 ];
 
 describe('listBuiltFileNames', () =>
@@ -114,7 +114,7 @@ describe('findBuiltFolderFault', () =>
     {
       title: 'an entry that is no regular file',
       entries: [...buildEntries(baseFileNames.slice(0, -1)), ...buildEntries(baseFileNames.slice(-1), false)],
-      fault: 'the built crate acme__base has acme__base.contracts.layouts, which is no regular file',
+      fault: 'the built crate acme__base has acme__base.typing, which is no regular file',
     },
   ])('names $title', ({ fileIntegrities, entries, fault }) =>
   {
