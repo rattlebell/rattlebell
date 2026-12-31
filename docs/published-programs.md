@@ -44,7 +44,7 @@ Without a version, `bell x` then takes the newest accepted one, whatever its age
 
 ### The fix of an advisory
 
-The version that closes a security advisory needs no `--allow-young`: `bell x`, `bell add -g`, and `bell update -g` take it however young it is, for the package and for each one below it, by [the rule of an install](/docs/dependencies#the-fix-of-a-security-advisory). Once the affected versions are yanked, `bell x` and `bell add -g` would take none of them, so the fix waits for its age there. `bell update -g` still takes it at once in place of an affected version this machine keeps. A notice on stderr names each such version with its age and the id and the severity of the advisory, and so does [the question](#the-question). Where `bell` asks nothing, as with `--yes`, the notice stands alone.
+The version that closes a security advisory needs no `--allow-young`: `bell x`, `bell add -g`, and `bell update -g` take it however young it is, for the package and for each one below it, by [the rule of an install](/docs/dependencies#the-fix-of-a-security-advisory). Once the affected versions are yanked, `bell x` and a first `bell add -g` would take none of them, so the fix waits for its age there. `bell update -g` still takes it at once in place of an affected version this machine keeps. A notice on stderr names each such version with its age and the id and the severity of the advisory, and so does [the question](#the-question). Where `bell` asks nothing, as with `--yes`, the notice stands alone.
 
 A fix that needs a young version of another package waits for it, and the command takes an affected version until then. The notice names what the fix waits for, and until when. [bell x --allow-young](#a-version-younger-than-72-hours) takes it now.
 
