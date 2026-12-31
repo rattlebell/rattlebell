@@ -32,6 +32,7 @@ import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createOtherWaySearch } from '../resolve/published-program.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { startSpecBell } from '../testing/bell-run.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
@@ -54,6 +55,8 @@ import {
 import {
   answerSpecPackage,
   buildSpecProgramFile,
+  buildSpecWaitingFixContent,
+  buildSpecYoungFixContent,
   listSpecFileRequests,
   setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
@@ -63,7 +66,9 @@ import {
 } from '../testing/published-programs.ts';
 import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { commands } from './index.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
 
@@ -475,6 +480,62 @@ Allow it to run? [y/N]`);
     Young below     @acme/io 1.0.0 (published 2 hours ago)
     Owner           acme
 `);
+  });
+
+  it.each([
+    {
+      title: 'a young fix',
+      content: buildSpecYoungFixContent(httpFile),
+      facts: `
+    Published       3 hours ago, less than the 72 hours bell waits for by default
+    Young fix       @acme/http 1.2.0, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A
+                    crafted path escapes the folder it is joined to.
+    Owner           acme
+`,
+      notice: `
+  ▲ Skips the minimum release age: @acme/http 1.2.0, published 3 hours ago, closes
+    RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.
+`,
+    },
+    {
+      title: 'a fix that waits',
+      content: buildSpecWaitingFixContent(httpFile),
+      facts: `
+    Published       31 days ago
+    Waiting fix     @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high). An install takes it
+                    together with @acme/io 1.1.0, which is too young, from
+                    2026-01-03T22:00:00.000Z, in 3 days.
+    Owner           acme
+`,
+      notice: `
+  ▲ Waits for the minimum release age: @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high). An
+    install takes it together with @acme/io 1.1.0, which is too young, from
+    2026-01-03T22:00:00.000Z, in 3 days.
+`,
+    },
+  ])('names $title, and one notice does for a person at a terminal', async ({ content, facts, notice }) =>
+  {
+    const published = await setUpSpecPublishedPackage(content);
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }));
+
+    expect(readQuestion(person, published)).toContain(facts);
+
+    const recorded = buildRecordedTerminalOutput();
+
+    await startSpecBell({
+      argv: ['x', '@acme/http'],
+      commandEntries: commands,
+      output: recorded.output,
+      screens: { stdout: null, stderr: { getColumns: () => 100, hasColors: false } },
+      buildContext: ({ report }) =>
+      {
+        return Promise.resolve({ success: true, value: { ...published.context, report: report, askPerson: null } });
+      },
+    });
+
+    expect(recorded.stderr.join('')).toContain(notice);
   });
 
   it.each([

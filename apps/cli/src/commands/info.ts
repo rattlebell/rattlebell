@@ -5,7 +5,7 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import type { PackageScoreReading } from '@rattlebell/contract/package-scores';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
-import type { ReleaseAgeSettings, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
+import type { CandidateContext, ReleaseAgeWait, SearchRoot } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -31,10 +31,11 @@ import {
 } from '@rattlebell/contract/package-document';
 import { formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
 import {
-  defaultReleaseAgeSettings,
+  buildCandidateContext,
+  findBindingReleaseAgeWait,
   findListedVersion,
-  findReleaseAgeWait,
   formatReleaseAgeWait,
+  projectlessRoot,
 } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -76,7 +77,8 @@ export type InfoResult = {
   // Only for --stats. A score names the version it measures, even for an enquiry about another version.
   stats?: PackageStats;
   // The published versions the minimum release age still holds back, by their order in the document, none of them
-  // yanked. Whether an install takes one after its wait is a matter of its platform check too.
+  // yanked and none a fix that skips that age. Whether an install takes one after its wait is a matter of its platform
+  // check too.
   tooYoung: YoungInfoVersion[];
   // Only for a call naming an exact version. A later run can still be in the queue while the version has a verdict.
   versionDetail?: { version: Version; latestCheck: CheckRun | null; };
@@ -327,8 +329,8 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
   return { kind: 'table', header: versionColumns, rows: rows };
 };
 
-// Those of the project around the command. bell info answers outside a project too, and says when it cannot read one.
-const loadReleaseAgeSettings = async (context: CommandContext): Promise<ReleaseAgeSettings> =>
+// The project around the command. bell info answers outside a project too, and says when it cannot read one.
+const loadJudgingRoot = async (context: CommandContext): Promise<SearchRoot> =>
 {
   const project = await loadProject(context.cwd);
 
@@ -346,23 +348,19 @@ const loadReleaseAgeSettings = async (context: CommandContext): Promise<ReleaseA
     });
   }
 
-  return defaultReleaseAgeSettings;
+  return projectlessRoot;
 };
 
 const listYoungVersions = (params: {
+  context: CandidateContext;
+  // Whole, since the versions around a version decide whether it waits.
   document: PackageDocument;
-  settings: ReleaseAgeSettings;
-  now: Date;
+  shownVersions: PackageVersion[];
 }): YoungInfoVersion[] =>
 {
-  return params.document.versions.filter(isVersionResolvable).flatMap((version): YoungInfoVersion[] =>
+  return params.shownVersions.filter(isVersionResolvable).flatMap((version): YoungInfoVersion[] =>
   {
-    const wait = findReleaseAgeWait({
-      settings: params.settings,
-      now: params.now,
-      name: params.document.name,
-      publishedAt: version.publishedAt,
-    });
+    const wait = findBindingReleaseAgeWait({ context: params.context, document: params.document, version: version });
 
     return wait === null ? [] : [{ version: version.version, ...wait }];
   });
@@ -547,10 +545,10 @@ export const infoCommand: Command<'info', InfoResult> = {
     }
 
     const shown = selected === null ? document.value : { ...document.value, versions: [selected] };
-    const [stats, latestCheck, settings] = await Promise.all([
+    const [stats, latestCheck, root] = await Promise.all([
       input.options.stats ? loadPackageStats(context, name) : null,
       selected === null ? null : loadLatestCheck(context, name, selected),
-      loadReleaseAgeSettings(context),
+      loadJudgingRoot(context),
     ]);
 
     return {
@@ -563,9 +561,9 @@ export const infoCommand: Command<'info', InfoResult> = {
         servesAdvisories: shown.versions.every((entry) => entry.advisories !== undefined),
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
         tooYoung: listYoungVersions({
-          document: shown,
-          settings: settings,
-          now: context.now(),
+          context: buildCandidateContext({ root: root, now: context.now() }),
+          document: document.value,
+          shownVersions: shown.versions,
         }),
       },
     };

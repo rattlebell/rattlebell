@@ -20,9 +20,10 @@ import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/nam
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { buildLatestRange, compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 import {
+  buildCandidateContext,
   findBindingAcceptanceRefusal,
+  findBindingReleaseAgeWait,
   findPlatformRefusal,
-  findReleaseAgeWait,
   formatVersionRefusal,
   hideNoVersion,
   isCombinationRefusal,
@@ -65,7 +66,7 @@ type OutdatedPackage = {
   newestOutsideRange?: Range;
   // Follows from newestReleaseAgeWait, and stays because scripts read it from the --json result.
   newestComesOfAgeAt: string | null;
-  // null when the minimum release age admits the newest version.
+  // null when the minimum release age admits the newest version, or when it skips that age to close an advisory.
   newestReleaseAgeWait: ReleaseAgeWait | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
@@ -116,6 +117,8 @@ const findNewestCombinationRefusal = (params: {
 const findOutdatedPackage = (params: {
   locked: AnsweredLockedVersion;
   manifest: ProjectManifest;
+  // The one the project has now.
+  lockfile: LockfileFormat2;
   // As bell update would write it; its compiler judges the newest version.
   planned: LockfileFormat2;
   passedOver: PassedOverPackage[];
@@ -137,11 +140,16 @@ const findOutdatedPackage = (params: {
     return { success: true, value: null };
   }
 
-  const releaseAgeWait = findReleaseAgeWait({
-    settings: params.manifest,
-    now: params.now,
-    name: name,
-    publishedAt: newest.publishedAt,
+  const compiler = params.planned.toolchain?.compiler ?? null;
+  const releaseAgeWait = findBindingReleaseAgeWait({
+    context: buildCandidateContext({
+      root: params.manifest,
+      compiler: compiler,
+      now: params.now,
+      locked: params.lockfile,
+    }),
+    document: document.value,
+    version: newest,
   });
   const override = findOwnEntry(params.manifest.overrides, name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
@@ -150,7 +158,6 @@ const findOutdatedPackage = (params: {
     typeof declared === 'string' && override === null && !isVersionSatisfying(newest.version, declared)
       ? declared
       : null;
-  const compiler = params.planned.toolchain?.compiler ?? null;
   const platformRefusal = findPlatformRefusal(newest, compiler);
 
   return {
@@ -356,6 +363,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
         return findOutdatedPackage({
           locked: locked,
           manifest: project.manifest,
+          lockfile: lockfile,
           planned: planned,
           passedOver: plan.value.passedOver,
           now: now,

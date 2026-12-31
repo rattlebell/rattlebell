@@ -42,11 +42,17 @@ import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecContentAboveIo,
+  buildSpecWaitingFixContent,
+  buildSpecYoungFixContent,
   listSpecFileRequests,
   listSpecOptionWords,
   setUpSpecPublishedPackage,
+  SPEC_WAITING_FIX_LINE,
   SPEC_YANK,
   SPEC_YOUNG_FIELDS,
+  SPEC_YOUNG_FIX_LINE,
+  specWaitingFix,
+  specYoungFix,
 } from '../testing/published-programs.ts';
 import { addGlobalCommand } from './add-global.ts';
 
@@ -97,6 +103,8 @@ describe('the commands bell add -g makes', () =>
       name: 'acme__http',
       version: '1.2.0',
       youngVersions: [],
+      youngFixes: [],
+      waitingFixes: [],
       outcome: 'added',
       commands: [
         { name: 'http', path: getSpecCommandPath(context, 'http'), origin: 'proved', integrity: httpFile.integrity },
@@ -424,6 +432,60 @@ describe('a young version with bell add -g', () =>
           `@acme/http stays at the kept version 1.2.0; \`${testCase.notice} --registry ${published.registry.url} @acme/http${testCase.versionText}\` moves it to 1.3.0`,
         ],
     );
+  });
+});
+
+describe('bell add -g of a package with a security advisory', () =>
+{
+  it.each(['@acme/http', '@acme/http@1.2.0'])('keeps the young fix of %s and names it once', async (argument) =>
+  {
+    const published = await setUpSpecPublishedPackage(buildSpecYoungFixContent(httpFile));
+    const run = await runSpecBellInContext(published.context, ['--json', 'add', '-g', '--yes', argument]);
+
+    expect(getSpecRunResult(run)).toMatchObject({
+      outcome: 'added',
+      version: '1.2.0',
+      youngVersions: [{ name: 'acme__http', version: '1.2.0', ...SPEC_YOUNG_FIELDS }],
+      youngFixes: [specYoungFix],
+      waitingFixes: [],
+    });
+    expect(run.stderr.split(SPEC_YOUNG_FIX_LINE)).toHaveLength(2);
+    expect(run.stderr).toContain(
+      `{"kind":"notice","text":"Skips the minimum release age: ${SPEC_YOUNG_FIX_LINE}"}\n`,
+    );
+  });
+
+  it('suggests no --allow-young for a young fix', async () =>
+  {
+    const bellFile = buildSpecVersionFile('bell', '1.2.0');
+    const published = await setUpSpecPublishedPackage({
+      ...buildSpecYoungFixContent(httpFile),
+      files: [bellFile, httpFile],
+    });
+    const taken = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+
+    expect(taken.fix).toContain(`\`bell x --bin bell --registry ${published.registry.url} @acme/http\``);
+    expect(taken.fix).not.toContain('--allow-young');
+  });
+
+  it('keeps the affected version while its fix waits, and names the fix in the question and one notice', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(buildSpecWaitingFixContent(httpFile));
+    const person = buildSpecPerson('y');
+    const result = getSpecValue(
+      await addSpecPrograms({
+        context: { ...published.context, askPerson: person.askPerson },
+        argument: '@acme/http',
+        yes: false,
+      }),
+    );
+
+    expect(result).toMatchObject({ version: '1.2.0', youngFixes: [], waitingFixes: [specWaitingFix] });
+    expect(person.questions).toHaveLength(1);
+    expect(person.questions[0]).toContain('Waiting fix     @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high).');
+    expect(listSpecNoticeTexts(published.reportedEvents)).toEqual([
+      `Waits for the minimum release age: ${SPEC_WAITING_FIX_LINE}`,
+    ]);
   });
 });
 

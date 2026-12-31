@@ -13,7 +13,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
-import { formatRefusedVersion, projectlessRoot } from '@rattlebell/resolver/version-refusals';
+import { formatRefusedVersion, getVersionAgeMs, projectlessRoot } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { ApprovalState, ApprovedFiles, NeededFiles, VersionToApprove } from '../lib/program-approvals.ts';
@@ -28,6 +28,7 @@ import { refuseArguments } from '../command.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
+import { formatWaitingFix, formatYoungFix } from '../output/install-report.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, getSupplyTarget } from '../resolve/published-program.ts';
 import { buildMacToolchainNotListedError, findVersionToolchain, toMacCompiler } from '../resolve/toolchain-lock.ts';
@@ -57,12 +58,37 @@ export const loadRunMachine = async (context: CommandContext): Promise<ProgramMa
 // A young version of a result, as --json lists it.
 export type TakenYoungVersion = Pick<YoungVersion, 'name' | 'version' | 'publishedAt'>;
 
+// Every version younger than the default minimum release age, a young fix too, by name.
 export const listTakenYoungVersions = (resolved: ResolvedPackage): TakenYoungVersion[] =>
 {
-  return resolved.youngVersions.map((young) =>
+  return [...resolved.youngFixes, ...resolved.youngVersions]
+    .map((young) =>
+    {
+      return { name: young.name, version: young.version, publishedAt: young.publishedAt };
+    })
+    .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+};
+
+// What the minimum release age and the advisories did to the versions of a result, as --json lists it.
+export type AdvisoryFixes = Pick<ResolvedPackage, 'youngFixes' | 'waitingFixes'>;
+
+export const getAdvisoryFixes = (resolved: ResolvedPackage): AdvisoryFixes =>
+{
+  return { youngFixes: resolved.youngFixes, waitingFixes: resolved.waitingFixes };
+};
+
+// One notice with a line for each fix, since a line can end with what a publisher wrote; none without a fix.
+export const reportAdvisoryFixes = (context: CommandContext, resolved: ResolvedPackage): void =>
+{
+  const lines = [
+    ...resolved.youngFixes.map((fix) => `Skips the minimum release age: ${formatYoungFix(fix)}`),
+    ...resolved.waitingFixes.map((fix) => `Waits for the minimum release age: ${formatWaitingFix(fix)}`),
+  ];
+
+  if (lines.length > 0)
   {
-    return { name: young.name, version: young.version, publishedAt: young.publishedAt };
-  });
+    context.report({ kind: 'notice', text: lines.join('\n') });
+  }
 };
 
 // Reads the documents of the registry alone: it asks nothing and downloads no file.
@@ -216,21 +242,15 @@ type VersionToConfirm = {
   confirmedCallText: string;
 };
 
-// Such as "3 hours ago". The clock of the registry may run ahead, and no version comes out at a time to come.
-const formatVersionAge = (publishedAt: string, now: Date): string =>
-{
-  return formatRelativeTime(Math.min(-1, Date.parse(publishedAt) - now.getTime()));
-};
-
 const listAgeFacts = (resolved: ResolvedPackage, now: Date): Fact[] =>
 {
-  const isYoung = resolved.youngVersions.some((young) => young.name === resolved.name);
+  const isYoung = listTakenYoungVersions(resolved).some((young) => young.name === resolved.name);
   const youngBelow = resolved.youngVersions.filter((young) => young.name !== resolved.name);
-  const ageText = formatVersionAge(resolved.version.publishedAt, now);
+  const ageText = formatRelativeTime(-getVersionAgeMs(resolved.version.publishedAt, now));
   const youngTexts = youngBelow.map((young) =>
   {
     return `${formatPackageVersionDisplayName(young.name, young.version)} (published ${
-      formatVersionAge(young.publishedAt, now)
+      formatRelativeTime(-getVersionAgeMs(young.publishedAt, now))
     })`;
   });
 
@@ -242,6 +262,8 @@ const listAgeFacts = (resolved: ResolvedPackage, now: Date): Fact[] =>
         : ageText,
     ],
     ...(youngTexts.length === 0 ? [] : [['Young below', formatShortList(youngTexts)] satisfies Fact]),
+    ...resolved.youngFixes.map((fix): Fact => ['Young fix', formatYoungFix(fix)]),
+    ...resolved.waitingFixes.map((fix): Fact => ['Waiting fix', formatWaitingFix(fix)]),
   ];
 };
 
@@ -680,13 +702,17 @@ export const preparePublishedPrograms = async (
   };
 };
 
-// No byte of a program or of its source comes before the answer.
+// No byte of a program or of its source comes before the answer. The notice of the fixes stands also where there is
+// nothing to bring, such as for a kept version whose fix still waits.
 export const bringPreparedPrograms = async (
   params: Omit<ProgramsToPrepare, 'names' | 'wantedTarget'> & ProgramConfirmation & {
+    // null where the machine holds every program already.
     prepared: PreparedPrograms | null;
   },
 ): Promise<BellResult<ReadyProgram[]>> =>
 {
+  reportAdvisoryFixes(params.context, params.loaded.resolved);
+
   if (params.prepared === null)
   {
     return { success: true, value: [] };

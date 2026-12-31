@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { SpecProgramSet, SpecWithheldProgramCause } from '@rattlebell/contract/package-document.fixtures';
+import type {
+  SpecPackageVersionParams,
+  SpecProgramSet,
+  SpecWithheldProgramCause,
+} from '@rattlebell/contract/package-document.fixtures';
 
 import type { ResolvedPackage } from './published-package.ts';
 import type { ProgramMachine, ProgramSupply } from './published-program.ts';
@@ -14,6 +18,7 @@ import {
   buildSpecPackageVersion,
   buildSpecProgramCheck,
   buildSpecServedProgram,
+  buildSpecVersionAdvisory,
   buildSpecWithheldProgram,
 } from '@rattlebell/contract/package-document.fixtures';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
@@ -54,17 +59,24 @@ const idleMachine: ProgramMachine = {
 const resolveWithPrograms = async (
   programs: SpecProgramSet['programs'] | null,
   publishedAt: string = '2026-01-01T00:00:00.000Z',
+  olderVersions: Omit<SpecPackageVersionParams, 'name'>[] = [],
 ): Promise<ResolvedPackage> =>
 {
   const document = buildSpecPackageDocumentFromVersions({
     name: 'acme__http',
-    versions: [buildSpecPackageVersion({
-      name: 'acme__http',
-      version: '1.2.0',
-      integrity: `sha256-${'A'.repeat(43)}=`,
-      publishedAt: publishedAt,
-      platform: programs === null ? 'accepted' : [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
-    })],
+    versions: [
+      ...olderVersions.map((version) =>
+      {
+        return buildSpecPackageVersion({ publishedAt: '2026-01-01T00:00:00.000Z', ...version, name: 'acme__http' });
+      }),
+      buildSpecPackageVersion({
+        name: 'acme__http',
+        version: '1.2.0',
+        integrity: `sha256-${'A'.repeat(43)}=`,
+        publishedAt: publishedAt,
+        platform: programs === null ? 'accepted' : [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
+      }),
+    ],
   });
 
   return getSpecValue(
@@ -284,6 +296,17 @@ describe('listPublishedProgramNames', () =>
     expect(error.fix).toContain(
       'Use a library in a project, with `bell add --allow-young --registry https://r.test @acme/http`.',
     );
+  });
+
+  it('names the add without --allow-young for a library that is young and closes an advisory', async () =>
+  {
+    const resolved = await resolveWithPrograms(null, '2026-05-31T19:00:00.000Z', [
+      { version: '1.1.0', advisories: [buildSpecVersionAdvisory()] },
+    ]);
+    const error = getSpecError(listPublishedProgramNames({ resolved: resolved, registry: null }));
+
+    expect(resolved).toMatchObject({ youngFixes: [{ version: '1.2.0' }], youngVersions: [] });
+    expect(error.fix).toContain('Use a library in a project, with `bell add @acme/http`.');
   });
 
   it('asks for a newer bell where the set holds no program this one knows', async () =>

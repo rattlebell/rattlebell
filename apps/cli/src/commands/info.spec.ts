@@ -35,6 +35,7 @@ import {
   SPEC_LOGIN_CALL,
 } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
 
@@ -358,6 +359,40 @@ describe('bell info', () =>
     expect(run.outcome).toMatchObject({ success: true, value: { tooYoung: [youngVersion] } });
     expect(run.noticeTexts).toHaveLength(1);
     expect(run.noticeTexts[0]).toContain('The minimum release age counts as 72 hours here, the default.');
+  });
+
+  it.each([
+    {
+      title: 'the version behind a young fix alone',
+      argument: 'acme__file_path',
+      fixAdvisories: [],
+      tooYoung: ['1.0.2'],
+    },
+    { title: 'no young fix a call names', argument: 'acme__file_path@1.0.1', fixAdvisories: [], tooYoung: [] },
+    {
+      title: 'every young version where the registry sends no word on advisories',
+      argument: 'acme__file_path',
+      fixAdvisories: null,
+      tooYoung: ['1.0.1', '1.0.2'],
+    },
+  ])('lists $title as too young', async ({ argument, fixAdvisories, tooYoung }) =>
+  {
+    const affected = buildSpecAgedPackageDocument({
+      name: 'acme__file_path',
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      versions: [
+        { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+        { version: '1.0.1', hoursAgo: 3, advisories: fixAdvisories },
+        { version: '1.0.2', hoursAgo: 2, advisories: fixAdvisories },
+      ],
+    });
+    const run = await runInfo([argument], [
+      Response.json(affected),
+      Response.json(downloads),
+      Response.json({ ...latest, version: '1.0.1' }),
+    ]);
+
+    expect(getSpecValue(run.outcome).tooYoung.map(({ version }) => version)).toEqual(tooYoung);
   });
 
   it('lists no yanked and no unpublished version as too young', async () =>

@@ -10,6 +10,7 @@ import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } 
 import type { Block } from '../output/blocks.ts';
 import type { LocalBuild, PlannedCommand } from './keep-programs.ts';
 import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-updates.ts';
+import type { AdvisoryFixes } from './published-program.ts';
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { buildAside, buildStatus, parseProse } from '../output/blocks.ts';
@@ -30,9 +31,10 @@ import {
   planKeptPackageUpdates,
   UPDATE_COMMAND_TEXT,
 } from './kept-package-updates.ts';
+import { getAdvisoryFixes, reportAdvisoryFixes } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
 
-type GlobalUpdateUpdated = LocalBuild & {
+type GlobalUpdateUpdated = LocalBuild & AdvisoryFixes & {
   outcome: 'updated';
   name: PackageName;
   previousVersion: Version;
@@ -41,7 +43,7 @@ type GlobalUpdateUpdated = LocalBuild & {
   removedCommands: ProgramName[];
 };
 
-type GlobalUpdateUnchanged = {
+type GlobalUpdateUnchanged = AdvisoryFixes & {
   outcome: 'unchanged';
   name: PackageName;
   version: Version;
@@ -124,6 +126,7 @@ const updateKeptPackage = async (
   }
 
   const { name, version, commands } = outcome.value.keptPackage;
+  const fixes = getAdvisoryFixes(update.value.loaded.resolved);
 
   return {
     success: true,
@@ -134,10 +137,11 @@ const updateKeptPackage = async (
         name: name,
         previousVersion: keptPackage.version,
         version: version,
+        ...fixes,
         commands: commands,
         removedCommands: outcome.value.removedCommands,
       }
-      : { outcome: 'unchanged', name: name, version: version, commands: commands },
+      : { outcome: 'unchanged', name: name, version: version, ...fixes, commands: commands },
   };
 };
 
@@ -200,6 +204,7 @@ const toForeseenUpdate = (planned: PlannedUpdate): ForeseenGlobalUpdate =>
 
   const { keptPackage, loaded, plan, foreseen } = planned;
   const { version } = loaded.resolved.version;
+  const fixes = getAdvisoryFixes(loaded.resolved);
 
   return plan.isChanged
     ? {
@@ -207,12 +212,13 @@ const toForeseenUpdate = (planned: PlannedUpdate): ForeseenGlobalUpdate =>
       name: keptPackage.name,
       previousVersion: keptPackage.version,
       version: version,
+      ...fixes,
       ...foreseen.localBuild,
       commands: foreseen.commands,
       removedCommands: foreseen.removedCommands,
       needsConfirmation: plan.needsConfirmation,
     }
-    : { outcome: 'unchanged', name: keptPackage.name, version: version, commands: foreseen.commands };
+    : { outcome: 'unchanged', name: keptPackage.name, version: version, ...fixes, commands: foreseen.commands };
 };
 
 const foreseeUpdates = async (
@@ -227,7 +233,15 @@ const foreseeUpdates = async (
     return planned;
   }
 
-  for (const leftPath of planned.value.flatMap((update) => update.kind === 'ready' ? update.foreseen.leftPaths : []))
+  const ready = planned.value.filter((update) => update.kind === 'ready');
+
+  // A dry run brings no program, so no other code names the fixes.
+  for (const update of ready)
+  {
+    reportAdvisoryFixes(run.context, update.loaded.resolved);
+  }
+
+  for (const leftPath of ready.flatMap((update) => update.foreseen.leftPaths))
   {
     run.context.report({
       kind: 'notice',
