@@ -8,7 +8,9 @@ This page explains what the score of a package says, what each level behind it m
 
 The registry scores the newest version the platform accepted. While a newer version waits for its check, or when the platform did not accept it, the score stays that of the older one.
 
-The public functions count, since they are what another package calls. The methods you write by hand for a trait, such as `add` in `impl Add for Money`, count in four of [the dimensions](#the-dimensions), where they can lower the score and never raise it; what a derive writes does not count. Two kinds of packages have no score, which is not the same as the score 0:
+The public functions count, since they are what another package calls. The methods you write by hand for a trait, such as `add` in `impl Add for Money`, count in four of [the dimensions](#the-dimensions), where they can lower the score and never raise it; what a derive writes does not count. A public law of the package, one that another package can use and that rests on no axiom, counts as part of what its contracts tell.
+
+Two kinds of packages have no score, which is not the same as the score 0:
 
 - a package without a public function, such as a program, since it has nothing to describe;
 - a package without an accepted version, or whose accepted version the registry has not measured yet.
@@ -85,7 +87,6 @@ A dimension asks one question of each public function. Never panics, Terminates,
 - **Terminates**: every call comes to an end. To get better, prove for each loop and each recursion that something gets smaller with every step.
 - **Every input**: the function takes every value its types allow, and asks nothing more of its caller. To get better, handle the special case inside the function, or take a type that cannot hold it.
 - **No I/O**: the function reads and writes nothing outside the program, such as a file, the network, or the clock. To get better, take what you would read as a parameter, and leave the reading to the caller.
-- **No effects**: the function leaves nothing behind but its result. It is shown for your information and does not count in the score, since many good functions exist for their effect.
 
 ### What a function answers
 

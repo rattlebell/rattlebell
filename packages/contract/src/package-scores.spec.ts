@@ -29,6 +29,20 @@ describe('packageScoreReadingSchema', () =>
     expect(packageScoreReadingSchema.parse(reading)).toEqual(reading);
   });
 
+  it('passes over a dimension it does not know, such as one the registry no longer asks for', () =>
+  {
+    const reading = {
+      ...scoredReading,
+      dimensions: [
+        { dimension: 'no-effects', level: 'good' },
+        { dimension: 'never-sleeps', level: 'deep' },
+        ...scoredReading.dimensions,
+      ],
+    };
+
+    expect(packageScoreReadingSchema.parse(reading)).toEqual(scoredReading);
+  });
+
   it.each([0, 100])('takes the score %d', (score) =>
   {
     expect(packageScoreReadingSchema.safeParse({ ...scoredReading, score: score }).success).toBe(true);
@@ -41,7 +55,6 @@ describe('packageScoreReadingSchema', () =>
 
   it.each([
     { dimensions: [{ dimension: 'never-panics', level: 'excellent' }] },
-    { dimensions: [{ dimension: 'never-sleeps', level: 'good' }] },
     { contractCoverage: 'stable' },
     { trustBase: 'good' },
     { misleadingContracts: 'nothing-assumed' },

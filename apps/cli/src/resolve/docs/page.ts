@@ -80,7 +80,6 @@ const claimTexts: Record<ScoredDimension, string> = {
   'terminates': 'it always ends',
   'every-input': 'it takes every input its types allow',
   'no-io': 'it does no IO',
-  'no-effects': 'it leaves nothing behind but its result',
   'result-described': 'its contract says something about the result',
   'result-determined': 'its contract leaves one possible result for each input',
   'errors-determined': 'its contract says for which inputs it fails, and with which error',

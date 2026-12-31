@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { buildKnownListSchema } from './known-values.ts';
 import { versionSchema } from './versions.ts';
 
 // What a client learns of the score of a package: one number, and a level for each part of it. The registry keeps the
@@ -10,15 +11,13 @@ export const packageScoreSchema = z.number().int().min(0).max(100);
 // In tenths of a point, so 874 is a score of 87.4. The score beside it is its whole part, for a bell that reads no tenths.
 export const packageScoreTenthsSchema = z.number().int().min(0).max(1000);
 
-// What a function can prove about itself in its contract. Each list of this file is closed: a client refuses a value it
-// does not know. Only a contracts document as the registry serves it leaves out a finding with an unknown claim instead.
+// What a function can prove about itself in its contract. Each reading passes over a name it does not know, so this list
+// can change while an older bell is out.
 export const scoredDimensions = [
   'never-panics',
   'terminates',
   'every-input',
   'no-io',
-  // Shown beside the others, and the one that does not count in the score.
-  'no-effects',
   'result-described',
   'result-determined',
   'errors-determined',
@@ -29,6 +28,7 @@ export const scoredDimensionSchema = z.enum(scoredDimensions);
 
 export type ScoredDimension = z.infer<typeof scoredDimensionSchema>;
 
+// The lists of levels from here on are closed: a reader refuses a level it does not know.
 // undecided: Rattle proved neither the claim nor its opposite, which leaves the proof of the package as it is.
 // almost-perfect ends at 99 of 100, so perfect says that no function is left out.
 export const scoreLevels = ['missing', 'undecided', 'weak', 'partial', 'good', 'almost-perfect', 'perfect'] as const;
@@ -57,6 +57,8 @@ const stabilityLevelSchema = z.enum(stabilityLevels);
 
 export type StabilityLevel = z.infer<typeof stabilityLevelSchema>;
 
+const dimensionLevelSchema = z.object({ dimension: scoredDimensionSchema, level: scoreLevelSchema });
+
 export const packageScoreReadingSchema = z.discriminatedUnion('state', [
   z.object({
     state: z.literal('scored'),
@@ -65,8 +67,12 @@ export const packageScoreReadingSchema = z.discriminatedUnion('state', [
     score: packageScoreSchema,
     scoreTenths: packageScoreTenthsSchema,
     measuredAt: z.iso.datetime(),
-    // Without a dimension that asks of no function of the package, such as errors-determined where none can fail.
-    dimensions: z.array(z.object({ dimension: scoredDimensionSchema, level: scoreLevelSchema })),
+    // Without a dimension that asks of no function of the package, such as errors-determined where none can fail, and
+    // without the ones this reader does not know.
+    dimensions: buildKnownListSchema({
+      entry: dimensionLevelSchema,
+      marker: dimensionLevelSchema.pick({ dimension: true }),
+    }),
     contractCoverage: scoreLevelSchema,
     trustBase: trustBaseLevelSchema,
     misleadingContracts: misleadingContractsLevelSchema,

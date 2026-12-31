@@ -201,7 +201,7 @@ Five fields say more about the contract. They repeat what the sources say, so `i
 
 The claims are the questions that [the dimensions](/docs/package-scores#the-dimensions) of a package ask of its functions, though not every question of every function:
 
-- on how it behaves: `never-panics`, `terminates`, `every-input`, `no-io`, and `no-effects`;
+- on how it behaves: `never-panics`, `terminates`, `every-input`, and `no-io`;
 - on what it answers: `result-described`, `result-determined`, `errors-determined`, and `mutation-determined`.
 
 A refuted claim is no fault. In the example above, `every-input` is refuted because `half` asks its caller for a length of at most 100.

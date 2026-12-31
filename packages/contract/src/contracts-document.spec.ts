@@ -131,15 +131,16 @@ describe('contractsDocumentSchema', () =>
     });
   });
 
-  it('drops what a newer registry says and it does not know', () =>
+  it('drops what a newer or an older registry says and it does not know, as the reading of the route does', () =>
   {
-    const newerDocument = {
+    const servedDocument = {
       ...publishedDocument,
       downloads: 12,
       functions: [{
         ...insertFunction,
         findings: [
           { claim: 'never-sleeps', state: 'proved' },
+          { claim: 'no-effects', state: 'proved' },
           { claim: 'terminates', state: 'assumed' },
           ...findings,
         ],
@@ -147,7 +148,9 @@ describe('contractsDocumentSchema', () =>
       types: [{ path: 'acme__sets::Bits', kind: 'union' }, setType, errorType],
     };
 
-    expect(contractsDocumentSchema.parse(newerDocument)).toEqual(publishedDocument);
+    expect(contractsDocumentSchema.parse(servedDocument)).toEqual(publishedDocument);
+    expect(contractsDocumentReadingSchema.parse({ state: 'available', ...servedDocument }))
+      .toEqual({ state: 'available', ...publishedDocument });
   });
 });
 
