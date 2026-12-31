@@ -97,13 +97,15 @@ const describeDetail = (change: ContractChange): ChangeDetailText =>
         after: null,
       };
     case 'generics-renamed':
+    {
+      const renameTexts = detail.renames.map((rename) => `${rename.before} to ${rename.after}`);
+
       return {
-        text: `renames its parameters, ${
-          detail.renames.map((rename) => `${rename.before} to ${rename.after}`).join(', ')
-        }`,
+        text: `renames its parameters, ${renameTexts.join(', ')}`,
         before: detail.pathBefore === change.path ? null : detail.pathBefore,
         after: null,
       };
+    }
     case 'part-added':
       return { text: `new ${formatPart(detail.part)}`, before: null, after: detail.after };
     case 'part-removed':

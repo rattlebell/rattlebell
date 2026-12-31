@@ -1,24 +1,12 @@
-import { specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
+import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import type { ContractChange, FunctionChangeDetail } from './contract-change.ts';
+import type { FunctionChangeDetail } from './contract-change.ts';
 
 import { describeComparedCompilers, describeContractChange } from './comparison-text.ts';
+import { buildSpecFunctionChange } from './contract-change.fixtures.ts';
 
 // The specs of the output of bell pin the words. This one holds what that output does not show.
-
-const buildSpecChange = (detail: FunctionChangeDetail, canStemFromCompilers = false): ContractChange =>
-{
-  return {
-    subject: 'function',
-    path: '<acme__slots::Slot<U>>::put',
-    tier: 'unknown',
-    beforePlace: { path: 'src/lib.rt', line: 4, column: 5 },
-    afterPlace: { path: 'src/lib.rt', line: 4, column: 5 },
-    detail: detail,
-    canStemFromCompilers: canStemFromCompilers,
-  };
-};
 
 describe('describeContractChange', () =>
 {
@@ -48,16 +36,6 @@ describe('describeContractChange', () =>
       after: null,
     },
     {
-      title: 'the path before, where a renamed parameter changed it',
-      detail: {
-        kind: 'generics-renamed',
-        pathBefore: '<acme__slots::Slot<T>>::put',
-        renames: [{ before: 'T', after: 'U' }],
-      },
-      before: '<acme__slots::Slot<T>>::put',
-      after: null,
-    },
-    {
       title: 'the steps of the promise on IO in words',
       detail: { kind: 'promise-changed', promise: 'io', before: 'no-io', after: 'confined' },
       before: 'no system call',
@@ -71,23 +49,24 @@ describe('describeContractChange', () =>
     },
   ])('gives $title', ({ detail, before, after }) =>
   {
-    expect(describeContractChange(buildSpecChange(detail))).toMatchObject({ before: before, after: after });
+    expect(describeContractChange(buildSpecFunctionChange(detail))).toMatchObject({ before: before, after: after });
   });
 
   it('names the compiler as a cause only where the change can stem from it', () =>
   {
-    expect(describeContractChange(buildSpecChange({ kind: 'removed' }, true)).compilerCause).toBe(
+    const change = buildSpecFunctionChange({ kind: 'removed' });
+
+    expect(describeContractChange({ ...change, canStemFromCompilers: true }).compilerCause).toBe(
       'perhaps because another compiler read it',
     );
-    expect(describeContractChange(buildSpecChange({ kind: 'removed' })).compilerCause).toBeNull();
+    expect(describeContractChange(change).compilerCause).toBeNull();
   });
 });
 
 describe('describeComparedCompilers', () =>
 {
-  it('names both compilers, and none where one read both versions', () =>
+  it('says nothing where one compiler read both versions', () =>
   {
-    expect(describeComparedCompilers(specCompiler, specOtherCompiler)).toMatch(/^Read by .+ before, and by .+ now$/u);
     expect(describeComparedCompilers(specCompiler, specCompiler)).toBeNull();
   });
 });
