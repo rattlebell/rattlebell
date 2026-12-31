@@ -20,6 +20,7 @@ import {
   buildPlatformCheckArtifactEntryKey,
   buildPlatformCheckArtifactKey,
   parseArtifactEntry,
+  sumSizeBytes,
 } from './artifact-entry.ts';
 import { platformCheckCallerIdSchema, platformCheckResultFolderSchema } from './checks.ts';
 import {
@@ -386,7 +387,7 @@ describe('parseArtifactEntry', () =>
     ] as const,
   )('takes $form artifacts up to the bound of their sum', ({ form, maxBytes, message }) =>
   {
-    const heldBytes = specArtifactEntry.artifacts.reduce((sum, artifact) => sum + artifact[form].sizeBytes, 0);
+    const heldBytes = sumSizeBytes(specArtifactEntry.artifacts, form);
     const buildSizedDocument = (sumBytes: number): unknown =>
     {
       return buildDocumentWithArtifact({

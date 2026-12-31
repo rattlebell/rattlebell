@@ -3,6 +3,8 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 
+import type { CheckerCommandRun } from './checker/user.ts';
+
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { buildBoundedListSchema } from '@rattlebell/contract/bounded-collections';
@@ -115,10 +117,7 @@ export type CrateList = {
 };
 
 // What stands of a command that ran as the checker user, after every process of that user was told to end.
-export type ConfinedRun = {
-  end: ChildProcessOutcome;
-  // null where it printed more than the runner reads.
-  stdoutLines: string[] | null;
+export type ConfinedRun = CheckerCommandRun & {
   processesEnd: ChildProcessOutcome;
 };
 

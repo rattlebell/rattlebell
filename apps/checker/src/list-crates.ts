@@ -3,7 +3,7 @@ import type { ProofCrate } from '@rattlebell/proof-system/proof-system';
 
 import type { CrateList } from './prover-job.ts';
 
-import { mkdtempDisposable, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,9 +39,9 @@ const loadCrateList = async (jobFilePath: string): Promise<Result<CrateList, str
 {
   const job = proverJobSchema.parse(JSON.parse(await readFile(jobFilePath, 'utf8')));
 
-  // Never the work folder of the job, which the prover process needs empty.
-  await using folder = await mkdtempDisposable(join(tmpdir(), 'crate-list-'));
-  const project = await loadJobProject(job, folder.path);
+  // Never the work folder of the job, which the prover process needs empty. The runner clears the temporary folder, since
+  // a timeout can end this process at any point.
+  const project = await loadJobProject(job, await mkdtemp(join(tmpdir(), 'crate-list-')));
 
   if (!project.success)
   {

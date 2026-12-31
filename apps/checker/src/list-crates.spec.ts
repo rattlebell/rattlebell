@@ -24,8 +24,8 @@ type SpecListing = {
   end: ChildProcessOutcome;
   stdoutLines: string[];
   stderrLines: string[];
-  // What the command left in the two folders it could write to.
-  leftNames: string[];
+  // What the command left in the work folder, which the prover process needs empty.
+  workNames: string[];
 };
 
 // Starts the command as the runner does, with a temporary folder of its own.
@@ -57,19 +57,18 @@ const listSpecCrates = async (
     },
     timeout: { afterMs: 20_000, graceMs: 1000 },
   });
-  const temporaryNames = options.hasTemporaryFolder ? await readdir(temporaryFolderPath) : [];
 
   return {
     end: end,
     stdoutLines: lines.stdout,
     stderrLines: lines.stderr,
-    leftNames: [...temporaryNames, ...await readdir(job.workFolderPath)],
+    workNames: await readdir(job.workFolderPath),
   };
 };
 
 describe('list-crates', () =>
 {
-  it('prints one line with every crate of each package, the version under check last, and leaves no file', async () =>
+  it('prints one line with every crate of each package, the version under check last, and leaves the work folder empty', async () =>
   {
     const text = buildCheckedPackage({
       name: textName,
@@ -95,7 +94,7 @@ describe('list-crates', () =>
     });
     const listing = await listSpecCrates([parser, text]);
 
-    expect(listing).toMatchObject({ end: { kind: 'exited', exitCode: 0 }, stderrLines: [], leftNames: [] });
+    expect(listing).toMatchObject({ end: { kind: 'exited', exitCode: 0 }, stderrLines: [], workNames: [] });
     expect(listing.stdoutLines.map(parseCrateList)).toEqual([
       {
         success: true,
@@ -147,7 +146,7 @@ describe('list-crates', () =>
       end: { kind: 'exited', exitCode: 1 },
       stdoutLines: [],
       stderrLines: [expect.stringMatching(testCase.line)],
-      leftNames: [],
+      workNames: [],
     });
   });
 

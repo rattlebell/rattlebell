@@ -1,4 +1,4 @@
-import type { ArtifactEntry, ArtifactEntryFault } from '@rattlebell/contract/artifact-entry';
+import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
 import type { Result } from '@rattlebell/contract/errors';
 import type { SizedIntegrity } from '@rattlebell/contract/versions';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
@@ -18,6 +18,7 @@ import {
   buildPlatformCheckArtifactKey,
   parseArtifactEntry,
 } from '@rattlebell/contract/artifact-entry';
+import { collectEachResult } from '@rattlebell/contract/errors';
 
 import { packArtifacts } from './pack-artifacts.ts';
 
@@ -28,21 +29,6 @@ type SaveArtifactEntryParams = {
   storage: Pick<PlatformCheckStorage, 'saveObject'>;
   // Aborts once the time of the entry ran out.
   signal: AbortSignal;
-};
-
-const formatEntryFault = (fault: ArtifactEntryFault): string =>
-{
-  switch (fault.kind)
-  {
-    case 'unknown':
-      return 'it has a form this checker does not know';
-    case 'incomplete':
-      return `it lacks ${
-        fault.missingArtifacts.map((artifact) => buildArtifactFileName(artifact.crateName, artifact.kind)).join(', ')
-      }`;
-    case 'malformed':
-      return fault.message;
-  }
 };
 
 const buildEntryText = (plan: ArtifactEntryPlan, packedArtifacts: PackedArtifact[]): Result<string, string> =>
@@ -59,13 +45,18 @@ const buildEntryText = (plan: ArtifactEntryPlan, packedArtifacts: PackedArtifact
 
   return parsed.success
     ? { success: true, value: text }
-    : { success: false, error: `the document of the entry is not valid: ${formatEntryFault(parsed.error)}` };
+    : {
+      success: false,
+      error: `the document of the entry is not valid: ${
+        parsed.error.kind === 'malformed' ? parsed.error.message : parsed.error.kind
+      }`,
+    };
 };
 
 const savePackedArtifact = async (
   params: Pick<SaveArtifactEntryParams, 'storage' | 'signal'>,
   packed: PackedArtifact,
-): Promise<string | null> =>
+): Promise<Result<null, string>> =>
 {
   const { crateName, kind } = packed.artifact;
   const saved = await params.storage.saveObject({
@@ -74,7 +65,9 @@ const savePackedArtifact = async (
     contentType: 'application/zstd',
   }, params.signal);
 
-  return saved.success ? null : `${buildArtifactFileName(crateName, kind)} could not be saved: ${saved.error}`;
+  return saved.success
+    ? saved
+    : { success: false, error: `${buildArtifactFileName(crateName, kind)} could not be saved: ${saved.error}` };
 };
 
 const packAndSaveEntry = async (params: SaveArtifactEntryParams): Promise<Result<SizedIntegrity, string>> =>
@@ -101,14 +94,11 @@ const packAndSaveEntry = async (params: SaveArtifactEntryParams): Promise<Result
     return entryText;
   }
 
-  for (const packed of packedArtifacts.value)
-  {
-    const fault = await savePackedArtifact(params, packed);
+  const saves = await collectEachResult(packedArtifacts.value, (packed) => savePackedArtifact(params, packed));
 
-    if (fault !== null)
-    {
-      return { success: false, error: fault };
-    }
+  if (!saves.success)
+  {
+    return saves;
   }
 
   const entryBytes = Buffer.from(entryText.value);

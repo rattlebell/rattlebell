@@ -43,10 +43,10 @@ describe('getCrateListTimeout', () =>
 {
   it.each([
     { msLeft: 3_570_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
-    { msLeft: 12_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
-    { msLeft: 11_999, timeout: { afterMs: 9999, graceMs: 2000 } },
-    { msLeft: 2001, timeout: { afterMs: 1, graceMs: 2000 } },
-    { msLeft: 2000, timeout: null },
+    { msLeft: 60_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
+    { msLeft: 59_999, timeout: null },
+    { msLeft: 12_000, timeout: null },
+    { msLeft: 2001, timeout: null },
     { msLeft: -1, timeout: null },
   ])('answers $timeout for $msLeft ms left before the hard stop', ({ msLeft, timeout }) =>
   {

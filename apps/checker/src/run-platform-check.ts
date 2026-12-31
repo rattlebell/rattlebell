@@ -22,7 +22,7 @@ import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { buildPlatformCheckProgramKey, buildPlatformCheckResultKey } from '@rattlebell/contract/checks';
 import { createRegistryClient } from '@rattlebell/contract/client';
-import { collectResults } from '@rattlebell/contract/errors';
+import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
@@ -34,7 +34,12 @@ import { saveArtifactEntry } from './artifact-entry/save-artifact-entry.ts';
 import { getArtifactEntryMs, getCheckDeadlines, getCrateListTimeout, getProverTimeout } from './check/deadline.ts';
 import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
-import { buildCheckerHomePaths, createCheckerFolders, runAsCheckerUser } from './checker/user.ts';
+import {
+  buildCheckerHomePaths,
+  clearCheckerTemporaryFolder,
+  createCheckerFolders,
+  runAsCheckerUser,
+} from './checker/user.ts';
 import { formatErrorCause } from './error-cause.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { createMemberPackageSource } from './member-package-source.ts';
@@ -59,9 +64,9 @@ type PlatformCheckRunParams = {
   storage: PlatformCheckStorage;
   fetch: typeof fetch;
   checkerUser: CheckerUser;
-  // The PATH of the prover process.
+  // The PATH of a process of the checker user.
   pathVariable: string;
-  // What starts this program again; the words of its command prove follow.
+  // What starts this program again; the words of one of its commands, list-crates or prove, follow.
   programCommand: string[];
   toolchainsFolderPath: string;
   bellVersion: Version;
@@ -147,32 +152,28 @@ const spoolTarball = async (version: CheckedVersion, tarballFilePath: string): P
   return spooled.success ? null : `${tarballText} is not the listed one: ${spooled.error.message}`;
 };
 
-const spoolTarballs = async (
+const spoolTarballs = (
   versions: CheckedVersion[],
   tarballsFolderPath: string,
 ): Promise<Result<ProverJob['packages'], string>> =>
 {
-  const packages: ProverJob['packages'] = [];
-
-  for (const version of versions)
+  return collectEachResult(versions, async (version): Promise<Result<ProverJob['packages'][number], string>> =>
   {
     const tarballFilePath = join(tarballsFolderPath, `${version.name}.tgz`);
     const fault = await spoolTarball(version, tarballFilePath);
 
-    if (fault !== null)
-    {
-      return { success: false, error: fault };
-    }
-
-    packages.push({
-      name: version.name,
-      version: version.version,
-      integrity: version.integrity,
-      tarballFilePath: tarballFilePath,
-    });
-  }
-
-  return { success: true, value: packages };
+    return fault === null
+      ? {
+        success: true,
+        value: {
+          name: version.name,
+          version: version.version,
+          integrity: version.integrity,
+          tarballFilePath: tarballFilePath,
+        },
+      }
+      : { success: false, error: fault };
+  });
 };
 
 // Puts into the home of the checker user what the prover process reads, the verified tarballs and its job, which belong
@@ -271,6 +272,8 @@ const attemptEntry = async <T>(
 
 type EntryPlanning = Result<ArtifactEntryPlan, ConfinedRunFault>;
 
+const NO_ENTRY_TIME_REASON = 'the hard stop leaves the entry no time';
+
 // The plan stands before the prover process starts, so nothing that process writes reaches the key.
 const planEntry = async (check: ListedCheck, versions: CheckedVersion[]): Promise<EntryPlanning> =>
 {
@@ -278,12 +281,31 @@ const planEntry = async (check: ListedCheck, versions: CheckedVersion[]): Promis
 
   if (timeout === null)
   {
-    return { success: false, error: { kind: 'timed-out', reason: 'the hard stop leaves the crate list no time' } };
+    return { success: false, error: { kind: 'timed-out', reason: NO_ENTRY_TIME_REASON } };
   }
 
   const line = readCrateListLine(
     await runConfined({ check: check, commandName: 'list-crates', timeout: timeout }),
   );
+
+  if (!line.success && line.error.kind === 'processes-live-on')
+  {
+    return line;
+  }
+
+  // Whatever the end of the list was, so the proof has the room on the disk that the unpacked packages took.
+  const cleared = await attemptEntry(() => clearCheckerTemporaryFolder(check.run.checkerUser));
+
+  if (!cleared.success)
+  {
+    return {
+      success: false,
+      error: {
+        kind: 'failed',
+        reason: line.success ? cleared.error : `${line.error.reason}, and ${cleared.error}`,
+      },
+    };
+  }
 
   if (!line.success)
   {
@@ -472,7 +494,7 @@ const saveEntryFiles = (
 
   if (entryMs === null)
   {
-    return { success: false, error: 'the hard stop leaves the entry no time' };
+    return { success: false, error: NO_ENTRY_TIME_REASON };
   }
 
   return saveArtifactEntry({

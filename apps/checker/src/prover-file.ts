@@ -6,47 +6,36 @@ import { constants, open } from 'node:fs/promises';
 
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
-type ProverFileFaultMissing = {
-  kind: 'missing';
-};
-
-type ProverFileFaultTooLarge = {
-  kind: 'too-large';
-  sizeBytes: number;
+export type ProverFileFault = {
+  kind: 'missing' | 'unusable';
   reason: string;
 };
 
-type ProverFileFaultUnusable = {
-  kind: 'unusable';
-  reason: string;
-};
-
-export type ProverFileFault = ProverFileFaultMissing | ProverFileFaultTooLarge | ProverFileFaultUnusable;
-
-const findFileFault = (stats: Stats, ownerUid: number, maxBytes: number): ProverFileFault | null =>
+const findFileFault = (params: {
+  stats: Stats;
+  ownerUid: number;
+  minBytes: number;
+  maxBytes: number;
+}): string | null =>
 {
-  if (!stats.isFile())
+  if (!params.stats.isFile())
   {
-    return { kind: 'unusable', reason: 'it is no regular file' };
+    return 'it is no regular file';
   }
 
-  if (stats.uid !== ownerUid)
+  if (params.stats.uid !== params.ownerUid)
   {
-    return { kind: 'unusable', reason: 'its file belongs to another user' };
+    return 'its file belongs to another user';
   }
 
-  return stats.size <= maxBytes
+  return params.stats.size >= params.minBytes && params.stats.size <= params.maxBytes
     ? null
-    : {
-      kind: 'too-large',
-      sizeBytes: stats.size,
-      reason: `its file has ${stats.size} bytes, more than ${maxBytes}`,
-    };
+    : `its file has ${params.stats.size} bytes, not ${params.minBytes} to ${params.maxBytes}`;
 };
 
-const buildUnreadableFault = (code: string): ProverFileFault =>
+const formatReadFault = (code: string): string =>
 {
-  return { kind: 'unusable', reason: `its file could not be read: ${code}` };
+  return `its file could not be read: ${code}`;
 };
 
 // What read makes of a file the prover left, or why there is nothing. Root opens it in a folder the checker user owns,
@@ -55,6 +44,7 @@ const buildUnreadableFault = (code: string): ProverFileFault =>
 export const readProverFile = async <T>(params: {
   filePath: string;
   ownerUid: number;
+  minBytes: number;
   maxBytes: number;
   // The file is closed once it ends. A reason it answers makes the file unusable.
   read: (file: FileHandle, sizeBytes: number) => Promise<Result<T, string>>;
@@ -70,26 +60,27 @@ export const readProverFile = async <T>(params: {
   {
     return {
       success: false,
-      error: opened.error.code === 'ENOENT' ? { kind: 'missing' } : buildUnreadableFault(opened.error.code),
+      error: {
+        kind: opened.error.code === 'ENOENT' ? 'missing' : 'unusable',
+        reason: formatReadFault(opened.error.code),
+      },
     };
   }
 
   const file = opened.value;
-  const loaded = await attemptSystemCall(async (): Promise<Result<T, ProverFileFault>> =>
+  const loaded = await attemptSystemCall(async (): Promise<Result<T, string>> =>
   {
     try
     {
       const stats = await file.stat();
-      const fault = findFileFault(stats, params.ownerUid, params.maxBytes);
+      const fault = findFileFault({
+        stats: stats,
+        ownerUid: params.ownerUid,
+        minBytes: params.minBytes,
+        maxBytes: params.maxBytes,
+      });
 
-      if (fault !== null)
-      {
-        return { success: false, error: fault };
-      }
-
-      const read = await params.read(file, stats.size);
-
-      return read.success ? read : { success: false, error: { kind: 'unusable', reason: read.error } };
+      return fault === null ? await params.read(file, stats.size) : { success: false, error: fault };
     }
     finally
     {
@@ -97,5 +88,9 @@ export const readProverFile = async <T>(params: {
     }
   });
 
-  return loaded.success ? loaded.value : { success: false, error: buildUnreadableFault(loaded.error.code) };
+  const read: Result<T, string> = loaded.success
+    ? loaded.value
+    : { success: false, error: formatReadFault(loaded.error.code) };
+
+  return read.success ? read : { success: false, error: { kind: 'unusable', reason: read.error } };
 };

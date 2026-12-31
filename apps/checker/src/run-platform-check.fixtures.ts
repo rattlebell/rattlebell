@@ -1,13 +1,14 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { ArtifactKind } from '@rattlebell/contract/artifact-entry';
-import type { CheckResultDocument, PlatformCheckTask } from '@rattlebell/contract/checks';
+import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog, CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
+import type { SpecSavedObject } from './platform-check-storage.fixtures.ts';
 import type { RegistryObjectLoad } from './platform-check-storage.ts';
+import type { SpecArtifactTexts } from './proof-folder.fixtures.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
@@ -18,20 +19,13 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { artifactKinds, buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
-import {
-  buildPlatformCheckObjectKey,
-  checkResultDocumentSchema,
-  platformCheckCallerIdSchema,
-  platformCheckResultFolderSchema,
-} from '@rattlebell/contract/checks';
+import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
-import { crateNameSchema } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 
 import { createCheckLog } from './check/command.ts';
 import {
@@ -45,6 +39,8 @@ import {
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
 import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
+import { createSpecObjectStorage } from './platform-check-storage.fixtures.ts';
+import { buildSpecArtifactTexts, saveSpecArtifacts } from './proof-folder.fixtures.ts';
 import { buildProofFolderPath, proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
@@ -52,17 +48,13 @@ import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts
 export const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
 export const compilerKey = formatCompilerKey(checkIdentity.compiler);
 
-const specTask: PlatformCheckTask = {
-  resultFolder: platformCheckResultFolderSchema.parse('runs/2026-12-21'),
-  callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f1c2b7e'),
-};
-
 // The commands this program starts itself again with, each with a folder of its own below that of the fake program.
 type SpecCommandName = 'list-crates' | 'prove';
 
 // Stands for this program under one of its commands: in the folder of the command, it keeps its ids, its env, its stdin,
-// and its arguments. What the spec left for it there, it puts in its place: the line on stderr, the files of the work
-// folder, and the output. It exits with the code the spec left, or waits for its timeout where that is null.
+// its arguments, and the names in its temporary folder. What the spec left for it there, it puts in its place: the line
+// on stderr, the files of the work folder and of the temporary folder, and the output. It exits with the code the spec
+// left, or waits for its timeout where that is null.
 const FAKE_PROGRAM_SCRIPT = `command_folder="$1/$2"
 shift
 id -u > "$command_folder/uid"
@@ -70,8 +62,10 @@ id -g > "$command_folder/gid"
 env > "$command_folder/env"
 cat > "$command_folder/stdin"
 printf '%s\\n' "$@" > "$command_folder/arguments"
+ls -A "$TMPDIR" > "$command_folder/temporary-names"
 cat "$command_folder/stderr" >&2
 cp -R "$command_folder/work/." "$HOME/work"
+cp -R "$command_folder/tmp/." "$TMPDIR"
 cat "$command_folder/output"
 exit_code="$(cat "$command_folder/exit")"
 [ "$exit_code" != null ] || exec sleep 60
@@ -110,6 +104,8 @@ type SpecConfinedCommand = UserIds & {
   // Its environment as env prints it, and the names of the variables in it.
   environmentText: string;
   variableNames: string[];
+  // What stood in its temporary folder when it started.
+  temporaryNames: string[];
   // The file VERSION of the toolchain of the job.
   toolchainVersionText: string;
 };
@@ -158,25 +154,6 @@ type SpecHomeFile = {
   bytes: Buffer;
 };
 
-type SpecSavedObject = {
-  // Below the folder of the check.
-  path: string;
-  bytes: Buffer;
-};
-
-type SpecArtifactTexts = Record<string, Partial<Record<ArtifactKind, string>>>;
-
-// The files an entry has to hold of each crate, each with a text of its own.
-export const buildSpecArtifactTexts = (...crateNames: string[]): SpecArtifactTexts =>
-{
-  return Object.fromEntries(crateNames.map((crateName) =>
-  {
-    const texts = requiredArtifactKinds.proof.map((kind) => [kind, `the ${kind} of ${crateName}`] as const);
-
-    return [crateName, Object.fromEntries(texts)];
-  }));
-};
-
 // A package of the crate list by its name, with the names each of its crates depends on.
 export type SpecPackageCrates = [name: string, crates: Record<string, string[]>];
 
@@ -214,8 +191,7 @@ export type SpecCheckParams = {
   savesArtifacts?: boolean;
   // The lines the crate list prints; left out, one with the main crate of each package of the check.
   crateListLines?: string[];
-  // null for a crate list that runs until its timeout.
-  crateListExitCode?: number | null;
+  crateListExitCode?: number;
   // The files the prover process leaves in the folder of each built crate, each text by its kind and the name of its
   // crate; left out, those of the main crate of each package for a check that asks for an entry.
   artifactTexts?: SpecArtifactTexts;
@@ -299,7 +275,12 @@ const hasCommandRun = async (programFolderPath: string, commandName: SpecCommand
   return (await readdir(getCommandFolderPath(programFolderPath, commandName))).includes('arguments');
 };
 
-// Leaves in the folder of a command what the fake program puts in its place, and answers its folder work.
+type SpecCommandFolder = {
+  workFolderPath: string;
+  temporaryFolderPath: string;
+};
+
+// Leaves in the folder of a command what the fake program puts in its place, and answers its two folders of files.
 const createCommandFolder = async (params: {
   programFolderPath: string;
   commandName: SpecCommandName;
@@ -307,18 +288,20 @@ const createCommandFolder = async (params: {
   outputLines: string[];
   stderrLine: string;
   exitCode: number | null;
-}): Promise<string> =>
+}): Promise<SpecCommandFolder> =>
 {
   const folderPath = getCommandFolderPath(params.programFolderPath, params.commandName);
   const workFolderPath = join(folderPath, 'work');
+  const temporaryFolderPath = join(folderPath, 'tmp');
 
   await mkdir(workFolderPath, { recursive: true });
+  await mkdir(temporaryFolderPath);
   await chown(folderPath, params.user.uid, params.user.gid);
   await writeFile(join(folderPath, 'output'), params.outputLines.map((line) => `${line}\n`).join(''));
   await writeFile(join(folderPath, 'stderr'), `${params.stderrLine}\n`);
   await writeFile(join(folderPath, 'exit'), String(params.exitCode));
 
-  return workFolderPath;
+  return { workFolderPath: workFolderPath, temporaryFolderPath: temporaryFolderPath };
 };
 
 const createProverWork = async (params: {
@@ -334,25 +317,7 @@ const createProverWork = async (params: {
     await writeFile(join(params.workFolderPath, 'programs', name), text);
   }
 
-  const proofFolderPath = buildProofFolderPath(params);
-
-  for (const [name, texts] of Object.entries(params.artifactTexts))
-  {
-    const crateName = crateNameSchema.parse(name);
-    const crateFolderPath = join(getMadeCratesFolderPath(proofFolderPath), crateName);
-
-    await mkdir(crateFolderPath, { recursive: true });
-
-    for (const kind of artifactKinds)
-    {
-      const text = texts[kind];
-
-      if (text !== undefined)
-      {
-        await writeFile(join(crateFolderPath, buildArtifactFileName(crateName, kind)), text);
-      }
-    }
-  }
+  await saveSpecArtifacts(buildProofFolderPath(params), params.artifactTexts);
 };
 
 const buildBucketObjectLoad = (objects: Map<string, Buffer>, key: string): RegistryObjectLoad =>
@@ -415,6 +380,7 @@ const loadConfinedCommand = async (
     job: job,
     environmentText: environmentText,
     variableNames: listVariableNames(environmentText),
+    temporaryNames: (await readFile(join(folderPath, 'temporary-names'), 'utf8')).split('\n').slice(0, -1),
     toolchainVersionText: await readFile(join(job.toolchain.folderPath, 'VERSION'), 'utf8'),
   };
 };
@@ -471,8 +437,9 @@ export const runSpecCheckAgainst = async (
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
 
   const savesArtifacts = params.savesArtifacts ?? false;
+  const packageNames = params.packages.map((entry) => entry.name);
   const output = { answer: params.answer ?? acceptedAnswer, programs: [], takenCrates: [], ...params.outputFields };
-  const proverWorkFolderPath = await createCommandFolder({
+  const proverFolder = await createCommandFolder({
     programFolderPath: programFolder.path,
     commandName: 'prove',
     user: checkerUser,
@@ -482,21 +449,24 @@ export const runSpecCheckAgainst = async (
   });
 
   await createProverWork({
-    workFolderPath: proverWorkFolderPath,
+    workFolderPath: proverFolder.workFolderPath,
     programTexts: params.programTexts ?? {},
     artifactTexts: params.artifactTexts
-      ?? (savesArtifacts ? buildSpecArtifactTexts(...params.packages.map((entry) => entry.name)) : {}),
+      ?? (savesArtifacts ? buildSpecArtifactTexts(packageNames, requiredArtifactKinds.proof) : {}),
   });
-  await createCommandFolder({
+
+  const crateListFolder = await createCommandFolder({
     programFolderPath: programFolder.path,
     commandName: 'list-crates',
     user: checkerUser,
     outputLines: params.crateListLines ?? [buildMainCrateListLine(params.packages)],
     stderrLine: 'a line of the crate list',
-    exitCode: params.crateListExitCode === undefined ? 0 : params.crateListExitCode,
+    exitCode: params.crateListExitCode ?? 0,
   });
 
-  const savedObjects: SpecSavedObject[] = [];
+  await writeFile(join(crateListFolder.temporaryFolderPath, 'unpacked'), 'what the crate list unpacked');
+
+  const { saveObject, savedObjects } = createSpecObjectStorage(params.refuseSave);
   let atProcessesEnd: SpecCheckEnd['atProcessesEnd'] = null;
   const registryObjects = buildRegistryObjects(params.packages);
   const bucketKeys: string[] = [];
@@ -523,23 +493,7 @@ export const runSpecCheckAgainst = async (
 
         return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(buildBucketObjectLoad(registryObjects, key));
       },
-      saveObject: async ({ buildKey, body }) =>
-      {
-        const path = buildKey(specTask).slice(buildPlatformCheckObjectKey(specTask, '').length);
-        const refusal = params.refuseSave?.(path) ?? null;
-
-        if (refusal !== null)
-        {
-          return { success: false, error: refusal };
-        }
-
-        savedObjects.push({
-          path: path,
-          bytes: body.kind === 'file' ? await readFile(body.filePath) : Buffer.from(body.bytes),
-        });
-
-        return { success: true, value: null };
-      },
+      saveObject: saveObject,
     },
     fetch: params.fetch,
     checkerUser: checkerUser,

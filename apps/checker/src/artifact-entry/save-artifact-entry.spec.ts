@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
+import type { ArtifactKind } from '@rattlebell/contract/artifact-entry';
+
 import { mkdir, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { zstdDecompressSync } from 'node:zlib';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -11,15 +11,9 @@ import { ARTIFACT_ENTRY_PLAIN_MAX_BYTES } from '@rattlebell/contract/limits';
 import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecArtifactText, getSpecArtifactPath } from '../proof-folder.fixtures.ts';
 import { ownUid } from '../proved-program.fixtures.ts';
-import {
-  buildSpecArtifactBytes,
-  getSpecArtifactPath,
-  saveSpecEntry,
-  specPlan,
-} from './save-artifact-entry.fixtures.ts';
-
-const runCommand = promisify(execFile);
+import { saveSpecEntry, specPlan } from './save-artifact-entry.fixtures.ts';
 
 const DOCUMENT_PATH = 'artifacts/entry.json';
 
@@ -41,9 +35,9 @@ const savedPaths = [
   DOCUMENT_PATH,
 ];
 
-const getMainPath = (proofFolderPath: string): string =>
+const getMainPath = (proofFolderPath: string, kind: ArtifactKind): string =>
 {
-  return getSpecArtifactPath(proofFolderPath, specMainCrateName, 'rti');
+  return getSpecArtifactPath({ proofFolderPath: proofFolderPath, crateName: specMainCrateName, kind: kind });
 };
 
 // Puts a link in the place of the folder of the main crate, to where its files went.
@@ -107,7 +101,7 @@ describe('saveArtifactEntry', () =>
     expect(entry.success && entry.value.artifacts.map((artifact) => artifact.plain.integrity)).toEqual(
       entry.success && entry.value.artifacts.map((artifact) =>
       {
-        return computeIntegrity(buildSpecArtifactBytes(artifact.crateName, artifact.kind));
+        return computeIntegrity(Buffer.from(buildSpecArtifactText(artifact.crateName, artifact.kind)));
       }),
     );
   });
@@ -146,7 +140,7 @@ describe('saveArtifactEntry', () =>
   it('saves an empty file', async () =>
   {
     const { saved, objects } = await saveSpecEntry({
-      leave: (proofFolderPath) => writeFile(getMainPath(proofFolderPath), ''),
+      leave: (proofFolderPath) => writeFile(getMainPath(proofFolderPath, 'rti'), ''),
     });
 
     expect(saved.success).toBe(true);
@@ -156,7 +150,7 @@ describe('saveArtifactEntry', () =>
   it('saves an entry without the records of the contracts where they are missing', async () =>
   {
     const { saved, askedPaths } = await saveSpecEntry({
-      leave: (proofFolderPath) => rm(getSpecArtifactPath(proofFolderPath, specMainCrateName, 'contracts.records')),
+      leave: (proofFolderPath) => rm(getMainPath(proofFolderPath, 'contracts.records')),
     });
 
     expect(saved.success).toBe(true);
@@ -178,71 +172,37 @@ describe('saveArtifactEntry', () =>
     reason: string;
   }>([
     {
-      title: 'a link in the place of a file',
-      leave: async (proofFolderPath) =>
-      {
-        await rename(getMainPath(proofFolderPath), join(proofFolderPath, 'elsewhere'));
-        await symlink(join(proofFolderPath, 'elsewhere'), getMainPath(proofFolderPath));
-      },
-      reason: 'acme__http.rti: its file could not be read: ELOOP',
-    },
-    {
-      title: 'a file of another user',
-      leave: () => Promise.resolve(),
-      ownerUid: ownUid + 1,
-      reason: 'acme__http.rti: its file belongs to another user',
-    },
-    {
       title: 'a file of another user behind a link in the place of the folder of a crate',
       leave: linkMainCrateFolder,
       ownerUid: ownUid + 1,
       reason: 'acme__http.rti: its file belongs to another user',
     },
     {
-      title: 'a pipe',
-      leave: async (proofFolderPath) =>
-      {
-        await rm(getMainPath(proofFolderPath));
-        await runCommand('mkfifo', [getMainPath(proofFolderPath)]);
-      },
-      reason: 'acme__http.rti: it is no regular file',
-    },
-    {
-      title: 'a folder',
-      leave: async (proofFolderPath) =>
-      {
-        await rm(getMainPath(proofFolderPath));
-        await mkdir(getMainPath(proofFolderPath));
-      },
-      reason: 'acme__http.rti: it is no regular file',
-    },
-    {
-      title: 'a file above the bound of an entry',
-      leave: (proofFolderPath) => truncate(getMainPath(proofFolderPath), ARTIFACT_ENTRY_PLAIN_MAX_BYTES + 1),
-      reason: 'acme__http.rti: its file has 17179869185 bytes, more than 17179869184',
-    },
-    {
       title: 'a file above what the files before it left of the bound',
       leave: async (proofFolderPath) =>
       {
-        await writeFile(getMainPath(proofFolderPath), 'four');
-        await truncate(
-          getSpecArtifactPath(proofFolderPath, specMainCrateName, 'rtc'),
-          ARTIFACT_ENTRY_PLAIN_MAX_BYTES - 3,
-        );
+        await writeFile(getMainPath(proofFolderPath, 'rti'), 'four');
+        await truncate(getMainPath(proofFolderPath, 'rtc'), ARTIFACT_ENTRY_PLAIN_MAX_BYTES - 3);
       },
-      reason: 'acme__http.rtc: its file has 17179869181 bytes, more than 17179869180',
+      reason: 'acme__http.rtc: its file has 17179869181 bytes, not 0 to 17179869180',
     },
     {
       title: 'a missing file the entry has to hold',
-      leave: (proofFolderPath) => rm(getSpecArtifactPath(proofFolderPath, specInternalCrateName, 'typing')),
-      reason: 'acme__http___codec.typing: it is missing',
+      leave: (proofFolderPath) =>
+      {
+        return rm(getSpecArtifactPath({
+          proofFolderPath: proofFolderPath,
+          crateName: specInternalCrateName,
+          kind: 'typing',
+        }));
+      },
+      reason: 'acme__http___codec.typing: its file could not be read: ENOENT',
     },
     {
       title: 'a link in the place of a file that may be missing',
       leave: async (proofFolderPath) =>
       {
-        const filePath = getSpecArtifactPath(proofFolderPath, specMainCrateName, 'contracts.records');
+        const filePath = getMainPath(proofFolderPath, 'contracts.records');
 
         await rm(filePath);
         await symlink(join(proofFolderPath, 'nowhere'), filePath);
@@ -253,7 +213,7 @@ describe('saveArtifactEntry', () =>
   {
     const end = await saveSpecEntry({
       leave: testCase.leave,
-      ...(testCase.ownerUid === undefined ? {} : { ownerUid: testCase.ownerUid }),
+      ownerUid: testCase.ownerUid ?? ownUid,
     });
 
     expect(end).toEqual({

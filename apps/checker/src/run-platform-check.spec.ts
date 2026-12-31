@@ -26,10 +26,10 @@ import {
   SPEC_SIGNATURE,
   SPEC_SOURCE_LINE,
 } from './private-check.fixtures.ts';
+import { buildSpecArtifactTexts } from './proof-folder.fixtures.ts';
 import {
   buildCrateListLine,
   buildReportedProgram,
-  buildSpecArtifactTexts,
   compilerKey,
   listSavedTexts,
   runningCheck,
@@ -471,11 +471,8 @@ describe('runPlatformCheck that saves the artifacts', () =>
         ),
       ],
       artifactTexts: buildSpecArtifactTexts(
-        'core_text',
-        'core_text___table',
-        'acme__parser',
-        'acme__parser___codec',
-        'acme__parser___bench',
+        ['core_text', 'core_text___table', 'acme__parser', 'acme__parser___codec', 'acme__parser___bench'],
+        requiredArtifactKinds.proof,
       ),
     });
 
@@ -489,12 +486,10 @@ describe('runPlatformCheck that saves the artifacts', () =>
   it('keeps the key, whatever the prover process prints and writes', async () =>
   {
     const run = await runSpecCheck({ savesArtifacts: true });
+    const parserTexts = buildSpecArtifactTexts(['acme__parser'], requiredArtifactKinds.proof)['acme__parser'];
     const otherRun = await runSpecCheck({
       savesArtifacts: true,
-      artifactTexts: {
-        ...buildSpecArtifactTexts('acme__parser'),
-        acme__parser: { ...buildSpecArtifactTexts('acme__parser')['acme__parser'], rti: 'another text' },
-      },
+      artifactTexts: { acme__parser: { ...parserTexts, rti: 'another text' } },
       outputFields: { key: '3c'.repeat(32), packages: [], provenance: { ...provenance, bellVersion: '9.9.9' } },
       stderrLine: 'another line',
     });
@@ -578,76 +573,39 @@ describe('runPlatformCheck that saves the artifacts', () =>
       reason: 'the process of the crate list exited with the code 1',
     },
     {
-      // The 30 s of the hard stop and the 2 s a process needs to stop leave it 1 s.
-      title: 'times out',
-      run: { crateListExitCode: null, timeoutSeconds: 33 },
-      reason: 'the process of the crate list was stopped by its timeout',
-    },
-    {
       title: 'prints two lines',
       run: { crateListLines: [buildCrateListLine(textCrates, parserCrates), 'hello'] },
       reason: 'the process of the crate list printed 2 lines, not one',
-    },
-    {
-      title: 'prints another package',
-      run: { crateListLines: [buildCrateListLine(['acme__json', { acme__json: [] }], textCrates, parserCrates)] },
-      reason: 'the crate list names acme__json twice, or the check does not name it',
     },
     {
       title: 'leaves a package out',
       run: { crateListLines: [buildCrateListLine(parserCrates)] },
       reason: 'the crate list leaves out core_text',
     },
-    {
-      title: 'names a package twice',
-      run: { crateListLines: [buildCrateListLine(textCrates, textCrates, parserCrates)] },
-      reason: 'the crate list names core_text twice, or the check does not name it',
-    },
-    {
-      title: 'has another order',
-      run: { crateListLines: [buildCrateListLine(parserCrates, textCrates)] },
-      reason: 'the crate list does not end with acme__parser',
-    },
-    {
-      title: 'prints something else',
-      run: { crateListLines: ['no list'] },
-      reason: 'the process of the crate list printed no crate list',
-    },
-  ])('accepts a version without an entry, and logs why once, where the crate list $title', async (testCase) =>
+  ])('accepts a version without an entry, logs why once, and clears up after a list that $title', async (testCase) =>
   {
     const run = await runSpecCheck({ savesArtifacts: true, ...testCase.run });
 
-    expect(run.prover).not.toBeNull();
+    expect(run.prover?.temporaryNames).toEqual([]);
     expect(listSavedPaths(run)).toEqual(['result.json']);
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
     expect(listEntryFaults(run)).toEqual([{ reason: testCase.reason }]);
   });
 
-  it('starts no prover process, and gives no verdict, while a process of the crate list lives on', async () =>
+  it('clears what the crate list left before the prover process starts', async () =>
   {
-    const run = await runSpecCheck({
-      savesArtifacts: true,
-      processes: {
-        kind: 'own',
-        endAfterCrateList: { kind: 'timed-out', exitCode: null },
-        end: { kind: 'exited', exitCode: 0 },
-      },
-    });
+    const run = await runSpecCheck({ savesArtifacts: true });
 
-    expect(run.crateList).not.toBeNull();
-    expect(run.prover).toBeNull();
-    expect(listSavedPaths(run)).toEqual(['result.json']);
-    expect(run.savedDocuments).toEqual([
-      buildNoVerdictDocument('the end of the processes of the checker user was stopped by its timeout'),
-    ]);
-    expect(listEntryFaults(run)).toEqual([]);
+    expect(run.crateList?.temporaryNames).toEqual([]);
+    expect(run.prover?.temporaryNames).toEqual([]);
   });
 
-  it('skips the entry of a check less than a minute from its hard stop', async () =>
+  it('goes straight to the proof, and skips the entry, for a check less than a minute from its hard stop', async () =>
   {
     // The hard stop stands 30 s before the timeout.
     const run = await runSpecCheck({ savesArtifacts: true, timeoutSeconds: 89 });
 
+    expect(run.crateList).toBeNull();
     expect(listSavedPaths(run)).toEqual(['result.json']);
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
     expect(listEntryFaults(run)).toEqual([{ reason: 'the hard stop leaves the entry no time' }]);

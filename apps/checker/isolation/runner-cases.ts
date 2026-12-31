@@ -7,8 +7,9 @@ import { join } from 'node:path';
 
 import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 
-import { getSpecArtifactPath, saveSpecEntry } from '../src/artifact-entry/save-artifact-entry.fixtures.ts';
+import { saveSpecEntry } from '../src/artifact-entry/save-artifact-entry.fixtures.ts';
 import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
+import { getSpecArtifactPath } from '../src/proof-folder.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
 import { buildReportedProgram, listSavedTexts, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 
@@ -131,6 +132,7 @@ export const runnerCases: Record<string, () => Promise<void>> = {
     assert.equal(run.prover, null);
     assert.deepEqual(listSavedTexts(run), []);
     assert.deepEqual(run.savedDocuments.map((document) => document.answer), [processesLiveOnAnswer]);
+    assert.deepEqual(run.logEntries.filter((entry) => entry.event === 'artifact-entry-not-saved'), []);
   },
   ...buildTakenFileCases({
     subject: 'a-program',
@@ -158,7 +160,13 @@ export const runnerCases: Record<string, () => Promise<void>> = {
       const { saved, askedPaths } = await saveSpecEntry({
         leave: (proofFolderPath) =>
         {
-          return change(getSpecArtifactPath(proofFolderPath, specMainCrateName, 'rti'), proofFolderPath);
+          const filePath = getSpecArtifactPath({
+            proofFolderPath: proofFolderPath,
+            crateName: specMainCrateName,
+            kind: 'rti',
+          });
+
+          return change(filePath, proofFolderPath);
         },
         ownerUid: ownerUid,
       });
@@ -171,7 +179,7 @@ export const runnerCases: Record<string, () => Promise<void>> = {
     faults: {
       link: 'acme__http.rti: its file could not be read: ELOOP',
       owner: 'acme__http.rti: its file belongs to another user',
-      size: 'acme__http.rti: its file has 17179869185 bytes, more than 17179869184',
+      size: 'acme__http.rti: its file has 17179869185 bytes, not 0 to 17179869184',
     },
   }),
 };

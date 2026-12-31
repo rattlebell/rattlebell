@@ -7,6 +7,7 @@ import type { ArtifactEntryPackage, ArtifactEntryPlan } from '@rattlebell/proof-
 import type { CheckedVersion } from '../check/versions.ts';
 import type { CrateList } from '../prover-job.ts';
 
+import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { planArtifactEntry } from '@rattlebell/proof-system/artifact-entry-plan';
 
 // The plan of the entry of the version under check, or why there is none. The names and the crates of the list come from
@@ -54,17 +55,10 @@ export const planCheckEntry = (params: {
     return { success: false, error: `the crate list does not end with ${params.rootName}` };
   }
 
-  const { proofSystem, compilerIntegrity, buildIntegrity, proofKitIntegrity } = params.provenance;
-
-  // The version of bell is no input of an entry.
   return planArtifactEntry({
     packages: packages,
     compiler: params.compiler,
-    provenance: {
-      proofSystem: proofSystem,
-      compilerIntegrity: compilerIntegrity,
-      buildIntegrity: buildIntegrity,
-      proofKitIntegrity: proofKitIntegrity,
-    },
+    // The schema drops what is no input of an entry.
+    provenance: artifactEntryInputsSchema.shape.provenance.parse(params.provenance),
   });
 };

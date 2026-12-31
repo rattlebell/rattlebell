@@ -25,10 +25,12 @@ const readSizeAndText: ReadSpecFile = async (file, sizeBytes) =>
   return { success: true, value: `${sizeBytes} ${await file.readFile('utf8')}` };
 };
 
-// The bound is the size of the text.
+// The upper bound is the size of the text.
 const readSpecFile = async (params: {
   leave: (filePath: string, folderPath: string) => Promise<unknown>;
   ownerUid?: number;
+  // 0 when left out.
+  minBytes?: number;
   read?: ReadSpecFile;
 }): Promise<Result<string, ProverFileFault>> =>
 {
@@ -40,6 +42,7 @@ const readSpecFile = async (params: {
   return readProverFile({
     filePath: filePath,
     ownerUid: params.ownerUid ?? ownUid,
+    minBytes: params.minBytes ?? 0,
     maxBytes: FILE_TEXT.length,
     read: params.read ?? readSizeAndText,
   });
@@ -57,7 +60,7 @@ describe('readProverFile', () =>
     expect(await readSpecFile({ leave: leaveText })).toEqual({ success: true, value: '4 four' });
   });
 
-  it('hands over an empty file', async () =>
+  it('hands over an empty file where the lower bound allows it', async () =>
   {
     expect(await readSpecFile({ leave: (filePath) => writeFile(filePath, '') })).toEqual({
       success: true,
@@ -69,9 +72,14 @@ describe('readProverFile', () =>
     title: string;
     leave: (filePath: string, folderPath: string) => Promise<unknown>;
     ownerUid?: number;
+    minBytes?: number;
     fault: ProverFileFault;
   }>([
-    { title: 'no file', leave: () => Promise.resolve(), fault: { kind: 'missing' } },
+    {
+      title: 'no file',
+      leave: () => Promise.resolve(),
+      fault: { kind: 'missing', reason: 'its file could not be read: ENOENT' },
+    },
     {
       title: 'a link',
       leave: async (filePath, folderPath) =>
@@ -100,16 +108,23 @@ describe('readProverFile', () =>
     {
       title: 'a file above the bound',
       leave: (filePath) => writeFile(filePath, 'fives'),
-      fault: { kind: 'too-large', sizeBytes: 5, reason: 'its file has 5 bytes, more than 4' },
+      fault: { kind: 'unusable', reason: 'its file has 5 bytes, not 0 to 4' },
+    },
+    {
+      title: 'a file below the lower bound',
+      leave: (filePath) => writeFile(filePath, 'two'),
+      minBytes: 4,
+      fault: { kind: 'unusable', reason: 'its file has 3 bytes, not 4 to 4' },
     },
   ])('answers the fault of $title', async (testCase) =>
   {
-    expect(
-      await readSpecFile({
-        leave: testCase.leave,
-        ...(testCase.ownerUid === undefined ? {} : { ownerUid: testCase.ownerUid }),
-      }),
-    ).toEqual({ success: false, error: testCase.fault });
+    const read = await readSpecFile({
+      leave: testCase.leave,
+      ownerUid: testCase.ownerUid ?? ownUid,
+      minBytes: testCase.minBytes ?? 0,
+    });
+
+    expect(read).toEqual({ success: false, error: testCase.fault });
   });
 
   it('answers the reason the read gives', async () =>

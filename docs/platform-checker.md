@@ -24,7 +24,7 @@ A check that is asked for it also stores [the files the proof built](#the-files-
 
 A proof builds files for each crate, such as its compiled interface and its contracts. With the variable `PLATFORM_CHECK_SAVE_ARTIFACTS` set to `true`, the checker stores those of the version under check, together with a document that lists them, the artifact entry. Without the variable, a check does none of what follows. Any other value ends the check before it starts, with the name of the variable in the log.
 
-**Before the proof.** The checker starts itself as `checker` with the command `list-crates <job file>`, below the same network filter and with the same few variables as the proof, for at most 10 seconds. This process unpacks the tarballs into a temporary folder, which it removes at its end, and prints one line: the crates of every package, each internal crate included, with what each depends on. Then the checker kills every process of `checker`. Where that fails, it starts no proof, and the check ends as `undecided`.
+**Before the proof.** The checker starts itself as `checker` with the command `list-crates <job file>`, below the same network filter and with the same few variables as the proof, for at most 10 seconds. This process unpacks the tarballs into a temporary folder and prints one line: the crates of every package, each internal crate included, with what each depends on. Then the checker kills every process of `checker`. Where that fails, it starts no proof, and the check ends as `undecided`. Otherwise it clears the folder for temporary files in the home of `checker`, also where the process failed or ran out of its time, so the proof finds the disk as it was before. With less than 60 seconds to the end of the check, it starts no such process and goes straight to the proof.
 
 As root, it computes the key of the entry from that list and from what it knows itself: the version and the integrity of every package, the compiler, the integrities of the toolchain, and the proof system. The list has to name each package of the check exactly once, with the version under check last. The key stands before the proof starts, so nothing the process of the proof prints or writes reaches it.
 
@@ -37,7 +37,7 @@ As root, it computes the key of the entry from that list and from what it knows 
 3. `artifacts/entry.json`, the entry: its key, all the key was computed from, and each file with its size and its SHA-256, plain and packed.
 4. `result.json`, the answer. Its field `artifactEntry` names the SHA-256 and the size of `entry.json`.
 
-**Where an entry fails.** An entry never changes an answer. Where the list of the crates fails or does not fit the check, a file is missing or cannot be taken, a store fails, or the time runs out, the checker stores the answer without `artifactEntry` and logs why. Files it stored before the fault stay in the folder, and no answer names them.
+**Where an entry fails.** An entry never changes an answer. Where the list of the crates fails or does not fit the check, what it left cannot be cleared, a file is missing or cannot be taken, a store fails, or the time runs out, the checker stores the answer without `artifactEntry` and logs why. Files it stored before the fault stay in the folder, and no answer names them.
 
 ## The answers
 

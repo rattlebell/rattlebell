@@ -1,12 +1,8 @@
 import type { StreamIntegrityHasher } from '@rattlebell/archive/integrity';
-import type { Artifact, ArtifactKind } from '@rattlebell/contract/artifact-entry';
+import type { Artifact } from '@rattlebell/contract/artifact-entry';
 import type { Result } from '@rattlebell/contract/errors';
-import type { CrateName } from '@rattlebell/contract/names';
-import type { SizedIntegrity } from '@rattlebell/contract/versions';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 import type { FileHandle } from 'node:fs/promises';
-
-import type { ProverFileFault } from '../prover-file.ts';
 
 import { createWriteStream } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +10,12 @@ import { pipeline } from 'node:stream/promises';
 import { constants, createZstdCompress } from 'node:zlib';
 
 import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
-import { artifactKinds, buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import {
+  artifactKinds,
+  buildArtifactFileName,
+  requiredArtifactKinds,
+  sumSizeBytes,
+} from '@rattlebell/contract/artifact-entry';
 import { ARTIFACT_ENTRY_PACKED_MAX_BYTES, ARTIFACT_ENTRY_PLAIN_MAX_BYTES } from '@rattlebell/contract/limits';
 import { getMadeCratesFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 
@@ -38,15 +39,20 @@ const packedArtifactKinds = artifactKinds.filter((kind) => kind !== 'rtb');
 class TooManyBytesError extends Error
 {}
 
-const hashChunks = (hasher: StreamIntegrityHasher, maxBytes: number, message: string) =>
+const hashChunks = (params: {
+  hasher: StreamIntegrityHasher;
+  maxBytes: number;
+  // Of the error above the bound.
+  message: string;
+}) =>
 {
   return async function*(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array>
   {
     for await (const chunk of chunks)
     {
-      if (hasher.update(chunk) > maxBytes)
+      if (params.hasher.update(chunk) > params.maxBytes)
       {
-        throw new TooManyBytesError(message);
+        throw new TooManyBytesError(params.message);
       }
 
       yield chunk;
@@ -72,9 +78,13 @@ export const packOpenFile = async (params: {
   {
     await pipeline(
       params.file.createReadStream({ autoClose: false }),
-      hashChunks(plainHasher, params.sizeBytes, otherSizeText),
+      hashChunks({ hasher: plainHasher, maxBytes: params.sizeBytes, message: otherSizeText }),
       createZstdCompress({ params: { [constants.ZSTD_c_compressionLevel]: ZSTD_LEVEL } }),
-      hashChunks(packedHasher, params.packedMaxBytes, `its packed bytes are more than ${params.packedMaxBytes}`),
+      hashChunks({
+        hasher: packedHasher,
+        maxBytes: params.packedMaxBytes,
+        message: `its packed bytes are more than ${params.packedMaxBytes}`,
+      }),
       createWriteStream(params.packedFilePath, { flags: 'wx' }),
       { signal: params.signal },
     );
@@ -94,21 +104,6 @@ export const packOpenFile = async (params: {
     : { success: false, error: otherSizeText };
 };
 
-const formatFileFault = (fault: ProverFileFault): string =>
-{
-  return fault.kind === 'missing' ? 'it is missing' : fault.reason;
-};
-
-const sumSizeBytes = (files: SizedIntegrity[]): number =>
-{
-  return files.reduce((sum, file) => sum + file.sizeBytes, 0);
-};
-
-type ArtifactPlace = {
-  crateName: CrateName;
-  kind: ArtifactKind;
-};
-
 // Packs the files the proof built for the crates of a plan, one after the other, into a folder no other user can enter.
 // Answers them, or why one of them cannot be saved.
 export const packArtifacts = async (params: {
@@ -122,27 +117,27 @@ export const packArtifacts = async (params: {
   const packedArtifacts: PackedArtifact[] = [];
   const places = params.plan.inputs.crates.flatMap((crate) =>
   {
-    return packedArtifactKinds.map((kind): ArtifactPlace => ({ crateName: crate.name, kind: kind }));
+    return packedArtifactKinds.map((kind) => ({ crateName: crate.name, kind: kind }));
   });
 
   for (const { crateName, kind } of places)
   {
     const fileName = buildArtifactFileName(crateName, kind);
     const packedFilePath = join(params.packedFolderPath, `${fileName}.zst`);
-    const plainBytes = sumSizeBytes(packedArtifacts.map((entry) => entry.artifact.plain));
-    const packedBytes = sumSizeBytes(packedArtifacts.map((entry) => entry.artifact.packed));
+    const artifacts = packedArtifacts.map((entry) => entry.artifact);
 
     const packed = await readProverFile({
       filePath: join(getMadeCratesFolderPath(params.proofFolderPath), crateName, fileName),
       ownerUid: params.ownerUid,
-      maxBytes: ARTIFACT_ENTRY_PLAIN_MAX_BYTES - plainBytes,
+      minBytes: 0,
+      maxBytes: ARTIFACT_ENTRY_PLAIN_MAX_BYTES - sumSizeBytes(artifacts, 'plain'),
       read: (file, sizeBytes) =>
       {
         return packOpenFile({
           file: file,
           sizeBytes: sizeBytes,
           packedFilePath: packedFilePath,
-          packedMaxBytes: ARTIFACT_ENTRY_PACKED_MAX_BYTES - packedBytes,
+          packedMaxBytes: ARTIFACT_ENTRY_PACKED_MAX_BYTES - sumSizeBytes(artifacts, 'packed'),
           signal: params.signal,
         });
       },
@@ -157,7 +152,7 @@ export const packArtifacts = async (params: {
     }
     else if (packed.error.kind !== 'missing' || requiredArtifactKinds.proof.includes(kind))
     {
-      return { success: false, error: `${fileName}: ${formatFileFault(packed.error)}` };
+      return { success: false, error: `${fileName}: ${packed.error.reason}` };
     }
   }
 

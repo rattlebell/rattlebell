@@ -8,9 +8,10 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 import { describe, expect, it } from 'vitest';
 
+import { getSpecArtifactPath } from '../proof-folder.fixtures.ts';
 import { ownUid } from '../proved-program.fixtures.ts';
 import { packArtifacts, packOpenFile } from './pack-artifacts.ts';
-import { createSpecProofFolder, getSpecArtifactPath, specPlan } from './save-artifact-entry.fixtures.ts';
+import { createSpecProofFolder, specPlan } from './save-artifact-entry.fixtures.ts';
 
 // More than one chunk of a stream, and no smaller when packed.
 const plainBytes = randomBytes(1024 * 1024);
@@ -87,7 +88,10 @@ describe('packArtifacts', () =>
     const controller = new AbortController();
 
     // A hole of 8 GiB, which takes seconds to pack and no room on the disk.
-    await truncate(getSpecArtifactPath(proofFolderPath, specMainCrateName, 'rti'), 8 * 1024 ** 3);
+    await truncate(
+      getSpecArtifactPath({ proofFolderPath: proofFolderPath, crateName: specMainCrateName, kind: 'rti' }),
+      8 * 1024 ** 3,
+    );
 
     const packing = packArtifacts({
       plan: specPlan,

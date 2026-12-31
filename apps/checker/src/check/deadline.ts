@@ -50,15 +50,16 @@ export const getProverTimeout = (distance: HardStopDistance): ChildProcessTimeou
   return getProcessTimeout(distance, Infinity);
 };
 
-export const getCrateListTimeout = (distance: HardStopDistance): ChildProcessTimeout | null =>
-{
-  return getProcessTimeout(distance, CRATE_LIST_MAX_MS);
-};
-
 // The time to pack and save an artifact entry; null for a check too close to its hard stop to start one.
 export const getArtifactEntryMs = (distance: HardStopDistance): number | null =>
 {
   const msLeft = distance.hardStopMs - distance.nowMs;
 
   return msLeft < ARTIFACT_ENTRY_MIN_MS ? null : Math.min(msLeft, ARTIFACT_ENTRY_MAX_MS);
+};
+
+// null too where an entry has no time any more, since the list would then take its time from the proof for nothing.
+export const getCrateListTimeout = (distance: HardStopDistance): ChildProcessTimeout | null =>
+{
+  return getArtifactEntryMs(distance) === null ? null : getProcessTimeout(distance, CRATE_LIST_MAX_MS);
 };
