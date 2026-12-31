@@ -142,7 +142,7 @@ If the registry has no package by that name, `bell info` asks the same registry 
 
 The Publisher column identifies how each version reached the registry. A token shows the account's GitHub login and the kind of token, `cli` or `ci`. With [trusted publishing](/docs/trusted-publishing), it shows `GitHub Actions`. The repository, the workflow file and any environment of the job follow the platform check on the same row.
 
-For a deprecated version the line also gives the date of deprecation. For a yanked version it gives the date and message of the yank. For a published version that is still too young and has no yank it says when the version reaches the [minimum release age](/docs/dependencies#minimum-release-age). Inside a project its `rattlebell.json` sets that age. Outside a project the age is 72 hours.
+For a deprecated version the line also gives the date of deprecation. For a yanked version it gives the date and message of the yank. For a published version that is still too young and has no yank it says when the version reaches the [minimum release age](/docs/dependencies#minimum-release-age), unless it is [the fix of an advisory](/docs/dependencies#the-fix-of-a-security-advisory), which installs at once. Inside a project its `rattlebell.json` sets that age. Outside a project the age is 72 hours.
 
 ```text
 $ bell info @acme/file_path --plain

@@ -38,7 +38,7 @@ The format cannot name every version and every package, and `cargo-rattle` canno
 - A requirement cannot be met when the index holds no version for it, or when a package your `Rattle.json` names would have to move to an incompatible one. `update` passes over a newer version with such a requirement and takes an older one. It refuses when the requirement belongs to your project, to a version your `Rattle.json` names already, or to a package it adds or moves only because another one requires it.
 - `update` never moves a package off a version that has left the index, such as one the platform no longer accepts; `cargo rattle add <name>` does.
 
-**The minimum release age.** `bell` holds back a version younger than the [minimum release age](/docs/dependencies#minimum-release-age), 72 hours by default. The index lists a version as soon as the platform accepts it, so `cargo-rattle` takes it at once.
+**The minimum release age.** `bell` holds back a version younger than the [minimum release age](/docs/dependencies#minimum-release-age), 72 hours by default, unless it is the fix of a security advisory. The index lists a version as soon as the platform accepts it, so `cargo-rattle` takes it at once.
 
 ## The record of a version
 

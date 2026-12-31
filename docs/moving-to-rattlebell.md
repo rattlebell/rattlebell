@@ -50,7 +50,7 @@ A package can have another name on rattlebell than elsewhere, and a name alone p
 
 - The other file names an owner on GitHub for it, such as `github.com/acme/bits`. In a `MODULE.bazel`, a `git_override` or an `archive_override` names one.
 - rattlebell holds exactly one package of that crate name whose verified owner is the same one: `bits` or `@acme/bits`.
-- One of its published versions lies in the range. Where the file states no range, `bell` takes the newest version an install would take: proved, and as old as the [minimum release age](/docs/dependencies#minimum-release-age) asks.
+- One of its published versions lies in the range. Where the file states no range, `bell` takes the newest version an install would take: proved, and as old as the [minimum release age](/docs/dependencies#minimum-release-age) asks, unless it is the fix of an advisory.
 
 Every other dependency stays out of `rattlebell.json` and is listed as undecided, with the reason and with the packages that may be meant. Look at each one, then run the `bell add` it names. What the package page says of its repository never decides, because its publisher writes that text.
 

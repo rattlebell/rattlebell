@@ -40,7 +40,7 @@ A security-first package manager and registry for the language Rattle, which pro
 ## Why rattlebell
 
 - **The registry proves every version itself.** It builds each new version and checks its proofs in a container of its own. What the publisher says about them counts for nothing. [How a check works →](https://rattlebell.com/docs/platform-checks)
-- **A new version waits 72 hours.** Until then no install takes it, so there is time to notice one pushed with a stolen account. [Minimum release age →](https://rattlebell.com/docs/dependencies#minimum-release-age)
+- **A new version waits 72 hours, unless it closes a security advisory.** That leaves time to notice one pushed with a stolen account, and a security fix still installs at once. [Minimum release age →](https://rattlebell.com/docs/dependencies#minimum-release-age)
 - **Programs run without a compiler.** `bell x` downloads the program the proof ended with, checks it, and starts it, on x86-64 Linux by itself, and on a Mac and on Windows in Docker. [Published programs →](https://rattlebell.com/docs/published-programs)
 - **Every package is pinned by its hash.** The lockfile holds the SHA-256 of each one, and `bell` unpacks nothing that does not match. [Lockfile →](https://rattlebell.com/docs/lockfile)
 
@@ -122,7 +122,7 @@ For Claude Code, `/plugin marketplace add rattlebell/rattlebell` and then `/plug
 flowchart TD
     publish["<b>bell publish</b><br>sends a version"]
     prove["<b>The registry</b><br>proves it"]
-    wait["<b>72 hours</b><br>from the publish"]
+    wait["<b>72 hours</b><br>from the publish,<br>none for a security fix"]
     install["<b>bell install</b><br>pins its hash"]
     held["<b>Held back</b><br>until a project<br>names it"]
 

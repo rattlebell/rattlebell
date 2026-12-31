@@ -121,7 +121,7 @@ const youngProgramOptions = {
     type: 'boolean',
     default: false,
     description:
-      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule.',
+      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. The fix of a security advisory needs no such option.',
   },
 } as const satisfies CommandOptions;
 
@@ -410,7 +410,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone.',
+          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone. The fix of a security advisory needs no such option.',
       },
       'unsafe': {
         type: 'boolean',
@@ -575,7 +575,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Move each package a security advisory reaches to a version none reaches, within the ranges of the project, and install it. It shows the plan first and asks at a terminal.',
+          'Move each package a security advisory reaches to a version none reaches, within the ranges of the project, and install it. The nearest such version skips the minimum release age. It shows the plan first and asks at a terminal.',
       },
       severity: {
         type: 'string',

@@ -237,6 +237,7 @@ Not every goal has a text that proves it. [Proving](/docs/proving#read-the-outpu
 `add_package` does what [bell add](/docs/dependencies#declaring-a-dependency) does without a person at a terminal. It asks nothing, and it holds no option that lifts a rule:
 
 - A version below the [minimum release age](/docs/dependencies#minimum-release-age), or one the platform [has not accepted](/docs/platform-checks#what-an-install-takes), is passed over for an older one. Where no other version fits, the tool ends with the error and changes nothing.
+- [The fix of a security advisory](/docs/dependencies#the-fix-of-a-security-advisory) skips that age here too. The answer names it in `youngFixes`, with its age and the advisory, so the agent can tell you. `audit` answers with the same field.
 - A [gained capability](/docs/capabilities#the-warning-of-a-gained-capability) and a deprecation refuse nothing, as for the command. The answer names them, so the agent can tell you.
 
 The fix of such an error can name a command with an option such as `--allow-young`. No tool takes it, so that choice stays with you, at your terminal.
