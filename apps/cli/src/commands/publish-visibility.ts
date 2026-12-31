@@ -80,6 +80,8 @@ export const findVisibilityRefusal = (params: {
   }
 
   return {
+    // A registry that knows the visibility of a request refuses the wrong one itself, with invalid-request. One that
+    // answers another visibility than the call asks for does not take it yet.
     code: 'not-implemented',
     message: `The call asks for a ${params.asked} package, but the registry would publish it for ${
       visibilityReaders[published]

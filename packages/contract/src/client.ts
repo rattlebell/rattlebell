@@ -51,7 +51,8 @@ export type RegistryClient = RouteGroupClients & {
   fetchCompilerArchive: (archive: CompilerArchive, offsetBytes?: number) => Promise<BellResult<Response>>;
   // The answer whose body is the file of a program of the package. It takes the parsed entry of a package document, so no
   // path that nobody parsed reaches the address; text is what an error calls the file, such as
-  // `program serve of acme__http 1.2.0`.
+  // `program serve of acme__http 1.2.0`. createRegistryClient reads no name; a client that leads each call to where the
+  // package lives needs it.
   fetchProgram: (params: { name: PackageName; program: ServedProgram; text: string; }) => Promise<BellResult<Response>>;
 };
 
