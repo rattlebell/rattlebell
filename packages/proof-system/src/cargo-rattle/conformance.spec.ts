@@ -6,14 +6,16 @@ import type { InstalledProofToolchain, ProvedProgram } from '../proof-system.ts'
 import type { RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SampleOutcome } from './sample-runs.fixtures.ts';
 
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
+import { createCargoRattle, getBuiltCrateFolderPath, startNativeTool } from '../cargo-rattle.ts';
+import { listPackageCrates } from '../proof-project.ts';
 import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import {
   createRunRecorder,
@@ -21,7 +23,15 @@ import {
   recordedVersions,
   replayRecordedRun,
 } from './recorded-runs.fixtures.ts';
-import { buildSampleToolchain, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { greetingPackage, shoutWithInternalCratesPackage } from './sample-packages.fixtures.ts';
+import {
+  buildSampleToolchain,
+  createSampleRun,
+  isSampleRunOfVersion,
+  RUN_TIMEOUT_SECONDS,
+  runSample,
+  sampleRuns,
+} from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with. It takes minutes and
 // 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names an unpacked release; CONTRIBUTING.md says how.
@@ -121,6 +131,38 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       }
     });
   }
+
+  it('leaves the required artifacts of every library crate', { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+  {
+    const run = await createSampleRun({
+      packages: [greetingPackage, shoutWithInternalCratesPackage],
+      toolchain: toolchain,
+      buildMode: 'development',
+      timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    });
+    const cargoRattle = createCargoRattle({
+      pythonPath: pythonPath,
+      pathVariable: '/usr/bin:/bin',
+      containerFolders: null,
+      startTool: startNativeTool,
+    });
+
+    await cargoRattle.proveProject(run);
+
+    const crateNames = run.project.crates.flatMap(listPackageCrates).map((crate) => crate.name);
+    const missingFilePaths: string[] = [];
+
+    for (const crateName of crateNames)
+    {
+      const fileNames = await readdir(getBuiltCrateFolderPath(run.workFolderPath, crateName));
+      const requiredFileNames = requiredArtifactKinds.proof.map((kind) => buildArtifactFileName(crateName, kind));
+
+      missingFilePaths.push(...requiredFileNames.filter((fileName) => !fileNames.includes(fileName)));
+    }
+
+    expect(crateNames).toHaveLength(5);
+    expect(missingFilePaths).toEqual([]);
+  });
 
   it('formats sources with both formatters and the operators of the proof kit', async () =>
   {

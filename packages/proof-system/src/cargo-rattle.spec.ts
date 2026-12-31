@@ -20,10 +20,10 @@ import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
+import { crateNameSchema, programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { cargoRattleFirstTestingVersion, createCargoRattle } from './cargo-rattle.ts';
+import { cargoRattleFirstTestingVersion, createCargoRattle, getBuiltCrateFolderPath } from './cargo-rattle.ts';
 import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
@@ -1400,6 +1400,16 @@ describe('testProject', () =>
       { text: '     Running tests/volume.rt', isRoutine: true },
       { text: 'warning: unused variable: `volume`', isRoutine: false },
     ]);
+  });
+});
+
+describe('getBuiltCrateFolderPath', () =>
+{
+  it('answers the folder of one crate below the target folder of the tool', () =>
+  {
+    expect(getBuiltCrateFolderPath('/work/proof', crateNameSchema.parse('acme__http'))).toBe(
+      '/work/proof/target/prove/crates/acme__http',
+    );
   });
 });
 
