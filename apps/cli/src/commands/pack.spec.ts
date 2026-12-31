@@ -15,6 +15,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { createSpecCommit, runSpecGit, specGitEnvironment } from '../testing/git-repository.ts';
 import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
@@ -45,6 +46,7 @@ const runPack = async (params: {
   overwrite: boolean;
   outputDir?: string;
   verify?: string;
+  env?: Record<string, string>;
 }): Promise<{
   outcome: Awaited<ReturnType<typeof packCommand.run>>;
   requestedUrls: string[];
@@ -55,7 +57,7 @@ const runPack = async (params: {
   const outcome = await packCommand.run({
     options: { verify: params.verify ?? null, overwrite: params.overwrite, 'output-dir': params.outputDir ?? null },
     positionals: [],
-  }, spec.context);
+  }, { ...spec.context, env: params.env ?? spec.context.env });
 
   return { outcome: outcome, requestedUrls: spec.requestedUrls, reportedEvents: spec.reportedEvents };
 };
@@ -106,6 +108,70 @@ describe('bell pack', () =>
 
     expect(getSpecValue(run.outcome).entryPaths).toContain('src/target/file.rt');
     expect(run.reportedEvents).toEqual([]);
+  });
+
+  it('names the packed files Git ignores, also in a subfolder of the repository, and none it tracks', async () =>
+  {
+    const repositoryPath = await createTemporaryFolder();
+    const folderPath = join(repositoryPath, 'packages', 'path');
+
+    runSpecGit(repositoryPath, ['init', '--quiet', '--template=']);
+    await writeFolderFiles(folderPath, { 'docs/kept.md': 'kept', 'target/kept.rs': 'kept' });
+    await createSpecCommit(repositoryPath, { 'packages/path/rattlebell.json': JSON.stringify(manifestFields) });
+    await writeFolderFiles(repositoryPath, { '.gitignore': '*.md\n' });
+    await writeFolderFiles(folderPath, {
+      '.gitignore': 'target/\n',
+      'src/lib.rt': 'lib',
+      'a b.md': 'private',
+      'c.md': 'private',
+      'docs/ä.md': 'private',
+      'target/debug/made.rs': 'made',
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false, env: specGitEnvironment });
+    const { entryPaths } = getSpecValue(run.outcome);
+
+    expect(entryPaths).toEqual(expect.arrayContaining(['a b.md', 'c.md', 'docs/kept.md']));
+    // docs/kept.md and target/kept.rs are tracked, so the count holds docs/ä.md alone.
+    expect(run.reportedEvents).toEqual([{
+      kind: 'notice',
+      text: expect.stringContaining(
+        'The package includes target/debug/made.rs, a b.md, c.md, and 1 more file Git ignores. The list',
+      ) as string,
+    }]);
+  });
+
+  it('packs without a word where Git tracks every file or cannot answer', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    await writeFolderFiles(folderPath, { '.gitignore': '*.md\n', 'notes.md': 'notes' });
+    expect((await runPack({ cwd: folderPath, overwrite: false, env: specGitEnvironment })).reportedEvents).toEqual([]);
+
+    runSpecGit(folderPath, ['init', '--quiet', '--template=']);
+    runSpecGit(folderPath, ['add', '--force', 'notes.md']);
+    expect((await runPack({ cwd: folderPath, overwrite: true, env: specGitEnvironment })).reportedEvents).toEqual([]);
+
+    runSpecGit(folderPath, ['rm', '--cached', '--quiet', 'notes.md']);
+    expect((await runPack({ cwd: folderPath, overwrite: true, env: { PATH: folderPath } })).reportedEvents).toEqual([]);
+    expect((await runPack({ cwd: folderPath, overwrite: true, env: specGitEnvironment })).reportedEvents).toEqual([
+      { kind: 'notice', text: expect.stringContaining('The package includes notes.md. The list') as string },
+    ]);
+  });
+
+  it('starts no program a repository names while it asks Git', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+
+    runSpecGit(folderPath, ['init', '--quiet', '--template=']);
+    await writeFolderFiles(folderPath, { '.gitignore': '*.md\n', 'notes.md': 'notes' });
+    runSpecGit(folderPath, ['add', '.gitignore']);
+    runSpecGit(folderPath, ['config', 'core.fsmonitor', 'touch started; false']);
+
+    const run = await runPack({ cwd: folderPath, overwrite: false, env: specGitEnvironment });
+
+    expect(run.reportedEvents).toHaveLength(1);
+    expect(await readdir(folderPath)).not.toContain('started');
   });
 
   it('explains that a second root file travels in the archive and stays out of the build', async () =>

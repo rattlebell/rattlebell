@@ -19,11 +19,13 @@ import {
 import { packedRules } from '@rattlebell/proof-system/package/rules';
 import { loadProofPackage } from '@rattlebell/proof-system/proof-crate';
 
-import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
+import type { Command, CommandContext } from '../command.ts';
 import type { PublishCheckResult } from './publish-check.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { formatCount } from '../lib/format-count.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
+import { listIgnoredFiles } from '../lib/ignored-files.ts';
 import { buildNetworkRequiredError } from '../lib/offline.ts';
 import { reportOtherRoots } from '../lib/package-sources.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
@@ -76,21 +78,32 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
 };
 
-// The allowlist applies below these folders too. Give one example of each from the archive itself.
-const reportPackedFiles = (paths: string[], report: ReportCommandEvent): void =>
+const PACKED_EXAMPLE_COUNT = 3;
+
+// The allowlist applies below these two folders too, and to a file Git ignores, such as private notes. Give an example
+// of each from the archive itself.
+const reportPackedFiles = async (
+  context: Pick<CommandContext, 'env' | 'report'>,
+  folderPath: string,
+  paths: string[],
+): Promise<void> =>
 {
-  const examples = [
+  const folderExamples = [
     paths.find((path) => path.startsWith('node_modules/')),
     paths.find((path) => path.startsWith('target/')),
   ].filter((path) => path !== undefined);
+  const ignoredPaths = await listIgnoredFiles({ folderPath: folderPath, paths: paths, env: context.env });
+  const surprises = [...new Set([...folderExamples, ...ignoredPaths])];
+  const leftCount = surprises.length - PACKED_EXAMPLE_COUNT;
+  const leftText = leftCount > 0 ? `, and ${formatCount(leftCount, 'more file', 'more files')} Git ignores` : '';
 
-  if (examples.length > 0)
+  if (surprises.length > 0)
   {
-    report({
+    context.report({
       kind: 'notice',
       text: `The package includes ${
-        examples.join(', ')
-      }. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run \`bell publish --dry-run\` to see every file.`,
+        surprises.slice(0, PACKED_EXAMPLE_COUNT).join(', ')
+      }${leftText}. The list in .gitignore does not apply to a package. To leave files out, move them outside the package folder. Run \`bell publish --dry-run\` to see every file.`,
     });
   }
 };
@@ -264,10 +277,9 @@ const uploadPackedArchive = async (params: {
   return { success: true, value: null };
 };
 
-export const packPublishableProject = async (params: {
-  cwd: string;
-  report: ReportCommandEvent;
-}): Promise<BellResult<PackedArchive>> =>
+export const packPublishableProject = async (
+  params: Pick<CommandContext, 'cwd' | 'env' | 'report'>,
+): Promise<BellResult<PackedArchive>> =>
 {
   const project = await loadProject(params.cwd);
 
@@ -331,7 +343,7 @@ export const packPublishableProject = async (params: {
   }
 
   reportOtherRoots(packed.value.manifest.root, packed.value.entryPaths, params.report);
-  reportPackedFiles(packed.value.entryPaths, params.report);
+  await reportPackedFiles(params, project.value.folderPath, packed.value.entryPaths);
 
   const reportListNotice = <TItem>(items: TItem[], formatNotice: (items: TItem[]) => string): void =>
   {
@@ -351,7 +363,7 @@ export const packPublishableProject = async (params: {
 export const publishCommand: Command<'publish', PublishResult> = {
   run: async (input, context) =>
   {
-    const packed = await packPublishableProject({ cwd: context.cwd, report: context.report });
+    const packed = await packPublishableProject(context);
 
     if (!packed.success)
     {
