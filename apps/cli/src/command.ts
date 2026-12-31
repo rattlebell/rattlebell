@@ -135,12 +135,12 @@ export type CommandContext = {
   env: Record<string, string>;
   bellVersion: Version;
   registryUrl: string;
-  // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one. It comes from
-  // registryReading.
+  // A client of registryReading. Its member routes carry the token private packages are read with, which can stand where
+  // token is null; every other route carries token.
   registry: ReadingClient;
   // Opens every other client that reads packages in this run, and says which of them are private.
   registryReading: RegistryReading;
-  // The token registry carries; null when there is none.
+  // The token of RATTLEBELL_TOKEN, else the stored token of registryUrl; null when there is none.
   token: string | null;
   // For a request outside the registry client, such as the PUT of an upload.
   fetch: typeof fetch;
