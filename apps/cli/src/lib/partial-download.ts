@@ -83,7 +83,13 @@ export const savePrefix = async (target: string, archiveFile: string, sizeBytes:
       return;
     }
 
-    await rename(archiveFile, path);
+    // Windows replaces no file that is open, and this command or another may still read the shorter part. Its name can
+    // go meanwhile, and the open handle keeps its bytes.
+    if (!(await attemptSystemCall(() => rename(archiveFile, path))).success)
+    {
+      await unlink(path);
+      await rename(archiveFile, path);
+    }
   });
 };
 
