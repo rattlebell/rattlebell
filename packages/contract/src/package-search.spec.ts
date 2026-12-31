@@ -1,7 +1,41 @@
 import { describe, expect, it } from 'vitest';
 
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from './limits.ts';
-import { packageSearchTextSchema, toPackageSearchText, toPackageSearchWords } from './package-search.ts';
+import {
+  packageRankings,
+  packageSearchTextSchema,
+  packageSorts,
+  packageSortSchema,
+  toPackageRanking,
+  toPackageSearchText,
+  toPackageSearchWords,
+} from './package-search.ts';
+
+describe('packageSorts', () =>
+{
+  it('offers bells in the place of stars', () =>
+  {
+    expect(packageSorts).toEqual(['bells', 'score', 'newest', 'weekly-downloads']);
+  });
+
+  it('leads to each ranking of the registry', () =>
+  {
+    expect(packageSorts.map(toPackageRanking)).toEqual(packageRankings);
+  });
+});
+
+describe('packageSortSchema', () =>
+{
+  it('takes stars, the older name of bells, for the same ranking', () =>
+  {
+    expect(toPackageRanking(packageSortSchema.parse('stars'))).toBe('stars');
+  });
+
+  it('refuses a name that is no ranking', () =>
+  {
+    expect(packageSortSchema.safeParse('name').success).toBe(false);
+  });
+});
 
 describe('toPackageSearchWords', () =>
 {

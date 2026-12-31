@@ -2,7 +2,7 @@ import { advisorySeverities, advisorySeverityChoices } from './advisories.ts';
 import { compilerTargets } from './compiler-targets.ts';
 import { formatChoices } from './format-choices.ts';
 import { functionSearchScopes } from './function-search.ts';
-import { packageRankingChoices, packageRankings } from './package-search.ts';
+import { packageSortChoices, packageSorts } from './package-search.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -1441,8 +1441,8 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'ranking',
-        choices: packageRankings,
-        description: `Without a word, list the first page by ${packageRankingChoices}. May be combined with --keyword.`,
+        choices: packageSorts,
+        description: `Without a word, list the first page by ${packageSortChoices}. May be combined with --keyword.`,
       },
       all: {
         type: 'boolean',
@@ -1504,7 +1504,7 @@ export const commandCatalogue = {
       stats: {
         type: 'boolean',
         default: false,
-        description: 'Ask for the stars of the package and the contract score of its newest accepted version.',
+        description: 'Ask for the bells of the package and the contract score of its newest accepted version.',
       },
     },
     allowPositionals: true,
