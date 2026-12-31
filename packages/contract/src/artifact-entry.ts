@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
+import type { PlatformCheckTask } from './checks.ts';
 import type { Result } from './errors.ts';
 import type { CrateName, LibraryCrateName } from './names.ts';
 
 import { buildBoundedListSchema, buildBoundedRecordSchema } from './bounded-collections.ts';
-import { checkIdentitySchema, checkProvenanceSchema } from './checks.ts';
+import { buildPlatformCheckObjectKey, checkIdentitySchema, checkProvenanceSchema } from './checks.ts';
 import { knownCompilerMarkerSchema } from './compilers.ts';
 import { formatInvalidFields } from './errors.ts';
 import { parseJsonText } from './json-text.ts';
@@ -59,6 +60,20 @@ export const requiredArtifactKinds: Record<ArtifactEntryKind, ArtifactKind[]> = 
 export const buildArtifactFileName = (crateName: CrateName | LibraryCrateName, kind: ArtifactKind): string =>
 {
   return `${crateName}.${kind}`;
+};
+
+// The key of one packed artifact below the folder of the checker task that built it.
+export const buildPlatformCheckArtifactKey = (
+  params: PlatformCheckTask & { crateName: CrateName; kind: ArtifactKind; },
+): string =>
+{
+  return buildPlatformCheckObjectKey(params, `artifacts/${buildArtifactFileName(params.crateName, params.kind)}.zst`);
+};
+
+// The key of the document of the entry beside its artifacts, whose hash the result document names.
+export const buildPlatformCheckArtifactEntryKey = (task: PlatformCheckTask): string =>
+{
+  return buildPlatformCheckObjectKey(task, 'artifacts/entry.json');
 };
 
 // A SHA-256 in hex, so it is safe as the name of a file and in a path.
