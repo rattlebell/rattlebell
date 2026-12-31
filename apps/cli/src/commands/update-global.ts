@@ -8,7 +8,7 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import type { Command } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
-import type { AdvisoryFixes } from '../resolve/resolve.ts';
+import type { ReleaseAgeFixes } from '../resolve/resolve.ts';
 import type { LocalBuild, PlannedCommand } from './keep-programs.ts';
 import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-updates.ts';
 
@@ -31,10 +31,10 @@ import {
   planKeptPackageUpdates,
   UPDATE_COMMAND_TEXT,
 } from './kept-package-updates.ts';
-import { getAdvisoryFixes, reportAdvisoryFixes } from './published-program.ts';
+import { getReleaseAgeFixes, reportReleaseAgeFixes } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
 
-type GlobalUpdateUpdated = LocalBuild & AdvisoryFixes & {
+type GlobalUpdateUpdated = LocalBuild & ReleaseAgeFixes & {
   outcome: 'updated';
   name: PackageName;
   previousVersion: Version;
@@ -43,7 +43,7 @@ type GlobalUpdateUpdated = LocalBuild & AdvisoryFixes & {
   removedCommands: ProgramName[];
 };
 
-type GlobalUpdateUnchanged = AdvisoryFixes & {
+type GlobalUpdateUnchanged = ReleaseAgeFixes & {
   outcome: 'unchanged';
   name: PackageName;
   version: Version;
@@ -126,7 +126,7 @@ const updateKeptPackage = async (
   }
 
   const { name, version, commands } = outcome.value.keptPackage;
-  const fixes = getAdvisoryFixes(update.value.loaded.resolved);
+  const fixes = getReleaseAgeFixes(update.value.loaded.resolved);
 
   return {
     success: true,
@@ -204,7 +204,7 @@ const toForeseenUpdate = (planned: PlannedUpdate): ForeseenGlobalUpdate =>
 
   const { keptPackage, loaded, plan, foreseen } = planned;
   const { version } = loaded.resolved.version;
-  const fixes = getAdvisoryFixes(loaded.resolved);
+  const fixes = getReleaseAgeFixes(loaded.resolved);
 
   return plan.isChanged
     ? {
@@ -238,7 +238,7 @@ const foreseeUpdates = async (
   // A dry run brings no program, so no other code names the fixes.
   for (const update of ready)
   {
-    reportAdvisoryFixes(run.context, update.loaded.resolved);
+    reportReleaseAgeFixes(run.context, update.loaded.resolved);
   }
 
   for (const leftPath of ready.flatMap((update) => update.foreseen.leftPaths))

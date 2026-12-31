@@ -672,7 +672,8 @@ const findOwnReleaseAgeWait = (params: VersionToJudge): ReleaseAgeWait | null =>
 };
 
 // The newest older version no advisory reaches that a project could take in place of the version. A lock holds its
-// version against one accepted after it, so there only those count that were old enough when the version came out.
+// version against one that comes of age after it, so there only those count that were old enough when the version came
+// out.
 const findNearestRival = (params: VersionToJudge): PackageVersion | null =>
 {
   const isLocked = isLockedVersion(params);
@@ -704,6 +705,8 @@ const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
     const judged: VersionToJudge = { ...params, version: other };
     const isHeld = isLockedVersion(judged) || isAgeMet(judged);
 
+    // findCandidateRefusal asks findYoungFix, which called this. That ends there, since an affected version that no lock
+    // holds is never a fix.
     return compareVersions(other.version, params.version.version) < 0
       && (rival === null || compareVersions(other.version, rival.version) > 0)
       && isVersionAffected(other)

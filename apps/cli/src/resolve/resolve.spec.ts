@@ -1545,7 +1545,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which only the fix of a security advisory skips. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
+        'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which the fix of a security advisory skips. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
       fix:
         'Run the command again after 2026-06-03T14:00:00.000Z, in 3 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
@@ -1804,7 +1804,7 @@ describe('resolveDependencies with proved versions the minimum release age holds
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which only the fix of a security advisory skips. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
+        'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which the fix of a security advisory skips. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
       fix:
         'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });

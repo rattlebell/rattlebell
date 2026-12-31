@@ -13,7 +13,7 @@ import type { CommandContext } from '../command.ts';
 import type { KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { ExportedPackage } from '../lib/program-transfer.ts';
 import type { Block } from '../output/blocks.ts';
-import type { AdvisoryFixes, LoadDocument } from '../resolve/resolve.ts';
+import type { LoadDocument, ReleaseAgeFixes } from '../resolve/resolve.ts';
 import type { LocalBuild } from './keep-programs.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
@@ -27,10 +27,10 @@ import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, buildFailedPackageBlock, buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
 import { isKeptPackageWhole, listKeptPackages } from './ls-global.ts';
-import { emptyAdvisoryFixes, getAdvisoryFixes } from './published-program.ts';
+import { emptyReleaseAgeFixes, getReleaseAgeFixes } from './published-program.ts';
 
 // An unchanged package names no fix, since bell asks the registry nothing about it.
-type RestoredPackage = LocalBuild & AdvisoryFixes & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
+type RestoredPackage = LocalBuild & ReleaseAgeFixes & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
   outcome: 'added' | 'unchanged' | 'repaired';
   dependenciesChanged: boolean;
   // Only a proved file can be compared on the two machines.
@@ -72,7 +72,7 @@ const restored = (params: {
   kept: KeptPackage;
   outcome: RestoredPackage['outcome'];
   localBuild: LocalBuild;
-  fixes: AdvisoryFixes;
+  fixes: ReleaseAgeFixes;
 }): BellResult<RestoredPackage> =>
 {
   const changedProvedFiles = params.kept.commands.filter((command) =>
@@ -152,7 +152,7 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
         kept: current,
         outcome: 'unchanged',
         localBuild: {},
-        fixes: emptyAdvisoryFixes,
+        fixes: emptyReleaseAgeFixes,
       });
     }
   }
@@ -229,7 +229,7 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
       kept: outcome.value.keptPackage,
       outcome: current === null ? 'added' : 'repaired',
       localBuild: outcome.value.localBuild,
-      fixes: getAdvisoryFixes(loaded.value.resolved),
+      fixes: getReleaseAgeFixes(loaded.value.resolved),
     })
     : outcome;
 };

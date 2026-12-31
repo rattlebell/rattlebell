@@ -442,7 +442,7 @@ const buildReleaseAgeError = (params: {
   const messageTexts = [
     `${formatPackageVersionDisplayName(params.name, lead.version)} ${provedText} and satisfies ${
       formatRequirements(params.requirements)
-    }, but it was published less than ${params.minimumReleaseAgeHours} hours ago, the minimum release age of ${MANIFEST_FILE_NAME}, which only the fix of a security advisory skips.`,
+    }, but it was published less than ${params.minimumReleaseAgeHours} hours ago, the minimum release age of ${MANIFEST_FILE_NAME}, which the fix of a security advisory skips.`,
     taken === null || params.youngVersions === null
       ? `It is old enough from ${formatReleaseAgeEnd(lead.reason)}.`
       : formatTakenFrom(params.name, params.youngVersions),

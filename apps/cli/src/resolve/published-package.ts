@@ -45,7 +45,7 @@ import {
 } from '@rattlebell/resolver/version-refusals';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { AdvisoryFixes, LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } from './resolve.ts';
+import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved, ReleaseAgeFixes } from './resolve.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
@@ -54,7 +54,7 @@ import { searchPublishedVersions } from './resolve.ts';
 
 // One version of a package with the exact versions below it, as an install into an empty project would take them. Its
 // fixes are those of its own version and of those below it.
-export type ResolvedPackage = AdvisoryFixes & {
+export type ResolvedPackage = ReleaseAgeFixes & {
   name: PackageName;
   owner: Scope;
   version: PackageVersion;
@@ -324,7 +324,7 @@ const loadHeldBackError = async (params: {
       return {
         code: 'release-age-unmet',
         message:
-          `${versionsText} is held back${reasonText}. bell takes no version younger than the minimum release age of ${projectlessRoot.minimumReleaseAgeHours} hours, which only the fix of a security advisory skips.`,
+          `${versionsText} is held back${reasonText}. bell takes no version younger than the minimum release age of ${projectlessRoot.minimumReleaseAgeHours} hours, which the fix of a security advisory skips.`,
         fix: namedVersionFix === null ? waitFix : `${waitFix} ${namedVersionFix}`,
       };
     }

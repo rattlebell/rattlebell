@@ -122,7 +122,7 @@ export type WaitingFix = PackageAtVersion & {
 };
 
 // What the minimum release age and the advisories did to the versions of a graph, each list by name.
-export type AdvisoryFixes = {
+export type ReleaseAgeFixes = {
   // Those that skip the minimum release age because they close an advisory.
   youngFixes: YoungFix[];
   // Those that would close an advisory of a version of the graph, once waiting is enough.
@@ -216,7 +216,7 @@ type VersionSearch =
   | VersionSearchResolved
   | Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>;
 
-export type PublishedVersionSearchResolved = VersionSearchResolved & AdvisoryFixes & {
+export type PublishedVersionSearchResolved = VersionSearchResolved & ReleaseAgeFixes & {
   // By name, what the default minimum release age holds back, also where the context takes it. Without the young fixes.
   youngVersions: YoungVersion[];
 };
@@ -735,7 +735,8 @@ const loadReleaseAgeLift = async (params: {
   return first === undefined ? null : { decisions: outcome.decisions, youngVersions: [first, ...further] };
 };
 
-// What the minimum release age keeps out of a conflict that stands without it; null where none does.
+// For a conflict, the young versions of the graph that stands once the minimum release age is lifted; null where the
+// search finds none even then.
 const loadNeededYoungVersions = async (context: SearchContext): Promise<YoungVersions | null> =>
 {
   const lift = await loadReleaseAgeLift({
@@ -954,8 +955,9 @@ const loadFixAfterWait = async (params: {
   });
 };
 
-// By name, the fixes the minimum release age alone keeps out of a graph, for each version of it that an advisory reaches
-// and that no lock kept there. Each is searched by itself, so no other release counts among what it waits for.
+// By name, the fixes the minimum release age alone keeps out, for each affected version that no lock kept in the graph.
+// Each is searched by itself, so it waits for no other release, but all share one budget: once that is spent, the name
+// being searched and those after it get no waiting fix, and nothing reports it.
 const loadWaitingFixes = async (
   context: SearchContext,
   decisions: Map<PackageName, Decision>,

@@ -12,7 +12,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { Block, NextStep, RichText } from '../output/blocks.ts';
-import type { AdvisoryFixes } from '../resolve/resolve.ts';
+import type { ReleaseAgeFixes } from '../resolve/resolve.ts';
 import type { ScaffoldFile } from '../scaffold/project-scaffold.ts';
 
 import { loadEntryStats } from '../lib/file-system.ts';
@@ -23,7 +23,7 @@ import { listWaitingFixBlocks, listYoungFixBlocks } from '../output/install-repo
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
 import { installProject, planFrozenInstall } from './install.ts';
-import { emptyAdvisoryFixes, getAdvisoryFixes } from './published-program.ts';
+import { emptyReleaseAgeFixes, getReleaseAgeFixes } from './published-program.ts';
 import { buildRunToolchainLoader, loadNewProjectPin } from './toolchain-entry.ts';
 
 type CreatedProjectPinned = {
@@ -48,7 +48,7 @@ type CreatedProjectFiles = {
 };
 
 // The fixes are those of its install, none where that failed.
-export type CreatedProject = AdvisoryFixes & {
+export type CreatedProject = ReleaseAgeFixes & {
   folderPath: string;
   manifestPath: string;
   name: PackageName;
@@ -191,9 +191,9 @@ export const createProject = async (params: {
     },
   });
   const isLockfileWritten = !isLockfileKept && await hasLockfile(params.folderPath);
-  const advisoryFixes = installed.success ? getAdvisoryFixes(installed.value.report) : emptyAdvisoryFixes;
+  const releaseAgeFixes = installed.success ? getReleaseAgeFixes(installed.value.report) : emptyReleaseAgeFixes;
   const project = {
-    ...advisoryFixes,
+    ...releaseAgeFixes,
     folderPath: params.folderPath,
     manifestPath: join(params.folderPath, MANIFEST_FILE_NAME),
     name: manifest.name,
