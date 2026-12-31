@@ -1,8 +1,9 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import { createRegistryClient } from '@rattlebell/contract/client';
+
 import type { Command, CommandContext } from '../command.ts';
 
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type LoginResult = {
@@ -134,7 +135,8 @@ export const loginCommand: Command<'login', LoginResult> = {
       return saved;
     }
 
-    const account = await buildRegistryClient(context, secret.value).auth.getAccount({});
+    const client = createRegistryClient({ baseUrl: context.registryUrl, fetch: context.fetch, token: secret.value });
+    const account = await client.auth.getAccount({});
 
     if (!account.success)
     {

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import type { CommandContext } from './command.ts';
+import type { ReadingToken } from './private-packages/reading-token.ts';
 import type { HostUser } from './toolchain/host.ts';
 
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
@@ -11,6 +12,7 @@ import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/progr
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
 import { openRegistryAccess } from './lib/registry-access.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
+import { createRegistryReading } from './private-packages/registry-reading.ts';
 import { loadPythonProbe } from './toolchain/python-probe.ts';
 
 const loadCpuInfoText = async (): Promise<string | null> =>
@@ -48,6 +50,8 @@ const findCommandFolderPath = (env: Record<string, string>): string =>
 export type RunSettings = Pick<CommandContext, 'env' | 'registryUrl' | 'bellVersion'> & {
   isOffline: boolean;
   rattlebellHomePath: string;
+  // A call of a client reads private packages too, though it carries no token that changes anything.
+  readingToken: ReadingToken | null;
 };
 
 type CallerPorts = Pick<
@@ -69,16 +73,23 @@ export const buildFolderContext = (params: RunSettings & CallerPorts): CommandCo
   const { rattlebellHomePath } = params;
   const storeFolderPath = join(rattlebellHomePath, STORE_FOLDER_NAME);
   const readClock = (): Date => new Date();
+  const registryReading = createRegistryReading({
+    registryUrl: params.registryUrl,
+    token: params.token,
+    readingToken: params.readingToken,
+    reportNotice: (text) => params.report({ kind: 'notice', text: text }),
+  });
 
   return {
     cwd: params.cwd,
     env: params.env,
     bellVersion: params.bellVersion,
     registryUrl: params.registryUrl,
+    registryReading: registryReading,
     token: params.token,
     ...openRegistryAccess({
       registryUrl: params.registryUrl,
-      token: params.token,
+      registryReading: registryReading,
       fetch: params.fetch,
       now: readClock,
       report: params.report,

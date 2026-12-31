@@ -8,11 +8,10 @@ import type { RecordFault, RegistryRecords, SavedAnswers } from './registry-reco
 
 import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
 import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
-import { buildRegistryClient } from './registry.ts';
 
 export type RegistryAccess = Pick<CommandContext, 'registry' | 'fetch' | 'offline' | 'findRecordFault'>;
 
-type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'token' | 'fetch' | 'now' | 'report'> & {
+type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'registryReading' | 'fetch' | 'now' | 'report'> & {
   storeFolderPath: string;
 };
 
@@ -82,7 +81,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
 
   return {
     registry: buildStoreRoutedClient({
-      client: buildRegistryClient(params, params.token),
+      client: params.registryReading.openClient(params.fetch),
       records: records,
       answerRecordedCall: async (call) =>
       {
@@ -125,7 +124,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
 {
   const loadTimes: number[] = [];
   const client: RegistryClient = {
-    ...buildRegistryClient({ registryUrl: params.registryUrl, fetch: refuseRequest }, params.token),
+    ...params.registryReading.openClient(refuseRequest),
     // These two read no refusal and take any status for a file the registry does not hold.
     fetchTarball: refuseDownload,
     fetchToolchainArchive: refuseDownload,

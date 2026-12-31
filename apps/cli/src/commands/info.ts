@@ -44,7 +44,6 @@ import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
 import { formatPackageArgument, formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatIsoTime } from '../output/format-iso-time.ts';
 import { describeCheckAnswer } from '../resolve/answer-text.ts';
@@ -456,10 +455,7 @@ const loadPackageError = async (context: CommandContext, name: PackageName, erro
   }
 
   // The missing package is already known. Give a slow search only a short time to add a hint.
-  const client = buildRegistryClient({
-    registryUrl: context.registryUrl,
-    fetch: buildEndingFetch(context.fetch, AbortSignal.timeout(2000)),
-  }, context.token);
+  const client = context.registryReading.openClient(buildEndingFetch(context.fetch, AbortSignal.timeout(2000)));
   const found = await client.search.findPackages({ query: name, keyword: null });
 
   if (!found.success)
