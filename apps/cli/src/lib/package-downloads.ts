@@ -17,7 +17,8 @@ export type DownloadContext = TarballFetchContext & Pick<CommandContext, 'report
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
-// Of the store, which no other address of the tarball mends.
+// The faults of the store that no other address of the tarball mends. A failed write of the archive is not among them:
+// it answers internal, as a download that breaks off does.
 const machineFaultCodes: BellErrorCode[] = ['disk-space-insufficient', 'file-system-failed'];
 
 // A version the store holds under another integrity counts as missing: its archive is not the one the caller asks for.
@@ -93,8 +94,8 @@ export const fetchTarballIntoStore = async (params: {
     const marked = await fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: true });
 
     // The mark serves the count of downloads alone, so no failure of it may fail an install, and a registry can fail to
-    // serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200. After a fault of this machine
-    // a second download would fail as well, and count as one without CI.
+    // serve the path in many ways: a 403, a 502 of a proxy, or a web page with status 200. After one of
+    // machineFaultCodes a second download would fail as well, and count as one without CI.
     if (marked.success || machineFaultCodes.includes(marked.error.code))
     {
       return marked;
