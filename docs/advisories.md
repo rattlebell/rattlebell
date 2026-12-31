@@ -118,7 +118,7 @@ The document of the package at the registry holds on each version the `advisorie
 
 ## Private packages
 
-A [private package](/docs/publishing#private-packages) has no advisories, because everyone can read an advisory. `bell advisory file` and `bell advisory ls` say so and end with `invalid-request`. To warn the readers of a weak version, [yank](/docs/unpublishing#bell-yank) it with a message that names the fixed one: their installs and their `bell audit` report the yank.
+A [private package](/docs/publishing#private-packages) has no advisories, because everyone can read an advisory. `bell advisory file` and `bell advisory ls` say so and end with `invalid-request`. To warn the readers of a weak version, [yank](/docs/unpublishing#bell-yank) it with a message that names the fixed one: their installs and their `bell audit` report the yank. Without an advisory, the fixed version waits for the [minimum release age](/docs/dependencies#minimum-release-age); [bell add --allow-young](/docs/dependencies#take-a-young-version-now) takes it sooner.
 
 ## The OSV form
 
