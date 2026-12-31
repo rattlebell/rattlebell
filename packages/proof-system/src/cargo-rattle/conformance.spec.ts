@@ -17,7 +17,7 @@ import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
 import { loadReleaseToolchain, releaseFolderPath, releasePythonPath } from '../release.fixtures.ts';
 import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import { createRunRecorder, replayRecordedRun } from './recorded-runs.fixtures.ts';
-import { isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { buildSpecHost, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with.
 const shouldRecord = process.env['RATTLE_RECORD_OUTPUT'] === '1';
@@ -100,13 +100,11 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
   {
     const folderPath = await createTemporaryFolder();
     const reportedLines: [string, boolean][] = [];
-    const cargoRattle = createCargoRattle({
+    const cargoRattle = createCargoRattle(buildSpecHost({
       pythonPath: releasePythonPath,
       pathVariable: join(folderPath, 'no-programs'),
-      containerFolders: null,
-      crateTakerPath: null,
       startTool: startNativeTool,
-    });
+    }));
     const sources: [SourceLanguage, string][] = [
       ['antt', 'from RattleGenerated.Prelude use ◌++◌\n\nx   : A\nx = a  ++ b\n'],
       ['rattle', '// a\r\nfn main( ){}\r\n'],

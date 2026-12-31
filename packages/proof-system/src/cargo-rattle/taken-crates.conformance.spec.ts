@@ -14,7 +14,7 @@ import { crateNameSchema } from '@rattlebell/contract/names';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  collectBuiltCrate,
+  collectSampleCrate,
   crateTakerPath,
   proveSamplePackages,
   proveSampleProjects,
@@ -38,8 +38,8 @@ import {
   buildGreetingPackage,
   greetingName,
   greetingPackage,
-  writeSampleProject,
 } from './sample-packages.fixtures.ts';
+import { buildSpecHost, createSampleRun } from './sample-runs.fixtures.ts';
 import { getToolFolders, getToolPlaces, joinToolPath } from './tool-places.ts';
 import { buildProofToolProject } from './tool-project.ts';
 import { runReportingTool, startNativeTool } from './tool-run.ts';
@@ -66,16 +66,19 @@ const takeBuiltCrate = async (params: {
   builtCrate: BuiltCrate;
 }): Promise<TakingRun> =>
 {
-  const folderPath = await createTemporaryFolder();
-  const run = { toolchain: params.toolchain, workFolderPath: join(folderPath, 'work') };
-  const host = {
+  const run = await createSampleRun({
+    packages: params.packages,
+    toolchain: params.toolchain,
+    buildMode: 'development',
+    timeoutSeconds: null,
+  });
+  const host = buildSpecHost({
     pythonPath: releasePythonPath,
-    pathVariable: join(folderPath, 'no-programs'),
-    containerFolders: null,
+    pathVariable: join(run.workFolderPath, 'no-programs'),
     crateTakerPath: crateTakerPath,
     startTool: startNativeTool,
-  };
-  const toolProject = buildProofToolProject(await writeSampleProject(join(folderPath, 'packages'), params.packages));
+  });
+  const toolProject = buildProofToolProject(run.project);
   const folders = getToolFolders(run.workFolderPath, join);
   const places = getToolPlaces(host, run);
   const written = await writeToolProject({
@@ -200,10 +203,11 @@ describe.runIf(releaseFolderPath !== undefined)('take-crates.py with a release',
 
   const collectGreeting = (...proofNames: SampleProjectName[]): Promise<BuiltCrate> =>
   {
-    return collectBuiltCrate(
-      greetingPackage.manifest,
-      proofNames.map((name) => sampleProofs[name].madeCratesFolderPath),
-    );
+    return collectSampleCrate({
+      sampleProofs: sampleProofs,
+      samplePackage: greetingPackage,
+      proofNames: proofNames,
+    });
   };
 
   for (const program of mainPrograms)

@@ -3,8 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceLanguage } from '@rattlebell/contract/source-language';
 
 import type { FormatAnswer, FormatRun, SourceText } from '../proof-system.ts';
-import type { ContainerFolders } from './tool-places.ts';
-import type { StartTool, ToolHost } from './tool-run.ts';
+import type { StartTool } from './tool-run.ts';
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -15,7 +14,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it } from 'vitest';
 
 import { formatSources } from './format-sources.ts';
-import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, buildSpecHost, specContainerFolders } from './sample-runs.fixtures.ts';
 
 type ToolStart = Parameters<StartTool>[0];
 
@@ -43,17 +42,6 @@ const createSpecRun = async (sources: SourceText[]): Promise<SpecRun> =>
       reportedLines.push([line, isRoutine]);
     },
     reportedLines: reportedLines,
-  };
-};
-
-const buildSpecHost = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ToolHost =>
-{
-  return {
-    pythonPath: '/usr/bin/python3',
-    pathVariable: '/usr/bin:/bin',
-    containerFolders: containerFolders,
-    crateTakerPath: null,
-    startTool: startTool,
   };
 };
 
@@ -128,10 +116,12 @@ describe('formatSources', () =>
       buildSource('rattle', 'e\n'),
       buildSource('antt', 'f\n'),
     ]);
-    const host = buildSpecHost(buildUpperCaseTool({
-      starts: starts,
-      lines: { rattle_format: ['Pulling the image', 'error: 3.rt: line 1: syntax error (UnclosedBrace)'] },
-    }));
+    const host = buildSpecHost({
+      startTool: buildUpperCaseTool({
+        starts: starts,
+        lines: { rattle_format: ['Pulling the image', 'error: 3.rt: line 1: syntax error (UnclosedBrace)'] },
+      }),
+    });
 
     const result = await formatSources(host, run);
 
@@ -170,8 +160,9 @@ describe('formatSources', () =>
   it('gives a Rattle text its CRLF back', async () =>
   {
     const run = await createSpecRun([buildSource('rattle', 'a\r\nb\r\n')]);
+    const host = buildSpecHost({ startTool: buildUpperCaseTool({}) });
 
-    expect(listAnswerTexts(await formatSources(buildSpecHost(buildUpperCaseTool({})), run))).toEqual(['A\r\nB\r\n']);
+    expect(listAnswerTexts(await formatSources(host, run))).toEqual(['A\r\nB\r\n']);
   });
 
   it.each([
@@ -180,7 +171,7 @@ describe('formatSources', () =>
   ])('starts and writes nothing for $title', async ({ sources }) =>
   {
     const run = await createSpecRun(sources);
-    const result = await formatSources(buildSpecHost(startNothing), run);
+    const result = await formatSources(buildSpecHost({ startTool: startNothing }), run);
 
     expect(result.success && result.value.length).toBe(sources.length);
     await expect(readdir(run.workFolderPath)).rejects.toThrow('ENOENT');
@@ -203,7 +194,11 @@ describe('formatSources', () =>
       'prove/recipe.json': JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),
     });
 
-    const result = await formatSources(buildSpecHost(buildUpperCaseTool({ starts: starts }), containerFolders), run);
+    const host = buildSpecHost({
+      containerFolders: containerFolders,
+      startTool: buildUpperCaseTool({ starts: starts }),
+    });
+    const result = await formatSources(host, run);
 
     expect(listAnswerTexts(result)).toEqual(['A\n']);
     expect(starts[0]?.command).toEqual([`${toolchainFolderPath}/antt`, 'fmt', '0.antt']);
@@ -228,7 +223,7 @@ describe('formatSources', () =>
     const run = await createSpecRun([buildSource('rattle', 'a\n')]);
 
     await writeFolderFiles(run.workFolderPath, { 'project/7.rt': 'old' });
-    await formatSources(buildSpecHost(buildUpperCaseTool({})), run);
+    await formatSources(buildSpecHost({ startTool: buildUpperCaseTool({}) }), run);
 
     expect(await readdir(join(run.workFolderPath, 'project'))).toEqual(['0.rt']);
   });
@@ -239,7 +234,7 @@ describe('formatSources', () =>
 
     await rm(join(run.toolchain.folderPath, 'antt'));
 
-    const result = await formatSources(buildSpecHost(startNothing), run);
+    const result = await formatSources(buildSpecHost({ startTool: startNothing }), run);
 
     expect(result).toMatchObject({
       success: false,
@@ -254,10 +249,12 @@ describe('formatSources', () =>
   it('answers nothing once a formatter failed, with its last line', async () =>
   {
     const run = await createSpecRun([buildSource('rattle', 'a\n'), buildSource('antt', 'b\n')]);
-    const host = buildSpecHost(buildUpperCaseTool({
-      lines: { rattle_format: ['a first line', 'a last line'] },
-      outcome: { kind: 'killed', signal: 'SIGSEGV' },
-    }));
+    const host = buildSpecHost({
+      startTool: buildUpperCaseTool({
+        lines: { rattle_format: ['a first line', 'a last line'] },
+        outcome: { kind: 'killed', signal: 'SIGSEGV' },
+      }),
+    });
 
     expect(await formatSources(host, run)).toMatchObject({
       success: false,
@@ -272,11 +269,13 @@ describe('formatSources', () =>
   it('fails where rattle_format leaves a carriage return in a text that was in CRLF', async () =>
   {
     const run = await createSpecRun([buildSource('rattle', 'a\r\n')]);
-    const host = buildSpecHost(async (start) =>
-    {
-      await writeFile(join(start.folderPath, '0.rt'), 'a\r\n');
+    const host = buildSpecHost({
+      startTool: async (start) =>
+      {
+        await writeFile(join(start.folderPath, '0.rt'), 'a\r\n');
 
-      return { success: true, value: { kind: 'exited', exitCode: 0 } };
+        return { success: true, value: { kind: 'exited', exitCode: 0 } };
+      },
     });
 
     expect(await formatSources(host, run)).toMatchObject({ success: false, error: { code: 'format-failed' } });
@@ -286,7 +285,7 @@ describe('formatSources', () =>
   {
     const error: BellError = { code: 'docker-not-running', message: 'No engine answers.', fix: 'Start Docker.' };
     const run = await createSpecRun([buildSource('rattle', 'a\n')]);
-    const host = buildSpecHost(() => Promise.resolve({ success: false, error: error }));
+    const host = buildSpecHost({ startTool: () => Promise.resolve({ success: false, error: error }) });
 
     expect(await formatSources(host, run)).toEqual({ success: false, error: error });
   });
@@ -295,11 +294,13 @@ describe('formatSources', () =>
   {
     const run = await createSpecRun([buildSource('rattle', 'a\n')]);
     const copyPath = join(run.workFolderPath, 'project', '0.rt');
-    const host = buildSpecHost(async () =>
-    {
-      await rm(copyPath);
+    const host = buildSpecHost({
+      startTool: async () =>
+      {
+        await rm(copyPath);
 
-      return { success: true, value: { kind: 'exited', exitCode: 0 } };
+        return { success: true, value: { kind: 'exited', exitCode: 0 } };
+      },
     });
 
     expect(await formatSources(host, run)).toMatchObject({
@@ -317,7 +318,7 @@ describe('formatSources', () =>
 
     await writeFile(run.workFolderPath, 'a file, not a folder');
 
-    const result = await formatSources(buildSpecHost(startNothing), run);
+    const result = await formatSources(buildSpecHost({ startTool: startNothing }), run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(result.success ? '' : result.error.message).toContain('could not prepare the sources');
@@ -330,7 +331,7 @@ describe('formatSources', () =>
 
     await mkdir(recipePath, { recursive: true });
 
-    expect(await formatSources(buildSpecHost(startNothing), run)).toMatchObject({
+    expect(await formatSources(buildSpecHost({ startTool: startNothing }), run)).toMatchObject({
       success: false,
       error: {
         code: 'file-system-failed',

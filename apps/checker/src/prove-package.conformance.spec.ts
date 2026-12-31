@@ -17,7 +17,9 @@ import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import {
   collectBuiltCrate,
+  collectSampleCrate,
   crateTakerPath,
+  foreignFunctionPackages,
   getMadeCratesFolderPath,
   proveSampleProjects,
   sampleLibraryPackages,
@@ -162,8 +164,11 @@ const greetingTypingFileName = `${greetingPackage.manifest.name}.typing`;
 type UndecidedCase = {
   title: string;
   projectName: SampleProjectName;
-  // The crate that is handed over, from the proofs of the sample projects.
-  collectCrate: (sampleProofs: Record<SampleProjectName, SampleProof>) => Promise<BuiltCrate>;
+  // The package whose crate is handed over, from the files these proofs made.
+  builtPackage: typeof greetingPackage;
+  proofNames: SampleProjectName[];
+  // The crate goes over as it is when left out.
+  changeCrate?: (builtCrate: BuiltCrate) => BuiltCrate;
   // A part of the cause.
   causeText: string;
   toolStartCount: number;
@@ -173,43 +178,32 @@ const undecidedCases: UndecidedCase[] = [
   {
     title: 'before the tool starts, for a crate without its typing',
     projectName: 'falseContract',
-    collectCrate: ({ falseContract }) =>
-    {
-      return collectBuiltCrate(greetingPackage.manifest, [falseContract.madeCratesFolderPath]);
-    },
+    builtPackage: greetingPackage,
+    proofNames: ['falseContract'],
     causeText: greetingTypingFileName,
     toolStartCount: 0,
   },
   {
     title: 'for a crate of a false contract with the typing of the true one, which the verdict refuses',
     projectName: 'falseContract',
-    collectCrate: ({ falseContract, honest }) =>
-    {
-      return collectBuiltCrate(greetingPackage.manifest, [
-        falseContract.madeCratesFolderPath,
-        honest.madeCratesFolderPath,
-      ]);
-    },
+    builtPackage: greetingPackage,
+    proofNames: ['falseContract', 'honest'],
     causeText: `it was handed the built crates ${greetingPackage.manifest.name}`,
     toolStartCount: 1,
   },
   {
     title: 'for a crate whose theorem leaves out the module of a false contract, which the verdict refuses',
     projectName: 'falseModule',
-    collectCrate: ({ falseModule }) =>
-    {
-      return collectBuiltCrate(greetingPackage.manifest, [falseModule.madeCratesFolderPath]);
-    },
+    builtPackage: greetingPackage,
+    proofNames: ['falseModule'],
     causeText: `it was handed the built crates ${greetingPackage.manifest.name}`,
     toolStartCount: 1,
   },
   {
     title: 'before the tool starts, for the crate of the package under check',
     projectName: 'honest',
-    collectCrate: ({ honest }) =>
-    {
-      return collectBuiltCrate(shoutPackage.manifest, [honest.madeCratesFolderPath]);
-    },
+    builtPackage: shoutPackage,
+    proofNames: ['honest'],
     causeText:
       `the crate ${shoutPackage.manifest.name} was handed over as built, and it is of the package the proof is for`,
     toolStartCount: 0,
@@ -217,10 +211,10 @@ const undecidedCases: UndecidedCase[] = [
   {
     title: 'before the tool starts, for a file of another hash than its own',
     projectName: 'honest',
-    collectCrate: async ({ honest }) =>
+    builtPackage: greetingPackage,
+    proofNames: ['honest'],
+    changeCrate: (builtCrate) =>
     {
-      const builtCrate = await collectBuiltCrate(greetingPackage.manifest, [honest.madeCratesFolderPath]);
-
       return {
         ...builtCrate,
         fileIntegrities: {
@@ -237,30 +231,38 @@ const undecidedCases: UndecidedCase[] = [
 
 type TakingCase = {
   title: string;
-  dependencyVersions: PublishedVersion[];
-  loadRoot: () => Promise<PackedPackage>;
+  // The root last. The second run takes the crate of each one below it.
+  loadPackages: () => Promise<PackedPackage[]>;
   // Of the root.
   programNames: string[];
+  // The functions both runs name as assumed. The list of the second one says that it may lack some.
+  assumedFunctionNames: string[];
 };
 
 const takingCases: TakingCase[] = [
   {
     title: 'a library with a program over rattlebell__hex',
-    dependencyVersions: [hexVersion],
-    loadRoot: () => Promise.resolve(buildDumpPackage()),
+    loadPackages: async () => [await loadPublishedPackage(hexVersion), buildDumpPackage()],
     programNames: ['dump'],
+    assumedFunctionNames: [],
   },
   {
     title: 'rattlebell__tracing over its four dependencies',
-    dependencyVersions: tracingDependencyVersions,
-    loadRoot: () => loadPublishedPackage(tracingVersion),
+    loadPackages: () => Promise.all([...tracingDependencyVersions, tracingVersion].map(loadPublishedPackage)),
     programNames: [],
+    assumedFunctionNames: [],
+  },
+  {
+    title: 'a program over a library that declares a foreign function',
+    loadPackages: () => Promise.resolve(packSamplePackages(foreignFunctionPackages)),
+    programNames: ['app'],
+    assumedFunctionNames: ['acme__shout::getpid'],
   },
 ];
 
-const buildProvedAnswer = (assumed: { isComplete: boolean; }): CheckAnswer =>
+const buildProvedAnswer = (assumed: { functionNames: string[]; isComplete: boolean; }): CheckAnswer =>
 {
-  return { state: 'accepted', cause: { kind: 'proved', assumed: { functionNames: [], ...assumed } } };
+  return { state: 'accepted', cause: { kind: 'proved', assumed: assumed } };
 };
 
 describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
@@ -289,10 +291,15 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
     {
       it(`ends undecided ${undecidedCase.title}`, { timeout: PROOF_TIMEOUT_MS }, async () =>
       {
+        const builtCrate = await collectSampleCrate({
+          sampleProofs: sampleProofs,
+          samplePackage: undecidedCase.builtPackage,
+          proofNames: undecidedCase.proofNames,
+        });
         const { report, toolStartCount } = await proveSpecJob({
           toolchain: toolchain,
           packages: packSamplePackages(sampleLibraryPackages[undecidedCase.projectName]),
-          builtCrates: [await undecidedCase.collectCrate(sampleProofs)],
+          builtCrates: [undecidedCase.changeCrate?.(builtCrate) ?? builtCrate],
         });
 
         expect({ ...report, toolStartCount: toolStartCount }).toEqual({
@@ -311,16 +318,17 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
     }
   });
 
-  for (const { title, dependencyVersions, loadRoot, programNames } of takingCases)
+  for (const { title, loadPackages, programNames, assumedFunctionNames } of takingCases)
   {
     it(`answers for ${title} as the full proof does, from the crates that proof made`, {
       timeout: 2 * PROOF_TIMEOUT_MS,
     }, async () =>
     {
-      const packages = [...await Promise.all(dependencyVersions.map(loadPublishedPackage)), await loadRoot()];
+      const packages = await loadPackages();
+      const dependencies = packages.slice(0, -1);
       const fullRun = await proveSpecJob({ toolchain: toolchain, packages: packages, builtCrates: [] });
       const builtCrates = await Promise.all(
-        dependencyVersions.map((version) => collectBuiltCrate(version, [fullRun.madeCratesFolderPath])),
+        dependencies.map((dependency) => collectBuiltCrate(dependency, [fullRun.madeCratesFolderPath])),
       );
       const takingRun = await proveSpecJob({ toolchain: toolchain, packages: packages, builtCrates: builtCrates });
 
@@ -328,12 +336,15 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
         `${title}: ${fullRun.seconds} s for the full proof, ${takingRun.seconds} s with the crates taken\n`,
       );
 
-      expect(fullRun.report).toMatchObject({ answer: buildProvedAnswer({ isComplete: true }), takenCrates: [] });
+      expect(fullRun.report).toMatchObject({
+        answer: buildProvedAnswer({ functionNames: assumedFunctionNames, isComplete: true }),
+        takenCrates: [],
+      });
       expect(fullRun.report.programs.map((program) => program.name)).toEqual(programNames);
       expect(takingRun.report).toEqual({
-        answer: buildProvedAnswer({ isComplete: false }),
+        answer: buildProvedAnswer({ functionNames: assumedFunctionNames, isComplete: false }),
         programs: fullRun.report.programs,
-        takenCrates: dependencyVersions.map(({ name, version }) => ({ name: name, version: version })),
+        takenCrates: dependencies.map(({ name, version }) => ({ name: name, version: version })),
       });
     });
   }
