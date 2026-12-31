@@ -1,8 +1,4 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
-
-import type { Command } from '../command.ts';
-import type { BarPart, Block, OutputReader, RichText, StatusState } from '../output/blocks.ts';
 import type {
   ListedMutant,
   MutantOutcome,
@@ -12,7 +8,11 @@ import type {
   MutationReport,
   ReportedMutant,
   UnmutatedFunction,
-} from '../resolve/mutation/mutant.ts';
+} from '@rattlebell/contract/mutate-command';
+import type { WorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
+import type { Command } from '../command.ts';
+import type { BarPart, Block, OutputReader, RichText, StatusState } from '../output/blocks.ts';
 
 import { join } from 'node:path';
 
@@ -20,6 +20,12 @@ import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS } from '@rattlebell/child-process/chi
 import { DEFAULT_MUTATE_TIMEOUT_SECONDS, MUTATION_KINDS, mutationKindChoices } from '@rattlebell/contract/commands';
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
+import {
+  formatMutantEdit,
+  formatMutatedText,
+  getMutateExitStatus,
+  SURVIVED_MUTANT_ADVICE,
+} from '@rattlebell/contract/mutate-command';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { refuseArguments } from '../command.ts';
@@ -29,7 +35,6 @@ import { parseSarifPath, saveSarifReport } from '../lib/sarif-report.ts';
 import { buildAside, buildNote, buildStatus, listBarParts, parseAsideProse } from '../output/blocks.ts';
 import { formatSarif } from '../output/sarif.ts';
 import { formatSourceMessage, formatSourcePlace } from '../resolve/answer-text.ts';
-import { getMutateExitStatus } from '../resolve/mutation/mutate-result.ts';
 import {
   LIST_MUTATIONS_COMMAND_TEXT,
   listProjectMutations,
@@ -40,8 +45,6 @@ import { openBuildRun, openProofRun, runProjectCommand } from '../toolchain/proj
 
 // Far above what any project holds.
 const MUTANT_COUNT_MAX = 1_000_000;
-
-const SOURCE_TEXT_MAX_LENGTH = 60;
 
 const parseKinds = (values: string[] | null): BellResult<MutationKind[] | null> =>
 {
@@ -89,27 +92,9 @@ const listMutantsIn = (result: MutateResult, state: MutantState): ReportedMutant
   return result.mutants.filter((mutant) => (mutant.outcome?.state ?? 'untried') === state);
 };
 
-// A replaced body can be long, and its place names it well enough.
-const formatSourceText = (text: string): string =>
-{
-  const characters = [...toOneLine(text)];
-
-  return characters.length > SOURCE_TEXT_MAX_LENGTH
-    ? `${characters.slice(0, SOURCE_TEXT_MAX_LENGTH - 1).join('')}…`
-    : characters.join('');
-};
-
-const formatEdit = (mutant: ReportedMutant): string =>
-{
-  const original = formatSourceText(mutant.original);
-  const replacement = formatSourceText(mutant.replacement);
-
-  return replacement === '' ? `\`${original}\` was left out` : `\`${original}\` became \`${replacement}\``;
-};
-
 const formatChange = (mutant: ReportedMutant): string =>
 {
-  return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)}: ${formatEdit(mutant)}`;
+  return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)}: ${formatMutantEdit(mutant)}`;
 };
 
 const formatOutcomeText = (outcome: MutantOutcome): string | null =>
@@ -314,7 +299,7 @@ const listMutationFindings = (result: MutateResult): MutationFinding[] =>
     const survived = outcome.state === 'survived';
     const title = survived ? 'Change survived' : 'Undecided change';
     const explanation = survived
-      ? 'The proof accepted this change. Check whether it alters the behavior you want.'
+      ? SURVIVED_MUTANT_ADVICE
       : formatSourceMessage(cutMessage(outcome.message));
     const findings = survived ? survivors : undecided;
 
@@ -322,7 +307,7 @@ const listMutationFindings = (result: MutateResult): MutationFinding[] =>
       ruleId: `${outcome.state}-mutation`,
       level: level,
       title: cutMessage(`${title} in ${toOneLine(mutant.functionPath)}`),
-      message: cutMessage(`${formatEdit(mutant)}.\n${explanation}`),
+      message: cutMessage(`${formatMutantEdit(mutant)}.\n${explanation}`),
       place: place,
       properties: { kind: mutant.kind },
     });
@@ -367,8 +352,8 @@ const listMutationAnnotations = (result: MutateResult | MutationList): WorkflowA
 
 const formatProposal = (mutant: ListedMutant): string =>
 {
-  const original = formatSourceText(mutant.original);
-  const replacement = formatSourceText(mutant.replacement);
+  const original = formatMutatedText(mutant.original);
+  const replacement = formatMutatedText(mutant.replacement);
   const change = replacement === '' ? `omit \`${original}\`` : `change \`${original}\` to \`${replacement}\``;
 
   return `${formatSourcePlace(mutant.place)} in ${toOneLine(mutant.functionPath)} (${mutant.kind}): ${change}`;

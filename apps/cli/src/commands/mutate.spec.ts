@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { MutantOutcome, MutateResult, ReportedMutant } from '../resolve/mutation/mutant.ts';
+import type { MutantOutcome, MutateResult, ReportedMutant } from '@rattlebell/contract/mutate-command';
 
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';

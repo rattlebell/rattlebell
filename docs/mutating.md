@@ -71,6 +71,8 @@ A survivor is one of two things:
 
 A caught change usually means that the contract pins down what the change broke. It can also have another cause: a hand-written proof in `proofs/` follows the code step by step, as the invariant of a loop does, and may no longer fit the changed code although the contract would still hold. So a caught change does not show that the contract pins the behavior, and a run without a survivor is no proof that a contract is complete.
 
+In VS Code, [show the surviving and undecided changes in Problems](/docs/vscode#surviving-changes-in-problems).
+
 ## What it changes
 
 | Kind         | Change                                                                                                                                                 |

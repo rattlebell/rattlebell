@@ -10,6 +10,7 @@ export const problemCommands = [
   { id: 'rattlebell.lintProjects', command: 'lint', collection: 'lint' },
   { id: 'rattlebell.contractCoverage', command: 'docs --contract-coverage', collection: 'coverage' },
   { id: 'rattlebell.strengthProjects', command: 'strength', collection: 'strength' },
+  { id: 'rattlebell.mutateProjects', command: 'mutate', collection: 'mutation' },
   { id: 'rattlebell.checkProjects', command: 'check', collection: 'proof' },
   { id: 'rattlebell.proveProjects', command: 'prove', collection: 'proof' },
 ] as const;

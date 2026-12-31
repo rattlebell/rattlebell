@@ -9,12 +9,14 @@ import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeCoverage } from '../core/project-coverage.ts';
 import { describeLint } from '../core/project-lint.ts';
+import { describeMutation } from '../core/project-mutation.ts';
 import { describeProof } from '../core/project-proof.ts';
 import { describeStrength } from '../core/project-strength.ts';
 import { settingNames } from '../core/setting-names.ts';
 import { callBellCoverage } from './coverage-process.ts';
 import { callBellLint } from './lint-process.ts';
 import { isProjectFolder } from './manifest-document.ts';
+import { callBellMutate } from './mutate-process.ts';
 import { ProjectSourceError } from './project-process.ts';
 import { callBellProof } from './proof-process.ts';
 import { readExtensionSettings, readProjectProgram } from './settings.ts';
@@ -32,6 +34,7 @@ const done: Record<Command, string> = {
     'Every public function in the saved projects has contract clauses. Run bell check to verify the code.',
   lint: 'bell lint found no lints in the saved sources.',
   strength: 'bell strength found no unmarked loose contracts or open questions. Run bell check to verify the code.',
+  mutate: 'bell mutate found no change the proof accepts. Every change it could compile was caught.',
   check: 'bell check accepted every package in the saved projects.',
   prove: 'bell prove found no open goals in the saved sources. Run bell check for a verdict.',
 };
@@ -113,6 +116,9 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
         case 'strength':
           problems = describeStrength(await callBellStrength(call));
           break;
+        case 'mutate':
+          problems = describeMutation(await callBellMutate(call));
+          break;
         case 'check':
         case 'prove':
           problems = describeProof(await callBellProof(call, command));
@@ -156,6 +162,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
     proof: 'bell proofs',
     lint: 'bell lint',
     strength: 'bell strength',
+    mutation: 'bell mutate',
     coverage: 'bell docs --contract-coverage',
     sources: 'bell build --check',
   };

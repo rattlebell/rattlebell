@@ -186,6 +186,7 @@ type EditorRun = {
   lintRecord: string | null;
   coverageRecord: string | null;
   strengthRecord: string | null;
+  mutationRecord: string | null;
   formatRecord: string | null;
   savedSource: string | null;
   proofRecord: string | null;
@@ -414,6 +415,50 @@ const buildProofAnswers = (recordFolder: string, firstPath: string): string =>
 fi`;
 };
 
+const buildMutationAnswers = (recordFolder: string, firstPath: string, secondPath: string): string =>
+{
+  const change = {
+    functionPath: 'app::volume',
+    kind: 'arithmetic',
+    original: '*',
+    replacement: '/',
+    place: { path: 'crates/codec/src/lib.rt', line: 3, column: 1 },
+    outcome: { state: 'survived' },
+  };
+  const caught = { ...change, outcome: { state: 'caught', message: 'a goal is open', place: null } };
+  const undecided = {
+    ...change,
+    functionPath: 'app::scale',
+    place: { path: 'src/lib.rt', line: 2, column: 1 },
+    outcome: { state: 'undecided', message: 'the try timed out' },
+  };
+  const answer = (projectFolder: string, mutants: unknown[]) =>
+  {
+    return JSON.stringify({
+      ok: true,
+      result: {
+        projectFolder: projectFolder,
+        name: 'app',
+        version: '1.0.0',
+        unmutatedFunctions: [],
+        mutants: mutants,
+        stoppedBy: null,
+        failsOnSurvivors: false,
+      },
+    });
+  };
+
+  return `if [ "$1" = mutate ]; then
+  printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/mutation.txt'
+  if [ "$PWD" = '${firstPath}' ]; then
+    echo '${answer(firstPath, [caught, change])}'
+  else
+    echo '${answer(secondPath, [undecided])}'
+  fi
+  exit 0
+fi`;
+};
+
 const runEditor = async (isTrusted: boolean): Promise<EditorRun> =>
 {
   const extension = await unpackExtension();
@@ -437,6 +482,7 @@ ${buildLintAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildProofAnswers(recordFolder, workspacePath)}
 ${buildCoverageAnswers(recordFolder, workspacePath, secondProjectPath)}
 ${buildStrengthAnswers(recordFolder, workspacePath, secondProjectPath)}
+${buildMutationAnswers(recordFolder, workspacePath, secondProjectPath)}
 if [ "$1" = fmt ]; then
   { pwd;printf '%s\\n' "$@"; cat; } > '${recordFolder}/format.txt'
   printf '%s\\n' '{"ok":true,"result":{"source":"stdin","isCheck":false,"isChanged":true,"text":"fn draft() {}\\n"}}'
@@ -608,6 +654,7 @@ ${outputChunks.join('')}`);
     lintRecord: await readFileText(join(recordFolder, 'lint.txt')),
     coverageRecord: await readFileText(join(recordFolder, 'coverage.txt')),
     strengthRecord: await readFileText(join(recordFolder, 'strength.txt')),
+    mutationRecord: await readFileText(join(recordFolder, 'mutation.txt')),
     formatRecord: await readFileText(join(recordFolder, 'format.txt')),
     savedSource: await readFileText(formatPath),
     proofRecord: await readFileText(join(recordFolder, 'proofs.txt')),
@@ -785,6 +832,28 @@ ${run.secondProjectPath}|prove ${proofArgs}
   }, question]);
   expect(run.report.strengthAfterProof).toEqual(run.report.strengthProblems);
   expect(run.report.strengthAfterEdit).toEqual([question]);
+  const mutation = `mutate --json --offline --registry ${run.registry.url}`;
+  expect(run.mutationRecord).toBe(`${run.workspacePath}|${mutation}\n${run.secondProjectPath}|${mutation}\n`);
+  const undecided = {
+    file: join(run.secondProjectPath, 'src/lib.rt'),
+    severity: 1,
+    code: 'undecided-mutation',
+    line: 1,
+    column: 0,
+    message: 'In app::scale, `*` became `/`.\n'
+      + 'The run could not decide whether the contract catches this change: the try timed out',
+  };
+  expect(run.report.mutationProblems).toEqual([{
+    file: join(run.workspacePath, 'crates/codec/src/lib.rt'),
+    severity: 1,
+    code: 'survived-mutation',
+    line: 2,
+    column: 0,
+    message: 'In app::volume, `*` became `/`.\n'
+      + 'The proof accepted this change. Check whether it alters the behavior you want.',
+  }, undecided]);
+  expect(run.report.mutationAfterProof).toEqual(run.report.mutationProblems);
+  expect(run.report.mutationAfterEdit).toEqual([undecided]);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     ...(folder === 1
@@ -920,6 +989,8 @@ it('helps in a workspace that is not trusted and starts no program', async () =>
   expect(run.report.coverageProblems).toEqual([]);
   expect(run.strengthRecord).toBeNull();
   expect(run.report.strengthProblems).toEqual([]);
+  expect(run.mutationRecord).toBeNull();
+  expect(run.report.mutationProblems).toEqual([]);
   expect(run.proofRecord).toBeNull();
   expect(run.formatRecord).toBeNull();
   expect(run.report.formattedText).toBe('fn draft( ){}\n');

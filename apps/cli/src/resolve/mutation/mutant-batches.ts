@@ -1,11 +1,12 @@
 import type { BellError } from '@rattlebell/contract/errors';
+import type { MutantOutcome, MutationKind } from '@rattlebell/contract/mutate-command';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { SourceFile } from '@rattlebell/proof-system/package/sources';
 import type { BuildOutcome, ProofFinding, ProofOutcome } from '@rattlebell/proof-system/proof-system';
 
 import { canShareSubject, findFindingSubject, isSubjectOf } from '@rattlebell/proof-system/proof-names';
 
-import type { Mutant, MutantOutcome, MutationKind, SettledMutant } from './mutant.ts';
+import type { Mutant, SettledMutant } from './mutant.ts';
 
 import { formatCount } from '../../lib/format-count.ts';
 import { formatProofAnswerClause } from '../answer-text.ts';

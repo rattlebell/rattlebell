@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { MutateResult } from '@rattlebell/contract/mutate-command';
 
-import type { MutateResult } from '../resolve/mutation/mutant.ts';
 import type { SpecCompilerProject } from '../testing/proof-system.ts';
 
 import { projectRules } from '@rattlebell/proof-system/package/rules';

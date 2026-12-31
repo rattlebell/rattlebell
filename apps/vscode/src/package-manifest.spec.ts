@@ -66,6 +66,17 @@ it('keeps contract coverage separate from a proof and from contract strength', (
   });
 });
 
+it('keeps the changes a proof accepts apart from the proof itself', () =>
+{
+  const id = 'rattlebell.mutateProjects';
+
+  expect(problemCommands).toContainEqual({ id: id, command: 'mutate', collection: 'mutation' });
+  expect(commands.find((entry) => entry.command === id)).toMatchObject({
+    title: 'Show changes the proof accepts in Problems (bell mutate)',
+    enablement: 'isWorkspaceTrusted',
+  });
+});
+
 it('contributes each setting the extension reads', () =>
 {
   expect(Object.keys(configuration.properties).toSorted()).toEqual(Object.values(settingNames).toSorted());

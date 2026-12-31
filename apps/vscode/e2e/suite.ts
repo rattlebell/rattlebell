@@ -89,6 +89,9 @@ export type SuiteReport = {
   strengthProblems: SuiteProblem[];
   strengthAfterProof: SuiteProblem[];
   strengthAfterEdit: SuiteProblem[];
+  mutationProblems: SuiteProblem[];
+  mutationAfterProof: SuiteProblem[];
+  mutationAfterEdit: SuiteProblem[];
   lintProblems: SuiteProblem[];
   afterLintEdit: SuiteProblem[];
   afterLintError: SuiteProblem[];
@@ -339,6 +342,12 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.strengthProblems = listProblems('bell strength');
   });
 
+  await attempt('mutation run', async () =>
+  {
+    await commands.executeCommand('rattlebell.mutateProjects');
+    report.mutationProblems = listProblems('bell mutate');
+  });
+
   await attempt('format an unsaved file', async () =>
   {
     // The trusted workspace has several projects. The untrusted run opens the first folder alone.
@@ -372,6 +381,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
     report.lintsAfterProof = listProblems('bell lint');
     report.coverageAfterProof = listProblems('bell docs --contract-coverage');
     report.strengthAfterProof = listProblems('bell strength');
+    report.mutationAfterProof = listProblems('bell mutate');
   });
 
   await attempt('refresh lints', async () =>
@@ -386,6 +396,7 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       report.afterLintEdit = listProblems('bell lint');
       report.coverageAfterEdit = listProblems('bell docs --contract-coverage');
       report.strengthAfterEdit = listProblems('bell strength');
+      report.mutationAfterEdit = listProblems('bell mutate');
       await source.save();
       await commands.executeCommand('rattlebell.lintProjects');
       report.afterLintError = listProblems('bell lint');
@@ -518,6 +529,9 @@ export const run = async (): Promise<void> =>
     strengthProblems: [],
     strengthAfterProof: [],
     strengthAfterEdit: [],
+    mutationProblems: [],
+    mutationAfterProof: [],
+    mutationAfterEdit: [],
     lintProblems: [],
     afterLintEdit: [],
     afterLintError: [],
