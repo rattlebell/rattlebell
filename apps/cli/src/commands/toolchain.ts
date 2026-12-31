@@ -30,7 +30,7 @@ import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { loadLockfile } from '../lib/lockfile.ts';
+import { emptyLockfile, loadLockfile } from '../lib/lockfile.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
@@ -504,7 +504,7 @@ const planProjectToolchain = (params: {
     success: true,
     value: {
       manifest: { ...params.current.project.manifest, rattle: params.wanted.pin },
-      lockfile: lockToolchains(params.current.lockfile ?? { formatVersion: 2, packages: {} }, params.wanted),
+      lockfile: lockToolchains(params.current.lockfile ?? emptyLockfile, params.wanted),
     },
   };
 };

@@ -14,8 +14,8 @@ import {
   internalCrateNameSchema,
   isCrateOfPackage,
   isWindowsDeviceName,
-  listSortedPackageEntries,
   packageNameSchema,
+  sortPackageEntries,
 } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
 import { buildArchivePath } from './registry-layout.ts';
@@ -152,7 +152,7 @@ const buildVersionRecords = (params: {
     size: params.archive.sizeBytes,
     // In the one order cargo-rattle takes.
     crates: [params.name, ...params.archive.internalCrateNames].toSorted(compareCodeUnits),
-    requires: Object.fromEntries(listSortedPackageEntries(params.archive.requires)),
+    requires: sortPackageEntries(params.archive.requires),
     license: params.entry.license,
     // The field that rattlebell adds to the format, which docs/cargo-index.md explains.
     rattlebell_check: {

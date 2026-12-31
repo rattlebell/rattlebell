@@ -4,7 +4,6 @@ import { dirname } from 'node:path';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '../resolve/json-text.ts';
 
-import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findRepeatedJsonKey, stripByteOrderMark } from '@rattlebell/contract/project-json';
 
 import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
@@ -108,14 +107,6 @@ export const loadJsonFile = async <TValue>(params: {
   const fileText = await loadFileText(params.filePath);
 
   return fileText.kind === 'text' ? parseJsonFileText(fileText.text, params.schema, params.kind) : fileText;
-};
-
-// By code unit, so every machine writes the same bytes.
-export const sortKeysByCodeUnit = <TValue>(record: Record<string, TValue>): Record<string, TValue> =>
-{
-  const entries = Object.entries(record).toSorted(([leftKey], [rightKey]) => compareCodeUnits(leftKey, rightKey));
-
-  return Object.fromEntries(entries);
 };
 
 const formatJsonDocument = (value: unknown): string =>

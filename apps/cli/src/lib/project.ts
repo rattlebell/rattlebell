@@ -8,10 +8,12 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import {
   dependencyListNames,
   findManifestPinError,
+  findUnsupportedManifestError,
   installedManifestSchema,
   MANIFEST_FILE_NAME,
   projectManifestSchema,
 } from '@rattlebell/contract/manifest';
+import { sortPackageEntries } from '@rattlebell/contract/names';
 import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { JsonFileSchema } from '../resolve/json-text.ts';
@@ -21,7 +23,7 @@ import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 import { unpinnedManifestSchema } from '../resolve/project-move.ts';
 import { findInNearestFolder } from './file-system.ts';
 import { runInClaimedFolder } from './folder-claim.ts';
-import { createJsonFile, loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { createJsonFile, loadJsonFile, saveJsonFile } from './json-file.ts';
 
 export type Project = {
   // The folder of rattlebell.json, which holds rattlebell.lock and .rattlebell/ too.
@@ -104,11 +106,12 @@ const manifestOutcomeToResult = (
     {
       return {
         success: false,
-        error: buildInvalidManifestError({
-          manifestPath: manifestPath,
-          problem: outcome.issueList,
-          correction: 'correct each field the issues name, and remove each unknown key',
-        }),
+        error: findUnsupportedManifestError({ json: outcome.json, filePath: manifestPath })
+          ?? buildInvalidManifestError({
+            manifestPath: manifestPath,
+            problem: outcome.issueList,
+            correction: 'correct each field the issues name, and remove each unknown key',
+          }),
       };
     }
     case 'unreadable':
@@ -377,7 +380,7 @@ const toManifestDocument = (manifest: ProjectManifest): Record<string, unknown> 
   for (const field of fields)
   {
     const listName = dependencyListNames.find((candidate) => candidate === field);
-    const value = listName === undefined ? manifest[field] : sortKeysByCodeUnit<unknown>(manifest[listName]);
+    const value = listName === undefined ? manifest[field] : sortPackageEntries<unknown>(manifest[listName]);
     const fieldDefault = projectManifestSchema.shape[field].safeParse(undefined);
 
     if (fieldDefault.success && JSON.stringify(fieldDefault.data) === JSON.stringify(value))

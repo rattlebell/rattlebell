@@ -235,7 +235,7 @@ Install it? [y/N]`]);
 
   it('keeps the toolchain and the one for a Mac, and plans with the compiler of the project', async () =>
   {
-    const toolchains = { formatVersion: 3, toolchain: specLockedRelease, macToolchain: specLockedMacBuild } as const;
+    const toolchains = { toolchain: specLockedRelease, macToolchain: specLockedMacBuild };
     const planned: LockfileFormat2 = { ...buildSpecLockedHttpWithJson('1.4.2'), ...toolchains };
 
     specWorld.manifest = buildSpecPinnedManifest({ http: '^1.0.0' });

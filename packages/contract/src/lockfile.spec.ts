@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { SPEC_BUILD_ARCHIVE, SPEC_COMPILER_INTEGRITY, SPEC_PROOF_KIT_ARCHIVE } from './listed-toolchains.fixtures.ts';
 import {
+  buildLockfileDocument,
   findLockedRegistryPackage,
   findLockfileFormatError,
   lockfileFormat2Schema,
@@ -41,13 +42,14 @@ const LOCKED_MAC_TOOLCHAIN = {
   proofKitIntegrity: null,
 };
 
-const LOCKFILE_OF_FORMAT_2 = { formatVersion: 2, toolchain: LOCKED_COMPILER_TOOLCHAIN, packages: LOCKFILE.packages };
+// The keys of both in the order bell writes them in.
+const LOCKFILE_OF_FORMAT_2 = { formatVersion: 2, packages: LOCKFILE.packages, toolchain: LOCKED_COMPILER_TOOLCHAIN };
 
 const LOCKFILE_OF_FORMAT_3 = {
   formatVersion: 3,
+  packages: LOCKFILE.packages,
   toolchain: LOCKED_COMPILER_TOOLCHAIN,
   macToolchain: LOCKED_MAC_TOOLCHAIN,
-  packages: LOCKFILE.packages,
 };
 
 describe('findLockedRegistryPackage', () =>
@@ -84,16 +86,16 @@ describe('lockfileFormat2Schema', () =>
       case: 'with a toolchain without a kit, and with overrides',
       lockfile: {
         formatVersion: 2,
-        toolchain: { ...LOCKED_COMPILER_TOOLCHAIN, proofKitIntegrity: null },
         overrides: { acme__strings: '^2.0.0' },
         packages: LOCKFILE.packages,
+        toolchain: { ...LOCKED_COMPILER_TOOLCHAIN, proofKitIntegrity: null },
       },
     },
-  ])('reads a lockfile $case and adds no key, so writing it back keeps its bytes', (testCase) =>
+  ])('reads a lockfile $case, which buildLockfileDocument gives back byte for byte', (testCase) =>
   {
     const lockfile = lockfileFormat2Schema.parse(testCase.lockfile);
 
-    expect(JSON.stringify(lockfile)).toBe(JSON.stringify(testCase.lockfile));
+    expect(JSON.stringify(buildLockfileDocument(lockfile))).toBe(JSON.stringify(testCase.lockfile));
   });
 
   it.each([
@@ -147,10 +149,10 @@ describe('findLockfileFormatError', () =>
 
   it('says to update bell for the format of a newer one, whatever else the lockfile holds', () =>
   {
-    expect(findLockfileFormatError({ json: { formatVersion: 4, crates: [] }, filePath: filePath })).toEqual({
+    expect(findLockfileFormatError({ json: { formatVersion: 5, crates: [] }, filePath: filePath })).toEqual({
       code: 'invalid-lockfile',
       message:
-        'demo/rattlebell.lock has the format 4, written by a newer bell than this one, which reads the formats 2 and 3.',
+        'demo/rattlebell.lock has the format 5, written by a newer bell than this one, which reads the formats 2 and 3.',
       fix: 'Update the CLI as https://rattlebell.com/docs/install-the-cli#update shows, and run the command again.',
     });
   });

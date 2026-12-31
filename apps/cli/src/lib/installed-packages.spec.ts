@@ -5,7 +5,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { buildLockfileDocument, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { projectRules } from '@rattlebell/proof-system/package/rules';
 import { describe, expect, it } from 'vitest';
@@ -29,7 +29,7 @@ import { loadInstalledPackages } from './installed-packages.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './store.ts';
 
 const pathLockfile = lockfileFormat2Schema.parse({
-  ...lockfile,
+  ...buildLockfileDocument(lockfile),
   packages: { geometry: { source: 'path', path: '../geometry', dependencies: [] } },
 });
 
@@ -55,7 +55,7 @@ const installSpecProject = async (params: {
 
   await mkdir(projectFolderPath);
   await writeFile(join(projectFolderPath, 'rattlebell.json'), JSON.stringify(manifest));
-  await writeFile(join(projectFolderPath, 'rattlebell.lock'), JSON.stringify(projectLockfile));
+  await writeFile(join(projectFolderPath, 'rattlebell.lock'), JSON.stringify(buildLockfileDocument(projectLockfile)));
 
   const folderPaths = await linkSpecPackages({
     lockfile: params.installedLockfile ?? projectLockfile,
@@ -88,7 +88,7 @@ const installSpecProjectBehindFile = async (projectLockfile: LockfileFormat2): P
   const { projectFolderPath } = await installSpecProject({
     projectLockfile: projectLockfile,
     installedLockfile: lockfileFormat2Schema.parse({
-      ...lockfile,
+      ...buildLockfileDocument(lockfile),
       packages: { geometry: { source: 'path', path: '../tools/geometry', dependencies: [] } },
     }),
     manifestTexts: geometryTexts,
@@ -133,7 +133,7 @@ describe('loadInstalledPackages', () =>
   {
     const { projectFolderPath } = await installSpecProject({
       projectLockfile: lockfileFormat2Schema.parse({
-        ...lockfile,
+        ...buildLockfileDocument(lockfile),
         packages: { units: buildSpecRegistryEntry([]), geometry: buildSpecRegistryEntry([]) },
       }),
       manifestTexts: { ...geometryTexts, units: JSON.stringify(buildSpecCrateManifest({ name: 'algebra' })) },
@@ -166,7 +166,7 @@ describe('loadInstalledPackages', () =>
     const buildLockfile = (unitsVersion: string): LockfileFormat2 =>
     {
       return lockfileFormat2Schema.parse({
-        ...lockfile,
+        ...buildLockfileDocument(lockfile),
         packages: { geometry: buildSpecRegistryEntry(['units']), units: buildSpecRegistryEntry([], unitsVersion) },
       });
     };

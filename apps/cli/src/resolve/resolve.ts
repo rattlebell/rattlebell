@@ -998,7 +998,7 @@ const buildResolvedLockfile = (params: {
     }];
   });
   const entries = [...pathEntries, ...registryEntries].toSorted((left, right) => compareCodeUnits(left[0], right[0]));
-  const lockfile: LockfileFormat2 = { formatVersion: 2, packages: Object.fromEntries(entries) };
+  const lockfile: LockfileFormat2 = { packages: Object.fromEntries(entries) };
 
   // Only a root with overrides records them, so the lockfile a project without them has on disk equals its resolution.
   if (Object.keys(params.root.overrides).length > 0)

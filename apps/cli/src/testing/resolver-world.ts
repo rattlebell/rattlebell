@@ -84,7 +84,7 @@ export const listSpecPublishedVersions = (documents: PackageDocument[]): SpecPub
   });
 };
 
-export type SpecLockedToolchains = Partial<Pick<LockfileFormat2, 'formatVersion' | 'toolchain' | 'macToolchain'>>;
+export type SpecLockedToolchains = Partial<Pick<LockfileFormat2, 'toolchain' | 'macToolchain'>>;
 
 // A version that published lacks takes the integrity of buildSpecIntegrity and no dependencies.
 export const buildSpecVersionsLockfile = (params: {
@@ -116,7 +116,7 @@ export const buildSpecVersionsLockfile = (params: {
   });
 
   return lockfileFormat2Schema.parse({
-    formatVersion: 2,
+    formatVersion: params.toolchains.macToolchain === undefined ? 2 : 3,
     ...params.toolchains,
     packages: Object.fromEntries([...registryEntries, ...pathEntries]),
   });

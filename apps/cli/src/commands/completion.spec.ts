@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
+import { buildLockfileDocument } from '@rattlebell/contract/lockfile';
 
 import type { CommandEntry } from '../command.ts';
 import type { CompletionResult } from './completion.ts';
@@ -80,7 +81,7 @@ describe('completionCommand', () =>
       stale: buildLockedRegistryPackage('stale', '1.0.0'),
     });
     await writeFile(join(root, 'rattlebell.json'), JSON.stringify(manifest));
-    await writeFile(join(root, 'rattlebell.lock'), JSON.stringify(lockfile));
+    await writeFile(join(root, 'rattlebell.lock'), JSON.stringify(buildLockfileDocument(lockfile)));
     const run = (list: string) =>
       runSpecBell({
         argv: ['completion', '--list', list],

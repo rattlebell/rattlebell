@@ -159,8 +159,8 @@ describe('loadLockfile', () =>
     },
     {
       title: 'the format of a newer bell',
-      formatVersion: 4,
-      messagePart: 'has the format 4, written by a newer bell',
+      formatVersion: 5,
+      messagePart: 'has the format 5, written by a newer bell',
       fixPart: UPDATE_FIX,
     },
   ])('answers invalid-lockfile with what to run for $title', async (testCase) =>
@@ -246,7 +246,7 @@ describe('saveLockfile', () =>
 
     await saveLockfile({
       projectFolderPath: folderPath,
-      lockfile: { toolchain: shuffledToolchain, packages: {}, formatVersion: 2 },
+      lockfile: { toolchain: shuffledToolchain, packages: {} },
     });
 
     expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(`{

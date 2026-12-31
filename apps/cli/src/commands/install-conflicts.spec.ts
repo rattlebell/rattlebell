@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildLockfileDocument } from '@rattlebell/contract/lockfile';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { loadLockfile } from '../lib/lockfile.ts';
@@ -27,7 +28,10 @@ const createConflict = async () =>
 
   const side = (name: string): string =>
   {
-    return JSON.stringify({ ...lockfile, packages: { [name]: lockfile.packages[packageNameSchema.parse(name)] } });
+    return JSON.stringify({
+      ...buildLockfileDocument(lockfile),
+      packages: { [name]: lockfile.packages[packageNameSchema.parse(name)] },
+    });
   };
   const text = ['<<<<<<< HEAD', side('geometry'), '=======', side('shapes'), '>>>>>>> topic', ''].join('\n');
   const path = join(folderPath, 'rattlebell.lock');

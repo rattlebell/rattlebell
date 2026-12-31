@@ -256,7 +256,7 @@ const toStoredPackageKey = (name: string, version: string, integrity: Integrity)
 
 export const buildSpecLockfile = (packages: Record<string, LockedPackage>): LockfileFormat2 =>
 {
-  return { formatVersion: 2, packages: packages };
+  return { packages: packages };
 };
 
 // The lockfile of a project with the manifest of buildSpecPinnedManifest.
@@ -493,7 +493,7 @@ export const fakeResolveModule: Pick<
     return {
       success: true,
       value: {
-        lockfile: { formatVersion: 2, packages: packages },
+        lockfile: { packages: packages },
         requirements: [],
         passedOver: specWorld.resolutionPassedOver,
         releaseAgeHold: specWorld.resolutionReleaseAgeHold,

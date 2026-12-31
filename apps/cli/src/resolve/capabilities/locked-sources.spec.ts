@@ -114,7 +114,7 @@ describe('listVersionsToRead', () =>
       yaml: buildSpecRegistryEntry([]),
     });
 
-    expect(listNames(jsonLockfile, next)).toEqual(['json', 'http', 'yaml']);
+    expect(listNames(jsonLockfile, next)).toEqual(['http', 'json', 'yaml']);
     expect(listNames(next, next)).toEqual([]);
   });
 
@@ -125,7 +125,7 @@ describe('listVersionsToRead', () =>
       text: { source: 'path', path: '../text', dependencies: [] },
     });
 
-    expect(listNames(jsonLockfile, withPath)).toEqual(['json', 'http']);
-    expect(listNames(withPath, jsonLockfile)).toEqual(['text', 'json', 'http']);
+    expect(listNames(jsonLockfile, withPath)).toEqual(['http', 'json']);
+    expect(listNames(withPath, jsonLockfile)).toEqual(['http', 'json', 'text']);
   });
 });
