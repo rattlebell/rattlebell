@@ -4,6 +4,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
+import type { MoveContext } from '@rattlebell/resolver/range-judgment';
 import type { RangeRequirement, SearchBudget } from '@rattlebell/resolver/search';
 import type {
   AcceptanceRefusal,
@@ -49,7 +50,7 @@ import { findYoungCall, listFixSteps } from './held-fix.ts';
 import { loadAnsweredLockedVersions } from './load-documents.ts';
 import { listLockedYoungFixes } from './locked-versions.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
-import { searchNeededReleaseAgeExclusions, searchProjectGraph } from './resolve.ts';
+import { searchNeededReleaseAgeExclusions, searchProjectGraph, searchWhileComingOfAge } from './resolve.ts';
 import { lockToolchains } from './toolchain-lock.ts';
 
 export type AdvisoryFix = {
@@ -67,8 +68,6 @@ type AdvisoryFixParams = Omit<ResolutionInputs, 'young' | 'locked' | 'released'>
   // Of the AdvisoryReport of the lockfile.
   affected: AffectedVersion[];
 };
-
-type MoveContext = Pick<CandidateContext, 'root' | 'compiler' | 'now'>;
 
 // A package an advisory reaches at its locked version.
 type FixTarget = {
@@ -92,6 +91,8 @@ type FixSearch = {
   targets: FixTarget[];
   reach: SearchReach;
   young: YoungVersionSearchRule;
+  // As for searchProjectGraph.
+  ageMetVersions?: CandidateContext['ageMetVersions'];
   liftedNames: Set<PackageName>;
   budget: SearchBudget;
 };
@@ -122,6 +123,12 @@ type TargetsSearchNone = {
 
 type TargetsSearch = TargetsSearchFound | TargetsSearchNone;
 
+// A graph of a search for a reason, with the version the held package has in it.
+type ReasonGraph = {
+  graph: ProjectGraph;
+  version: Version;
+};
+
 type FoundReason = {
   reason: HeldFixReason;
   // Of listFixSteps.
@@ -136,6 +143,10 @@ const reasonSearches: { young: FixSearch['young']; areRangesLifted: boolean; }[]
   { young: { kind: 'wait' }, areRangesLifted: true },
   { young: { kind: 'take' }, areRangesLifted: true },
 ];
+
+// Those of searchGraphAfterWait for a graph with one young version. A graph with more takes its further steps out of the
+// same share, and where that runs out the first graph stands.
+const AGE_STEP_SEARCH_COUNT = 1;
 
 // Those of loadYoungCall where the call names one package: with it released, and with it at its lock.
 const YOUNG_CALL_SEARCH_COUNT = 2;
@@ -291,6 +302,7 @@ const searchFixGraph = async (
     ...params,
     locked: search.lockfile,
     young: search.young,
+    ageMetVersions: search.ageMetVersions ?? {},
     targets: new Set(search.targets.map((target) => target.name)),
     liftedNames: search.liftedNames,
     arrangeVersions: (versions, name) =>
@@ -633,6 +645,66 @@ const loadYoungCall = async (params: {
   return areAllAdmitted ? call : null;
 };
 
+// null where the search finds no graph, or one that lacks the package.
+const searchReasonGraph = async (params: {
+  fix: AdvisoryFixParams;
+  search: FixSearch;
+  name: PackageName;
+}): Promise<BellResult<ReasonGraph | null>> =>
+{
+  const found = await searchFixGraph(params.fix, params.search);
+
+  if (!found.success)
+  {
+    return found;
+  }
+
+  if (found.value.kind !== 'found')
+  {
+    return { success: true, value: null };
+  }
+
+  const { graph } = found.value;
+  const version = findLockedVersion(graph.lockfile, params.name);
+
+  return { success: true, value: version === null ? null : { graph: graph, version: version } };
+};
+
+// The graph the same search takes first while the young versions of its first graph come of age; that first one where it
+// holds none, or where no step finds a graph that waits.
+const searchGraphAfterWait = async (params: {
+  fix: AdvisoryFixParams;
+  search: FixSearch;
+  name: PackageName;
+  first: ReasonGraph;
+}): Promise<BellResult<ReasonGraph>> =>
+{
+  const found = await searchWhileComingOfAge<BellResult<ReasonGraph>>({
+    youngVersions: params.first.graph.youngVersions,
+    ageMetVersions: {},
+    search: async (ageMetVersions) =>
+    {
+      const step = await searchReasonGraph({
+        fix: params.fix,
+        search: { ...params.search, young: { kind: 'wait' }, ageMetVersions: ageMetVersions },
+        name: params.name,
+      });
+
+      if (!step.success)
+      {
+        return step;
+      }
+
+      // A graph without a wait stands already and is not taken, so it tells no time.
+      return step.value === null || step.value.graph.youngVersions.length === 0
+        ? null
+        : { success: true, value: step.value };
+    },
+  });
+
+  return found ?? { success: true, value: params.first };
+};
+
 // null where no graph stands without the age and the ranges either, or where it lacks the package altogether.
 const searchReason = async (params: {
   fix: AdvisoryFixParams;
@@ -642,49 +714,52 @@ const searchReason = async (params: {
   budget: SearchBudget;
 }): Promise<BellResult<FoundReason | null>> =>
 {
-  for (const search of reasonSearches)
+  const { name } = params.target;
+
+  for (const { young, areRangesLifted } of reasonSearches)
   {
-    const found = await searchFixGraph(params.fix, {
+    const search: FixSearch = {
       lockfile: params.fixed.lockfile,
       targets: [params.target],
       reach: {
         mayOthersMove: true,
-        namesAllowedBack: new Set(params.tookVersion === null ? [params.target.name] : []),
+        namesAllowedBack: new Set(params.tookVersion === null ? [name] : []),
       },
-      young: search.young,
-      liftedNames: search.areRangesLifted
-        ? collectRegistryNamesLeadingTo(params.fixed.lockfile, params.target.name)
-        : new Set(),
+      young: young,
+      liftedNames: areRangesLifted ? collectRegistryNamesLeadingTo(params.fixed.lockfile, name) : new Set(),
       budget: params.budget,
-    });
+    };
+    const first = await searchReasonGraph({ fix: params.fix, search: search, name: name });
+
+    if (!first.success)
+    {
+      return first;
+    }
+
+    if (first.value === null)
+    {
+      continue;
+    }
+
+    const found = await searchGraphAfterWait({ fix: params.fix, search: search, name: name, first: first.value });
 
     if (!found.success)
     {
       return found;
     }
 
-    if (found.value.kind !== 'found')
-    {
-      continue;
-    }
+    const { graph, version } = found.value;
+    const reason = buildGraphReason(graph, version);
+    const youngCall = await loadYoungCall({
+      fix: params.fix,
+      lockfile: params.fixed.lockfile,
+      name: name,
+      reason: reason,
+      youngVersions: graph.youngVersions,
+      budget: params.budget,
+    });
 
-    const { graph } = found.value;
-    const version = findLockedVersion(graph.lockfile, params.target.name);
-
-    if (version !== null)
-    {
-      const reason = buildGraphReason(graph, version);
-      const youngCall = await loadYoungCall({
-        fix: params.fix,
-        lockfile: params.fixed.lockfile,
-        name: params.target.name,
-        reason: reason,
-        youngVersions: graph.youngVersions,
-        budget: params.budget,
-      });
-
-      return { success: true, value: { reason: reason, youngCall: youngCall } };
-    }
+    return { success: true, value: { reason: reason, youngCall: youngCall } };
   }
 
   return { success: true, value: null };
@@ -944,7 +1019,7 @@ const loadHeldFixes = async (params: {
       budget: budget,
       partsLeft: params.heldTargets.length - i,
       lockfile: params.lockfile,
-      searchCount: reasonSearches.length + YOUNG_CALL_SEARCH_COUNT,
+      searchCount: reasonSearches.length + AGE_STEP_SEARCH_COUNT + YOUNG_CALL_SEARCH_COUNT,
     });
     const heldFix = await loadHeldFix({
       fix: params.fix,

@@ -5,7 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { VersionGraph } from '@rattlebell/resolver/search';
-import type { CandidateContext } from '@rattlebell/resolver/version-refusals';
+import type { IsVersionHidden } from '@rattlebell/resolver/version-refusals';
 
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { listAdvisoriesLeftBehind, listCountingCombinations } from '@rattlebell/contract/package-document';
@@ -89,7 +89,7 @@ export const findLeftOutEntry = (params: {
   }) ?? null;
 };
 
-export const buildLeftOutPredicate = (leftOut: ReviewedPackage[]): CandidateContext['isVersionHidden'] =>
+export const buildLeftOutPredicate = (leftOut: ReviewedPackage[]): IsVersionHidden =>
 {
   return (name, version) => findLeftOutEntry({ leftOut: leftOut, name: name, version: version.version }) !== null;
 };

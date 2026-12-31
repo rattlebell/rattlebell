@@ -11,8 +11,9 @@ import { buildCandidateContext, buildYoungVersionRule } from '@rattlebell/resolv
 import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
+import type { AdvisoryFixes } from '../resolve/resolve.ts';
 import type { ProgramRouteKind } from '../toolchain/host.ts';
-import type { AdvisoryFixes, TakenYoungVersion } from './published-program.ts';
+import type { TakenYoungVersion } from './published-program.ts';
 
 import { refuseArguments } from '../command.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';

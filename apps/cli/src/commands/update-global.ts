@@ -8,9 +8,9 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import type { Command } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
+import type { AdvisoryFixes } from '../resolve/resolve.ts';
 import type { LocalBuild, PlannedCommand } from './keep-programs.ts';
 import type { PlannedUpdate, UpdateRun, UpdateSelection } from './kept-package-updates.ts';
-import type { AdvisoryFixes } from './published-program.ts';
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { buildAside, buildStatus, parseProse } from '../output/blocks.ts';

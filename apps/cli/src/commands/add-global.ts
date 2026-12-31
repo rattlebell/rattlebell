@@ -17,9 +17,9 @@ import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } 
 import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
+import type { AdvisoryFixes, LoadDocument } from '../resolve/resolve.ts';
 import type { LocalBuild } from './keep-programs.ts';
-import type { AdvisoryFixes, TakenYoungVersion } from './published-program.ts';
+import type { TakenYoungVersion } from './published-program.ts';
 import type { RestoreResult } from './restore-global.ts';
 
 import { refuseArguments } from '../command.ts';

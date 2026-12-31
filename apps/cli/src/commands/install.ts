@@ -1,16 +1,16 @@
-import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { CandidateContext, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
+import type { IsVersionHidden, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { isDeepStrictEqual } from 'node:util';
 
 import { formatShortCommit } from '@rattlebell/contract/compilers';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
-import { hideNoVersion, isCombinationRefusal } from '@rattlebell/resolver/version-refusals';
+import { isCombinationRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
@@ -20,7 +20,14 @@ import type { OutputReader, StatusRow } from '../output/blocks.ts';
 import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution, WaitingFix } from '../resolve/resolve.ts';
+import type {
+  LoadDocument,
+  LocalPackage,
+  PassedOverPackage,
+  Resolution,
+  ResolutionInputs,
+  WaitingFix,
+} from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
@@ -176,17 +183,13 @@ type YoungVersionPlan = {
   young: YoungVersionRule;
 };
 
+// What the search for the entries of young versions and the resolution read alike, so both judge the same versions.
+type SharedResolutionInputs = Omit<ResolutionInputs, 'root' | 'released' | 'young' | 'readAhead'>;
+
 // Under take, the resolution runs as for a person who wrote the entries by hand, so the manifest alone lets the graph
 // stand in a later install. A name that needs no young version stays at its lock, so the option is no update.
 const planYoungVersions = async (
-  params: YoungVersionPlan & {
-    compiler: CompilerIdentity | null;
-    locals: Record<PackageName, LocalPackage>;
-    loadDocument: LoadDocument;
-    now: Date;
-    lockfile: LockfileFormat2 | null;
-    registry: string | null;
-  },
+  params: YoungVersionPlan & { inputs: SharedResolutionInputs; },
 ): Promise<BellResult<YoungVersionPlan>> =>
 {
   switch (params.young.kind)
@@ -200,14 +203,9 @@ const planYoungVersions = async (
     case 'take':
     {
       const needed = await loadNeededReleaseAgeExclusions({
+        ...params.inputs,
         root: params.manifest,
-        compiler: params.compiler,
-        locals: params.locals,
-        loadDocument: params.loadDocument,
-        now: params.now,
-        locked: params.lockfile,
         released: params.released,
-        registry: params.registry,
       });
 
       if (!needed.success)
@@ -245,7 +243,8 @@ export const planResolvedInstall = async (params: {
   // The names that may move off their locks, under take only those of them that need a young version.
   released: Set<PackageName>;
   young: YoungVersionRule;
-  isVersionHidden: CandidateContext['isVersionHidden'];
+  // As for the resolution.
+  isVersionHidden?: IsVersionHidden | undefined;
 }): Promise<BellResult<ResolvedInstallPlan>> =>
 {
   // Settled before the resolution, because its compiler judges the versions.
@@ -263,16 +262,20 @@ export const planResolvedInstall = async (params: {
   const registry = findRegistryOption(params.context);
   const resolve = async (loadDocument: LoadDocument): Promise<BellResult<PlannedResolution>> =>
   {
-    const planned = await planYoungVersions({
-      manifest: params.manifest,
-      released: params.released,
-      young: params.young,
+    const inputs: SharedResolutionInputs = {
       compiler: compiler,
       locals: params.locals,
       loadDocument: loadDocument,
       now: now,
-      lockfile: params.lockfile,
+      locked: params.lockfile,
       registry: registry,
+      isVersionHidden: params.isVersionHidden,
+    };
+    const planned = await planYoungVersions({
+      manifest: params.manifest,
+      released: params.released,
+      young: params.young,
+      inputs: inputs,
     });
 
     if (!planned.success)
@@ -282,17 +285,11 @@ export const planResolvedInstall = async (params: {
 
     const { manifest, released, young } = planned.value;
     const resolution = await resolveDependencies({
+      ...inputs,
       root: manifest,
-      compiler: compiler,
-      locals: params.locals,
-      loadDocument: loadDocument,
       readAhead: params.context.offline === null,
-      now: now,
       young: young,
-      locked: params.lockfile,
       released: released,
-      registry: registry,
-      isVersionHidden: params.isVersionHidden,
     });
 
     return resolution.success
@@ -507,7 +504,7 @@ export type ResolveInstall = (params: {
   released: Set<PackageName>;
   young: YoungVersionRule;
   // The versions the resolution leaves out. The check of the locked versions still finds them.
-  isVersionHidden?: CandidateContext['isVersionHidden'];
+  isVersionHidden?: IsVersionHidden | undefined;
   // Resolved in place of the draft and the lockfile of the inputs, whose path dependencies its manifest keeps.
   project?: { manifest: ProjectManifest; lockfile: LockfileFormat2; };
 }) => Promise<BellResult<ResolvedInstallPlan>>;
@@ -572,7 +569,7 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
           locals: resolvedInputs.locals,
           released: resolveParams.released,
           young: resolveParams.young,
-          isVersionHidden: resolveParams.isVersionHidden ?? hideNoVersion,
+          isVersionHidden: resolveParams.isVersionHidden,
         });
       });
 

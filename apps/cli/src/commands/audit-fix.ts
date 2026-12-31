@@ -8,7 +8,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { hideNoVersion } from '@rattlebell/resolver/version-refusals';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
@@ -283,7 +282,6 @@ export const installAdvisoryFix = async (params: {
         locals: inputs.locals,
         released: new Set(),
         young: { kind: 'wait' },
-        isVersionHidden: hideNoVersion,
       });
     },
   });

@@ -25,7 +25,6 @@ import {
   findBindingReleaseAgeWait,
   findPlatformRefusal,
   formatVersionRefusal,
-  hideNoVersion,
   isCombinationRefusal,
 } from '@rattlebell/resolver/version-refusals';
 
@@ -341,7 +340,6 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       locals: locals.value,
       released: released.value,
       young: { kind: 'wait' },
-      isVersionHidden: hideNoVersion,
     });
 
     if (!plan.success)

@@ -21,6 +21,7 @@ import type {
 import type {
   CandidateContext,
   CandidateRefusal,
+  IsVersionHidden,
   RefusedVersion,
   SearchRoot,
   VersionRefusalTooYoung,
@@ -120,6 +121,14 @@ export type WaitingFix = PackageAtVersion & {
   youngVersions: YoungVersions;
 };
 
+// What the minimum release age and the advisories did to the versions of a graph, each list by name.
+export type AdvisoryFixes = {
+  // Those that skip the minimum release age because they close an advisory.
+  youngFixes: YoungFix[];
+  // Those that would close an advisory of a version of the graph, once waiting is enough.
+  waitingFixes: WaitingFix[];
+};
+
 // What the project would take newly without its minimum release age.
 export type ReleaseAgeHold = {
   // The proved versions above the ones it took, by name, never empty.
@@ -155,7 +164,7 @@ export type ResolutionInputs = {
   // The value of --registry a call the errors suggest needs, null for none.
   registry: string | null;
   // Left out where the command leaves out no version.
-  isVersionHidden?: CandidateContext['isVersionHidden'];
+  isVersionHidden?: IsVersionHidden | undefined;
 };
 
 type ReleaseAgeLift = {
@@ -207,13 +216,9 @@ type VersionSearch =
   | VersionSearchResolved
   | Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>;
 
-export type PublishedVersionSearchResolved = VersionSearchResolved & {
-  // By name.
-  youngFixes: YoungFix[];
+export type PublishedVersionSearchResolved = VersionSearchResolved & AdvisoryFixes & {
   // By name, what the default minimum release age holds back, also where the context takes it. Without the young fixes.
   youngVersions: YoungVersion[];
-  // By name.
-  waitingFixes: WaitingFix[];
 };
 
 type PublishedVersionSearchConflict = VersionSearchConflict & {
@@ -888,8 +893,39 @@ const buildWaitingFix = (params: {
   };
 };
 
-// The first fix of the name the same search takes while the young versions come of age one after the other, so nothing
-// the fix can do without delays it; null where it takes none in the end, since more than their age holds it back.
+// The first answer of a search repeated while the young versions come of age one after the other, the one whose wait ends
+// first counted as old enough first, so nothing the answer can do without delays it; null where no repeat has one.
+export const searchWhileComingOfAge = async <TAnswer>(params: {
+  youngVersions: YoungVersion[];
+  // Those whose age counts as met already.
+  ageMetVersions: DependencyCombination;
+  // null where the graph of this step gives no answer; an answer of a failure ends the steps too.
+  search: (ageMetVersions: DependencyCombination) => Promise<TAnswer | null>;
+}): Promise<TAnswer | null> =>
+{
+  const firstOfAgeFirst = params.youngVersions.toSorted((left, right) =>
+  {
+    return left.reason.remainingMs - right.reason.remainingMs;
+  });
+  let { ageMetVersions } = params;
+
+  for (const { name, version } of firstOfAgeFirst)
+  {
+    ageMetVersions = { ...ageMetVersions, [name]: version };
+
+    const answer = await params.search(ageMetVersions);
+
+    if (answer !== null)
+    {
+      return answer;
+    }
+  }
+
+  return null;
+};
+
+// The first fix of the name the same search takes while the young versions come of age; null where it takes none in the
+// end, since more than their age holds it back.
 const loadFixAfterWait = async (params: {
   context: SearchContext;
   name: PackageName;
@@ -898,34 +934,24 @@ const loadFixAfterWait = async (params: {
   budget: SearchBudget;
 }): Promise<WaitingFix | null> =>
 {
-  const firstOfAgeFirst = params.youngVersions.toSorted((left, right) =>
-  {
-    return left.reason.remainingMs - right.reason.remainingMs;
-  });
-  let { ageMetVersions } = params.context;
-
-  for (const { name, version } of firstOfAgeFirst)
-  {
-    ageMetVersions = { ...ageMetVersions, [name]: version };
-
-    const context = buildSearchContext({ ...params.context, ageMetVersions: ageMetVersions });
-    const outcome = await searchGraph({ ...context, budget: params.budget }, keepCandidates);
-    const fix = outcome.kind === 'resolved'
-      ? buildWaitingFix({
-        context: params.context,
-        name: params.name,
-        affected: params.affected,
-        decisions: outcome.decisions,
-      })
-      : null;
-
-    if (fix !== null)
+  return await searchWhileComingOfAge({
+    youngVersions: params.youngVersions,
+    ageMetVersions: params.context.ageMetVersions,
+    search: async (ageMetVersions) =>
     {
-      return fix;
-    }
-  }
+      const context = buildSearchContext({ ...params.context, ageMetVersions: ageMetVersions });
+      const outcome = await searchGraph({ ...context, budget: params.budget }, keepCandidates);
 
-  return null;
+      return outcome.kind === 'resolved'
+        ? buildWaitingFix({
+          context: params.context,
+          name: params.name,
+          affected: params.affected,
+          decisions: outcome.decisions,
+        })
+        : null;
+    },
+  });
 };
 
 // By name, the fixes the minimum release age alone keeps out of a graph, for each version of it that an advisory reaches
@@ -1322,7 +1348,8 @@ export const searchPublishedVersions = async (params: {
   {
     case 'resolved':
     {
-      const youngFixes = listYoungFixes(context, search.decisions);
+      // Under take a young affected version is a candidate too, and what only the option let in would pass as its fix.
+      const youngFixes = listYoungFixes({ ...context, young: { kind: 'wait' } }, search.decisions);
       const youngFixNames = new Set(youngFixes.map(({ name }) => name));
       const agedContext: CandidateContext = { ...params.context, young: { kind: 'wait' }, ageMetVersions: {} };
       const youngVersions = listYoungDecisions(agedContext, search.decisions);
@@ -1544,6 +1571,8 @@ export const searchProjectGraph = async (
     liftedNames: Set<PackageName>;
     // Left out for a project of one lockfile.
     yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
+    // Whose age counts as met for the search alone, so the graph still names them as young.
+    ageMetVersions?: CandidateContext['ageMetVersions'];
     arrangeVersions: ArrangeVersions;
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
@@ -1579,6 +1608,7 @@ export const searchProjectGraph = async (
       ...context,
       root: { ...context.root, overrides: { ...context.root.overrides, ...liftingOverrides.value } },
       young: params.young,
+      ageMetVersions: params.ageMetVersions ?? {},
     },
     (candidates, name) =>
     {

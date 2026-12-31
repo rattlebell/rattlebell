@@ -13,9 +13,8 @@ import type { CommandContext } from '../command.ts';
 import type { KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { ExportedPackage } from '../lib/program-transfer.ts';
 import type { Block } from '../output/blocks.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
+import type { AdvisoryFixes, LoadDocument } from '../resolve/resolve.ts';
 import type { LocalBuild } from './keep-programs.ts';
-import type { AdvisoryFixes } from './published-program.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { loadProgramExport } from '../lib/program-transfer.ts';
@@ -28,7 +27,7 @@ import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, buildFailedPackageBlock, buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
 import { isKeptPackageWhole, listKeptPackages } from './ls-global.ts';
-import { getAdvisoryFixes } from './published-program.ts';
+import { emptyAdvisoryFixes, getAdvisoryFixes } from './published-program.ts';
 
 // An unchanged package names no fix, since bell asks the registry nothing about it.
 type RestoredPackage = LocalBuild & AdvisoryFixes & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
@@ -153,7 +152,7 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
         kept: current,
         outcome: 'unchanged',
         localBuild: {},
-        fixes: { youngFixes: [], waitingFixes: [] },
+        fixes: emptyAdvisoryFixes,
       });
     }
   }

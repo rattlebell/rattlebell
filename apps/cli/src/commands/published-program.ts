@@ -20,7 +20,7 @@ import type { ApprovalState, ApprovedFiles, NeededFiles, VersionToApprove } from
 import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
+import type { AdvisoryFixes, LoadDocument } from '../resolve/resolve.ts';
 import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
@@ -69,12 +69,13 @@ export const listTakenYoungVersions = (resolved: ResolvedPackage): TakenYoungVer
     .toSorted((left, right) => compareCodeUnits(left.name, right.name));
 };
 
-// What the minimum release age and the advisories did to the versions of a result, as --json lists it.
-export type AdvisoryFixes = Pick<ResolvedPackage, 'youngFixes' | 'waitingFixes'>;
+// Of a result for which nothing was resolved.
+export const emptyAdvisoryFixes: AdvisoryFixes = { youngFixes: [], waitingFixes: [] };
 
-export const getAdvisoryFixes = (resolved: ResolvedPackage): AdvisoryFixes =>
+// The pair alone, as a result lists it for --json.
+export const getAdvisoryFixes = (fixes: AdvisoryFixes): AdvisoryFixes =>
 {
-  return { youngFixes: resolved.youngFixes, waitingFixes: resolved.waitingFixes };
+  return { youngFixes: fixes.youngFixes, waitingFixes: fixes.waitingFixes };
 };
 
 // One notice with a line for each fix, since a line can end with what a publisher wrote; none without a fix.

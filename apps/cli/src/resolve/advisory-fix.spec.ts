@@ -26,6 +26,7 @@ import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { toSpecName } from '../testing/dependency-commands.ts';
+import { buildSpecUnfittingVersion, specUnfittingPackages } from '../testing/package-documents.ts';
 import {
   buildSpecDocumentLoader,
   buildSpecDocuments,
@@ -70,15 +71,6 @@ const buildAffected = (
   };
 };
 
-// No advisory reaches it and it fits no graph, since no bytes satisfies its range. A young version above it is not the
-// nearest fix, so it waits for its age.
-const buildUnfitting = (version: string): SpecAgedVersion =>
-{
-  return { version: version, dependencies: { bytes: '^9.0.0' } };
-};
-
-const bytesVersions: SpecAgedVersion[] = [{ version: '1.0.0' }];
-
 // Accepted with the json of its own version alone, which its range asks for.
 const buildHttpVersion = (version: string): SpecAgedVersion =>
 {
@@ -113,7 +105,7 @@ const buildBelowHttpFixture = (
 
 const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =>
 {
-  const documents = buildSpecDocuments(fixture.packages);
+  const documents = buildSpecDocuments({ ...specUnfittingPackages, ...fixture.packages });
   const locals = buildSpecLocals(fixture.locals);
   const lockfile = buildSpecVersionsLockfile({
     versions: fixture.locked,
@@ -161,11 +153,10 @@ const movedBackFixture: FixFixture = {
     json: [
       { version: '1.1.0' },
       buildAffected('1.2.0'),
-      buildUnfitting('1.3.0'),
+      buildSpecUnfittingVersion('1.3.0'),
       { version: '1.4.2', hoursAgo: 30 },
       buildAffected('1.5.0'),
     ],
-    bytes: bytesVersions,
   },
   locked: { json: '1.2.0' },
 };
@@ -653,8 +644,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { json: '^1.0.0' } },
       packages: {
-        json: [buildAffected('1.0.0'), buildUnfitting('1.0.1'), { version: '1.1.0', hoursAgo: 48 }],
-        bytes: bytesVersions,
+        json: [buildAffected('1.0.0'), buildSpecUnfittingVersion('1.0.1'), { version: '1.1.0', hoursAgo: 48 }],
       },
       locked: { json: '1.0.0' },
       registry: 'https://r.test',
@@ -700,7 +690,7 @@ describe('planAdvisoryFix on a package it holds', () =>
         http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
         json: [
           buildAffected('1.0.0'),
-          buildUnfitting('1.0.1'),
+          buildSpecUnfittingVersion('1.0.1'),
           { version: '1.1.0', hoursAgo: 48, dependencies: { bytes: '^1.0.0' } },
         ],
         bytes: [{ version: '1.0.0', hoursAgo: 24 }],
@@ -718,17 +708,49 @@ describe('planAdvisoryFix on a package it holds', () =>
     }]);
   });
 
+  it.each<{ title: string; near: string; farther: string; kind: string; }>([
+    { title: 'inside the range', near: '1.0.1', farther: '1.0.5', kind: 'too-young' },
+    { title: 'outside the range', near: '2.0.1', farther: '2.0.5', kind: 'out-of-range' },
+  ])('names the version $title that an install takes first, and only what that one waits for', async (example) =>
+  {
+    const fix = await plan({
+      project: { dependencies: { json: '^1.0.0' } },
+      packages: {
+        json: [
+          buildAffected('1.0.0'),
+          { version: example.near, dependencies: { util: '^2.0.0', foo: '^2.0.0' } },
+          { version: example.farther, dependencies: { util: '^2.0.0' } },
+        ],
+        util: [{ version: '2.0.0', hoursAgo: 67 }],
+        foo: [{ version: '2.0.0', hoursAgo: 12 }],
+      },
+      locked: { json: '1.0.0' },
+    });
+
+    expect(fix.held).toMatchObject([{
+      name: 'json',
+      reason: {
+        kind: example.kind,
+        version: example.farther,
+        releaseAge: {
+          wait: { remainingMs: 5 * 60 * 60 * 1000 },
+          entries: ['util'],
+          youngVersions: [{ name: 'util', version: '2.0.0' }],
+        },
+      },
+    }]);
+  });
+
   it.each<{ title: string; packages: FixFixture['packages']; failingName?: string; entry: string; }>([
     {
       title: 'takes a newer version that is old enough and affected',
       packages: {
         json: [
           buildAffected('1.2.0'),
-          buildUnfitting('1.3.0'),
+          buildSpecUnfittingVersion('1.3.0'),
           { version: '1.4.2', hoursAgo: 30 },
           buildAffected('1.5.0'),
         ],
-        bytes: bytesVersions,
       },
       entry: 'json',
     },
@@ -741,8 +763,7 @@ describe('planAdvisoryFix on a package it holds', () =>
       title: 'takes an affected version of the package below in place of the young one',
       packages: {
         json: [buildAffected('1.2.0'), { version: '1.4.2', dependencies: { text: '^2.0.0' } }],
-        text: [buildAffected('2.0.0'), buildUnfitting('2.0.1'), { version: '2.1.0', hoursAgo: 30 }],
-        bytes: bytesVersions,
+        text: [buildAffected('2.0.0'), buildSpecUnfittingVersion('2.0.1'), { version: '2.1.0', hoursAgo: 30 }],
       },
       entry: 'text',
     },
@@ -751,11 +772,10 @@ describe('planAdvisoryFix on a package it holds', () =>
       packages: {
         json: [
           buildAffected('1.2.0'),
-          buildUnfitting('1.3.0'),
+          buildSpecUnfittingVersion('1.3.0'),
           { version: '1.4.2', hoursAgo: 30 },
           buildAffected('1.5.0', { dependencies: { yaml: '^1.0.0' } }),
         ],
-        bytes: bytesVersions,
       },
       failingName: 'yaml',
       entry: 'json',
@@ -800,10 +820,9 @@ describe('planAdvisoryFix on a package it holds', () =>
           json: [
             { version: '1.1.0' },
             buildAffected('1.2.0'),
-            buildUnfitting('1.3.0'),
+            buildSpecUnfittingVersion('1.3.0'),
             { version: '1.4.2', hoursAgo: 30 },
           ],
-          bytes: bytesVersions,
         },
         locked: { http: '1.0.0', json: '1.2.0' },
       },
@@ -817,10 +836,9 @@ describe('planAdvisoryFix on a package it holds', () =>
           json: [
             { version: '1.1.0' },
             buildAffected('1.2.0'),
-            buildUnfitting('1.3.0'),
+            buildSpecUnfittingVersion('1.3.0'),
             { version: '1.4.2', hoursAgo: 30 },
           ],
-          bytes: bytesVersions,
         },
         locked: { json: '1.2.0' },
       },
@@ -887,7 +905,9 @@ describe('planAdvisoryFix on a package it holds', () =>
         root: buildSpecProjectManifest('app', project),
         compiler: null,
         locals: {},
-        loadDocument: buildSpecDocumentLoader(buildSpecDocuments(movedBackFixture.packages)),
+        loadDocument: buildSpecDocumentLoader(
+          buildSpecDocuments({ ...specUnfittingPackages, ...movedBackFixture.packages }),
+        ),
         now: SPEC_NOW,
         young: { kind: 'wait' },
         locked: fix.lockfile,
@@ -910,12 +930,11 @@ describe('planAdvisoryFix on a package it holds', () =>
       packages: {
         acme__json: [
           buildAffected('1.0.0'),
-          buildUnfitting('1.0.1'),
+          buildSpecUnfittingVersion('1.0.1'),
           { version: '1.1.0', hoursAgo: 48 },
           buildAffected('1.2.0', { hoursAgo: 24, dependencies: { acme__bytes: '^1.0.0' } }),
         ],
         acme__bytes: [{ version: '1.0.0', hoursAgo: 24 }],
-        bytes: bytesVersions,
       },
       locked: { acme__json: '1.0.0' },
     });
@@ -950,8 +969,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { json: '^1.0.0' } },
       packages: {
-        json: [buildAffected('1.0.0'), buildUnfitting('1.0.1'), { version: '2.0.0', hoursAgo: 1 }],
-        bytes: bytesVersions,
+        json: [buildAffected('1.0.0'), buildSpecUnfittingVersion('1.0.1'), { version: '2.0.0', hoursAgo: 1 }],
       },
       locked: { json: '1.0.0' },
     });
@@ -969,11 +987,10 @@ describe('planAdvisoryFix on a package it holds', () =>
       packages: {
         json: [
           buildAffected('1.0.0'),
-          buildUnfitting('1.0.1'),
+          buildSpecUnfittingVersion('1.0.1'),
           { version: '2.0.0', hoursAgo: 1 },
           buildAffected('2.1.0'),
         ],
-        bytes: bytesVersions,
       },
       locked: { json: '1.0.0' },
     });
@@ -993,8 +1010,7 @@ describe('planAdvisoryFix on a package it holds', () =>
     const fix = await plan({
       project: { dependencies: { json: '^1.0.0' }, overrides: { json: '1.0.0' } },
       packages: {
-        json: [buildAffected('1.0.0'), buildUnfitting('1.0.1'), { version: '1.1.0', hoursAgo: 1 }],
-        bytes: bytesVersions,
+        json: [buildAffected('1.0.0'), buildSpecUnfittingVersion('1.0.1'), { version: '1.1.0', hoursAgo: 1 }],
       },
       locked: { json: '1.0.0' },
     });
@@ -1362,10 +1378,9 @@ describe('planAdvisoryFix on a package it holds', () =>
         ],
         yaml: [
           buildAffected('1.0.0', { severity: 'low' }),
-          buildUnfitting('1.0.1'),
+          buildSpecUnfittingVersion('1.0.1'),
           { version: '1.1.0', hoursAgo: 1 },
         ],
-        bytes: bytesVersions,
         ...contradictingPackages,
       },
       locked: { http: '1.0.0', json: '1.0.0', yaml: '1.0.0' },

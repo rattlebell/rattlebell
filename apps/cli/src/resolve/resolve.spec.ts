@@ -2594,6 +2594,23 @@ describe('the fixes of an advisory that wait for the minimum release age', () =>
     expect(search.youngVersions).toMatchObject([{ name: 'text', version: '1.1.0' }]);
   });
 
+  it('leave out a version above a young affected one that only the option takes', async () =>
+  {
+    const search = await searchProgram({
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [
+          { version: '1.0.0' },
+          { version: '1.1.0', hoursAgo: 10, advisories: advisories },
+          { version: '1.2.0', hoursAgo: 3 },
+        ]),
+      ],
+    }, { young: { kind: 'take' } });
+
+    expect(search.youngFixes).toEqual([]);
+    expect(search.youngVersions).toMatchObject([{ name: 'json', version: '1.2.0' }]);
+  });
+
   it('give way to the fix above a version a machine keeps, however young that one is', async () =>
   {
     const kept: WaitCase = {

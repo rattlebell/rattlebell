@@ -10,7 +10,6 @@ import type {
   HeldBackVersions,
   RefusedVersion,
   ReleaseAgeWait,
-  YoungFix,
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
@@ -46,15 +45,16 @@ import {
 } from '@rattlebell/resolver/version-refusals';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved, WaitingFix } from './resolve.ts';
+import type { AdvisoryFixes, LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } from './resolve.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { loadDocuments } from './load-documents.ts';
 import { searchPublishedVersions } from './resolve.ts';
 
-// One version of a package with the exact versions below it, as an install into an empty project would take them.
-export type ResolvedPackage = {
+// One version of a package with the exact versions below it, as an install into an empty project would take them. Its
+// fixes are those of its own version and of those below it.
+export type ResolvedPackage = AdvisoryFixes & {
   name: PackageName;
   owner: Scope;
   version: PackageVersion;
@@ -66,13 +66,9 @@ export type ResolvedPackage = {
   provedWith: CompilerIdentity;
   // Newer versions it did not take, newest first.
   passedOver: PassedOverVersion[];
-  // Its own version and those below it that skip the minimum release age because they close an advisory, by name.
-  youngFixes: YoungFix[];
   // Its own version and those below it that are younger than the default minimum release age, by name. Without the young
   // fixes, so only --allow-young takes one.
   youngVersions: YoungVersion[];
-  // The versions that would close an advisory of the ones it took, once waiting is enough, by name.
-  waitingFixes: WaitingFix[];
 };
 
 export type PublishedPackageRequest = {

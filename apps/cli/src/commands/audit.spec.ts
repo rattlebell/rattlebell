@@ -29,6 +29,7 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecUnfittingVersion, specUnfittingPackages } from '../testing/package-documents.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -107,7 +108,7 @@ type AgedProject = {
 
 const setUpAgedProject = (params: AgedProject): void =>
 {
-  for (const [name, versions] of Object.entries(params.packages))
+  for (const [name, versions] of Object.entries({ ...specUnfittingPackages, ...params.packages }))
   {
     publishSpecAgedPackage(name, versions);
   }
@@ -118,10 +119,8 @@ const setUpAgedProject = (params: AgedProject): void =>
 
 const affectedJson: SpecAgedVersion = { version: '1.2.0', advisories: [advisory] };
 const youngJson: SpecAgedVersion = { version: '1.4.2', hoursAgo: 30 };
-// No advisory reaches it and it fits no graph, since no bytes satisfies its range. So youngJson above it is not the
-// nearest fix and waits for its age.
-const unfittingJson: SpecAgedVersion = { version: '1.3.0', dependencies: { bytes: '^9.0.0' } };
-const bytesVersions: SpecAgedVersion[] = [{ version: '1.0.0' }];
+// Below youngJson, which so waits for its age.
+const unfittingJson = buildSpecUnfittingVersion('1.3.0');
 // Until youngJson is older than the 72 hours of the minimum release age.
 const youngJsonWait = { comesOfAgeAt: '2026-01-02T18:00:00.000Z', remainingMs: 42 * 60 * 60 * 1000 };
 
@@ -157,7 +156,6 @@ const setUpWaitingFixBelowHttp = (dependencies: Record<string, string>): void =>
     packages: {
       http: [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }],
       json: [affectedJson, unfittingJson, youngJson],
-      bytes: bytesVersions,
     },
     locked: lockedHttpAndJson,
   });
@@ -344,7 +342,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
           { ...youngJson, dependencies: { text: '^2.0.0' } },
         ],
         text: [{ version: '1.0.0' }, { version: '2.0.0' }],
-        bytes: bytesVersions,
       },
       locked: {
         json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
@@ -365,7 +362,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
           },
         ],
         text: [{ version: '1.0.0' }, { version: '1.1.0' }],
-        bytes: bytesVersions,
       },
       locked: {
         json: buildLockedRegistryPackage('json', '1.2.0', ['text']),
@@ -381,7 +377,7 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
     {
       title: 'an override of the project keeps the fixed version out',
       project: { dependencies: { json: '^1.0.0' }, overrides: { json: '1.2.0' } },
-      packages: { json: [affectedJson, unfittingJson, youngJson], bytes: bytesVersions },
+      packages: { json: [affectedJson, unfittingJson, youngJson] },
       locked: lockedJson,
     },
     {
@@ -390,7 +386,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
       packages: {
         http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
         json: [affectedJson, unfittingJson, youngJson],
-        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
     },
@@ -400,7 +395,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
       packages: {
         http: buildHttpAcceptedWith([{ json: '1.2.0' }]),
         json: [affectedJson, unfittingJson, youngJson],
-        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
     },
@@ -421,7 +415,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
         http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.0.0' }]),
         json: [affectedJson, unfittingJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
         text: [{ version: '1.0.0' }],
-        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
@@ -433,7 +426,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
         http: buildHttpAcceptedWith([{ json: '1.2.0' }, { json: '1.4.2', text: '1.1.0' }]),
         json: [affectedJson, unfittingJson, { ...youngJson, dependencies: { text: '^1.0.0' } }],
         text: [{ version: '1.0.0' }, { version: '1.1.0' }],
-        bytes: bytesVersions,
       },
       locked: { ...lockedHttpAndJson, text: buildLockedRegistryPackage('text', '1.0.0') },
       wait: youngJsonWait,
@@ -448,7 +440,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
           { ...youngJson, advisories: [mediumAdvisory] },
           { version: '1.5.0', hoursAgo: 24 },
         ],
-        bytes: bytesVersions,
       },
       locked: lockedJson,
       wait: { comesOfAgeAt: '2026-01-03T00:00:00.000Z', remainingMs: 48 * 60 * 60 * 1000 },
@@ -459,7 +450,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
       packages: {
         http: [{ version: '1.0.0', dependencies: { json: '~1.2.0' } }],
         json: [affectedJson, unfittingJson, youngJson],
-        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
@@ -470,7 +460,6 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
       packages: {
         http: buildHttpAcceptedWith([{ json: '1.2.0' }]),
         json: [affectedJson, unfittingJson, youngJson],
-        bytes: bytesVersions,
       },
       locked: lockedHttpAndJson,
       wait: youngJsonWait,
@@ -478,7 +467,7 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
     {
       title: 'a fix takes an older version meanwhile',
       project: { dependencies: { json: '^1.0.0' } },
-      packages: { json: [{ version: '1.1.0' }, affectedJson, unfittingJson, youngJson], bytes: bytesVersions },
+      packages: { json: [{ version: '1.1.0' }, affectedJson, unfittingJson, youngJson] },
       locked: lockedJson,
       wait: youngJsonWait,
     },
@@ -498,7 +487,7 @@ ${YOUNG_JSON_PLAIN_BLOCK}`);
     {
       title: 'a document only the search asks for',
       project: { dependencies: { json: '^1.0.0' } },
-      packages: { json: [affectedJson, { ...youngJson, dependencies: { bytes: '^1.0.0' } }] },
+      packages: { json: [affectedJson, { ...youngJson, dependencies: { text: '^1.0.0' } }] },
       locked: lockedJson,
       localsFailure: null,
     },

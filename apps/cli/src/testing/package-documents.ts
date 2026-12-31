@@ -24,6 +24,16 @@ export type SpecAgedVersion = Omit<SpecPackageVersionParams, 'name' | 'integrity
   hoursAgo?: number;
 };
 
+// No advisory reaches it and it fits no graph, since no bytes of specUnfittingPackages satisfies its range. A young
+// version above it is not the nearest fix, so it waits for its age.
+export const buildSpecUnfittingVersion = (version: string): SpecAgedVersion =>
+{
+  return { version: version, dependencies: { bytes: '^9.0.0' } };
+};
+
+// What the registry of a spec with such a version holds beside the packages of the case.
+export const specUnfittingPackages: Record<string, SpecAgedVersion[]> = { bytes: [{ version: '1.0.0' }] };
+
 // The package document of a spec about the age of versions, each with the integrity of buildSpecIntegrity.
 export const buildSpecAgedPackageDocument = (params: {
   name: string;
