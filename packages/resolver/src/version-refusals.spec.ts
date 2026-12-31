@@ -228,6 +228,20 @@ describe('findYoungFix', () =>
       context: { locked: buildFilePathLockfile('1.4.0') },
     },
     {
+      title: 'a version above a young one the lock holds, once its own fix proved incomplete',
+      versions: [
+        { ...affected, yankedFor: 'Broken.' },
+        { version: '1.4.1', isYoung: true, advisories: [first] },
+        young,
+      ],
+      context: { locked: buildFilePathLockfile('1.4.1') },
+    },
+    {
+      title: 'a version above one the lock holds and the platform accepts no longer',
+      versions: [{ ...affected, platform: 'refused' }, young],
+      context: { locked: buildFilePathLockfile('1.4.0') },
+    },
+    {
       title: 'a version above a young one whose age counts as met',
       versions: [{ ...affected, isYoung: true }, young],
       context: { ageMetVersions: { [FILE_PATH]: versionSchema.parse('1.4.0') } },

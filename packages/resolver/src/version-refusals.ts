@@ -661,11 +661,6 @@ const isAgeMet = (params: VersionToJudge): boolean =>
   return findOwnEntry(params.context.ageMetVersions, params.document.name) === params.version.version;
 };
 
-const isHeldVersion = (params: VersionToJudge): boolean =>
-{
-  return isLockedVersion(params) || isAgeMet(params);
-};
-
 const findOwnReleaseAgeWait = (params: VersionToJudge): ReleaseAgeWait | null =>
 {
   return findReleaseAgeWait({
@@ -696,8 +691,8 @@ const findNearestRival = (params: VersionToJudge): PackageVersion | null =>
 };
 
 // The versions between the nearest rival and this one that an advisory reaches and the project would else keep or take,
-// newest first. Where the lock holds this one, the project left them behind already, so what became of them does not
-// count.
+// newest first. What the project or this machine holds, it keeps whatever its age and also once it was yanked. Where the
+// lock holds this one, the project left them behind already, so what became of them does not count.
 const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
 {
   const isLocked = isLockedVersion(params);
@@ -706,15 +701,14 @@ const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
   const isPrereleaseTaken = isLocked || rival === null || isPrerelease(params.version.version);
   const affectedVersions = params.document.versions.filter((other) =>
   {
-    const isHeld = isHeldVersion({ ...params, version: other });
-    // What the project or this machine holds, it keeps although it was yanked since.
-    const kept: PackageVersion = isHeld ? { ...other, yank: null } : other;
+    const judged: VersionToJudge = { ...params, version: other };
+    const isHeld = isLockedVersion(judged) || isAgeMet(judged);
 
     return compareVersions(other.version, params.version.version) < 0
       && (rival === null || compareVersions(other.version, rival.version) > 0)
       && isVersionAffected(other)
-      && (isPrereleaseTaken || !isPrerelease(other.version) || isHeld)
-      && (isLocked || findCandidateRefusal({ ...params, version: kept }) === null);
+      && (isHeld || isPrereleaseTaken || !isPrerelease(other.version))
+      && (isHeld || isLocked || findCandidateRefusal(judged) === null);
   });
 
   return sortVersionsNewestFirst(affectedVersions);

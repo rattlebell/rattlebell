@@ -140,6 +140,21 @@ warning  Skipped the minimum release age to close an advisory: 1 package
     expect(listLockedVersions()).toEqual({ json: '1.0.1' });
   });
 
+  it('is what bell update moves to from an earlier young fix that proved incomplete', async () =>
+  {
+    publishSpecAgedPackage('json', [
+      { ...affectedJson, yank: { message: 'It leaks.', yankedAt: '2025-12-31T22:00:00.000Z' } },
+      { ...youngJson, hoursAgo: 27, advisories: [advisory] },
+      { version: '1.0.2', hoursAgo: 3 },
+    ]);
+    lockJson('1.0.1');
+
+    const updated = getSpecValue(await runSpecUpdate({ context: buildSpecCommandContext() }));
+
+    expect(updated.youngFixes).toEqual([{ ...youngJsonFix, version: '1.0.2' }]);
+    expect(listLockedVersions()).toEqual({ json: '1.0.2' });
+  });
+
   it('is named by a frozen install too, also once a further advisory reaches it and the older version is yanked', async () =>
   {
     publishSpecAgedPackage('json', [
