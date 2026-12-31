@@ -25,6 +25,7 @@ import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
+import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunError, getSpecRunResult, runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
@@ -115,7 +116,7 @@ beforeEach(() =>
 
 const annotationFile = (folder: string): string =>
 {
-  return join(folder, 'src/lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+  return escapeAnnotationPath(join(folder, 'src/lib.rt'));
 };
 
 const runDiffOnActions = (context: CommandContext, args: string[]): Promise<SpecBellRun> =>

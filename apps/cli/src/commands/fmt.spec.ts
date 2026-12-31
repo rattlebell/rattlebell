@@ -17,6 +17,7 @@ import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
@@ -267,9 +268,8 @@ describe('fmtCommand on a project', () =>
 
     expect(text.exitStatus).toBe(2);
     expect(text.stdout).toBe((await runFmt(project, mode, '--plain')).stdout);
-    expect(text.stderr).toContain(
-      `::error file=${join(project.projectFolderPath, 'src/a%2Cb.rt')},line=1,col=1,title=File needs formatting::`,
-    );
+    const file = escapeAnnotationPath(join(project.projectFolderPath, path));
+    expect(text.stderr).toContain(`::error file=${file},line=1,col=1,title=File needs formatting::`);
 
     const json = await run('--json');
     expect(json.exitStatus).toBe(2);

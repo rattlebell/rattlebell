@@ -1313,7 +1313,8 @@ describe('deleteStoredEntry', () =>
     });
 
     expect(getSpecError(await store.deleteStoredEntry(firstEntry)).code).toBe('file-system-failed');
-    expect((await lstat(folderPath)).mode & 0o700).toBe(0o700);
+    // The version had no write right. Windows reports no right to execute for a folder.
+    expect((await lstat(folderPath)).mode & 0o200).toBe(0o200);
   });
 
   it('recognises a version another process moved just before the rename', async () =>

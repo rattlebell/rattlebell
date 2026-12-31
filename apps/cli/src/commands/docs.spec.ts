@@ -17,6 +17,7 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
+import { escapeAnnotationPath } from '../testing/annotation-path.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
@@ -487,7 +488,7 @@ describe('bell docs --contract-coverage', () =>
     const relative = 'reports/public contracts.sarif';
     const file = join(cwd, relative);
     const text = await runOnActions(machine, ['app', '--plain', ...options, '--sarif', relative], cwd);
-    const source = join(cwd, 'lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+    const source = escapeAnnotationPath(join(cwd, 'lib.rt'));
 
     expect(text.exitStatus).toBe(status);
     expect(text.stderr).toContain(`::${level} file=${source},line=1,col=1,title=`);
