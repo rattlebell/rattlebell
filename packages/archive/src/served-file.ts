@@ -98,6 +98,12 @@ export const spoolServedFile = async (params: {
   findMismatch: (actual: SizedIntegrity) => BellError | null;
 }): Promise<BellResult<null>> =>
 {
+  // The stream may fail while the target opens, before the drain listens to it, and an error with no listener ends the
+  // process. The drain still reports that error.
+  params.stream.on('error', () =>
+  {
+  });
+
   const opened = await attemptFileWrite(params.fileText, () => open(params.filePath, 'wx', SPOOL_FILE_MODE));
 
   if (!opened.success)
