@@ -63,7 +63,7 @@ In a trusted workspace, save the project and choose **rattlebell: Show loose and
 
 ## Surviving changes in Problems
 
-In a trusted workspace, save the project and choose **rattlebell: Show changes the proof accepts in Problems (bell mutate)**. Find behavior your contracts leave open. The command tries small changes on copies of your code and needs the proof kit offline. A run can take a while, and you can cancel it. See [Surviving changes in Problems](https://rattlebell.com/docs/vscode#surviving-changes-in-problems).
+In a trusted workspace, save the project and choose **rattlebell: Show changes the proof accepts in Problems (bell mutate)**. Find behavior your contracts leave open. The command tries small changes on copies of your code and needs the proof kit offline. A run can take a while, and you can cancel it. For a shorter one, choose **rattlebell: Show changes the proof accepts in the open file (bell mutate)**. See [Surviving changes in Problems](https://rattlebell.com/docs/vscode#surviving-changes-in-problems).
 
 ## Test Explorer
 

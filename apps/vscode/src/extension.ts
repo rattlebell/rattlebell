@@ -11,6 +11,7 @@ import {
   bellCommandKinds,
   DISCOVER_TESTS_COMMAND,
   FORMAT_DOCUMENT_COMMAND,
+  MUTATE_FILE_COMMAND,
   problemCommands,
   PROJECT_TASK_TYPE,
 } from './core/bell-command.ts';
@@ -102,7 +103,10 @@ export const activate = (context: ExtensionContext): void =>
     }
   }));
 
-  for (const { id, collection, command } of problemCommands)
+  const registerProblems = (
+    { id, collection, command }: { id: string; } & Pick<ProblemCommand, 'collection' | 'command'>,
+    takesOpenFile: boolean,
+  ): void =>
   {
     context.subscriptions.push(commands.registerCommand(id, async () =>
     {
@@ -113,7 +117,17 @@ export const activate = (context: ExtensionContext): void =>
         return;
       }
 
+      // Read before anything loads, so a change of the editor meanwhile chooses no other file.
+      const document = window.activeTextEditor?.document;
       const { startProjectProblems } = await import('./editor/project-problems.ts');
+      const { findOpenSource } = await import('./editor/open-source.ts');
+      const source = takesOpenFile ? findOpenSource(document) : null;
+
+      if (takesOpenFile && source === null)
+      {
+        return;
+      }
+
       let view = problems.get(collection);
 
       if (view === undefined)
@@ -123,9 +137,12 @@ export const activate = (context: ExtensionContext): void =>
         context.subscriptions.push(view);
       }
 
-      await view.refresh(command);
+      await view.refresh(command, source);
     }));
-  }
+  };
+
+  problemCommands.forEach((entry) => registerProblems(entry, false));
+  registerProblems({ id: MUTATE_FILE_COMMAND, collection: 'mutation', command: 'mutate' }, true);
 
   // Listing tests builds them. Only an explicit command enables the controller for this window.
   context.subscriptions.push(commands.registerCommand(DISCOVER_TESTS_COMMAND, async () =>

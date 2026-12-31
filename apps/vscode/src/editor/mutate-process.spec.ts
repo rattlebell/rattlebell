@@ -42,6 +42,7 @@ exit ${status}
     folderPath: folderPath,
     registryOrigin: 'https://registry.example',
     signal: new AbortController().signal,
+    filePath: null,
   };
 };
 
@@ -55,6 +56,23 @@ describe('callBellMutate', () =>
     expect(await readFile(join(params.folderPath, 'arguments'), 'utf8')).toBe(
       ['mutate', '--json', '--offline', '--registry', params.registryOrigin, ''].join('\n'),
     );
+  });
+
+  it('tries the changes of one file, also where its name looks like an option', async () =>
+  {
+    const path = '--list.rt';
+    const mutant = { ...survivor, place: { ...survivor.place, path: path } };
+    const params = await prepare({ mutants: [mutant] });
+
+    expect((await callBellMutate({ ...params, filePath: path })).mutants).toEqual([mutant]);
+    expect(await readFile(join(params.folderPath, 'arguments'), 'utf8')).toBe(
+      ['mutate', '--json', '--offline', '--registry', params.registryOrigin, '--', path, ''].join('\n'),
+    );
+  });
+
+  it('refuses a change outside the chosen file', async () =>
+  {
+    await expect(callBellMutate({ ...await prepare(), filePath: 'src/other.rt' })).rejects.toThrow('src/other.rt');
   });
 
   it('recognises the real project behind a linked folder', async () =>

@@ -8,6 +8,7 @@ import {
   bellCommandKinds,
   DISCOVER_TESTS_COMMAND,
   FORMAT_DOCUMENT_COMMAND,
+  MUTATE_FILE_COMMAND,
   problemCommands,
   PROJECT_TASK_TYPE,
 } from './core/bell-command.ts';
@@ -40,6 +41,7 @@ it('contributes each command the extension registers', () =>
         ...bellCommandKinds.map((kind) => `rattlebell.${kind}`),
         DISCOVER_TESTS_COMMAND,
         FORMAT_DOCUMENT_COMMAND,
+        MUTATE_FILE_COMMAND,
         ...problemCommands.map(({ id }) => id),
       ]
         .toSorted(),

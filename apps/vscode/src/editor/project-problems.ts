@@ -5,6 +5,7 @@ import { commands, Diagnostic, DiagnosticSeverity, languages, ProgressLocation, 
 
 import type { ProblemCommand } from '../core/bell-command.ts';
 import type { ProjectProblem } from '../core/project-problem.ts';
+import type { OpenSource } from './open-source.ts';
 import type { ReadSourceLocation } from './source-location.ts';
 
 import { describeCoverage } from '../core/project-coverage.ts';
@@ -26,7 +27,10 @@ import { callBellStrength } from './strength-process.ts';
 
 type Command = ProblemCommand['command'];
 
-export type ProjectProblems = Disposable & { refresh: (command: Command) => Promise<void>; };
+export type ProjectProblems = Disposable & {
+  // With a source, only its folder runs and only its findings are replaced. bell mutate alone takes one.
+  refresh: (command: Command, source: OpenSource | null) => Promise<void>;
+};
 
 const done: Record<Command, string> = {
   'build --check': 'bell build --check accepted the saved sources. Run bell check to verify contracts.',
@@ -75,14 +79,19 @@ const addProblem = async (
   report.files.set(uri.toString(), file);
 };
 
-const readProjects = async (command: Command, token: CancellationToken, signal: AbortSignal): Promise<Report> =>
+const readProjects = async (
+  command: Command,
+  source: OpenSource | null,
+  token: CancellationToken,
+  signal: AbortSignal,
+): Promise<Report> =>
 {
   const report: Report = { files: new Map(), notes: [] };
   const settings = readExtensionSettings();
   const program = readProjectProgram(settings);
   let found = false;
 
-  for (const folder of workspace.workspaceFolders ?? [])
+  for (const folder of source === null ? workspace.workspaceFolders ?? [] : [source.folder])
   {
     if (signal.aborted || !await isProjectFolder(folder, token))
     {
@@ -117,7 +126,7 @@ const readProjects = async (command: Command, token: CancellationToken, signal: 
           problems = describeStrength(await callBellStrength(call));
           break;
         case 'mutate':
-          problems = describeMutation(await callBellMutate(call));
+          problems = describeMutation(await callBellMutate({ ...call, filePath: source?.path ?? null }));
           break;
         case 'check':
         case 'prove':
@@ -204,7 +213,7 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
     }
   });
 
-  const refresh = async (command: Command, token: CancellationToken): Promise<void> =>
+  const refresh = async (command: Command, source: OpenSource | null, token: CancellationToken): Promise<void> =>
   {
     if (token.isCancellationRequested || !workspace.isTrusted)
     {
@@ -226,14 +235,23 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
 
     try
     {
-      const report = await readProjects(command, token, abort.signal);
+      const report = await readProjects(command, source, token, abort.signal);
 
       if (abort.signal.aborted)
       {
         return;
       }
 
-      collection.clear();
+      if (source === null)
+      {
+        collection.clear();
+      }
+      else
+      {
+        // The findings of a longer run in the other files still stand.
+        collection.delete(source.uri);
+      }
+
       output.clear();
 
       for (const document of workspace.textDocuments)
@@ -288,13 +306,13 @@ export const startProjectProblems = (kind: ProblemCommand['collection']): Projec
   };
 
   return {
-    refresh: async (command) =>
+    refresh: async (command, source) =>
     {
       await window.withProgress({
         location: ProgressLocation.Notification,
-        title: `Running bell ${command} on the open projects`,
+        title: `Running bell ${command} on ${source === null ? 'the open projects' : toOneLine(source.path)}`,
         cancellable: true,
-      }, (_, token) => refresh(command, token));
+      }, (_, token) => refresh(command, source, token));
     },
     dispose: () =>
     {

@@ -131,6 +131,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rattlebell.mutateFile",
+        "title": "Show changes the proof accepts in the open file (bell mutate)",
+        "category": "rattlebell",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "rattlebell.lintProjects",
         "title": "Show project lints in Problems (bell lint)",
         "category": "rattlebell",

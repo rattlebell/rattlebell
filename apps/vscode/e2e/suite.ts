@@ -92,6 +92,7 @@ export type SuiteReport = {
   mutationProblems: SuiteProblem[];
   mutationAfterProof: SuiteProblem[];
   mutationAfterEdit: SuiteProblem[];
+  mutationAfterFile: SuiteProblem[];
   lintProblems: SuiteProblem[];
   afterLintEdit: SuiteProblem[];
   afterLintError: SuiteProblem[];
@@ -397,7 +398,12 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       report.coverageAfterEdit = listProblems('bell docs --contract-coverage');
       report.strengthAfterEdit = listProblems('bell strength');
       report.mutationAfterEdit = listProblems('bell mutate');
+      await window.showTextDocument(source);
+      // The unsaved file starts no run.
+      await commands.executeCommand('rattlebell.mutateFile');
       await source.save();
+      await commands.executeCommand('rattlebell.mutateFile');
+      report.mutationAfterFile = listProblems('bell mutate');
       await commands.executeCommand('rattlebell.lintProjects');
       report.afterLintError = listProblems('bell lint');
       await commands.executeCommand('rattlebell.lintProjects');
@@ -532,6 +538,7 @@ export const run = async (): Promise<void> =>
     mutationProblems: [],
     mutationAfterProof: [],
     mutationAfterEdit: [],
+    mutationAfterFile: [],
     lintProblems: [],
     afterLintEdit: [],
     afterLintError: [],

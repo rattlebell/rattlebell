@@ -833,7 +833,10 @@ ${run.secondProjectPath}|prove ${proofArgs}
   expect(run.report.strengthAfterProof).toEqual(run.report.strengthProblems);
   expect(run.report.strengthAfterEdit).toEqual([question]);
   const mutation = `mutate --json --offline --registry ${run.registry.url}`;
-  expect(run.mutationRecord).toBe(`${run.workspacePath}|${mutation}\n${run.secondProjectPath}|${mutation}\n`);
+  expect(run.mutationRecord).toBe(
+    `${run.workspacePath}|${mutation}\n${run.secondProjectPath}|${mutation}\n`
+      + `${run.workspacePath}|${mutation} -- crates/codec/src/lib.rt\n`,
+  );
   const undecided = {
     file: join(run.secondProjectPath, 'src/lib.rt'),
     severity: 1,
@@ -854,6 +857,8 @@ ${run.secondProjectPath}|prove ${proofArgs}
   }, undecided]);
   expect(run.report.mutationAfterProof).toEqual(run.report.mutationProblems);
   expect(run.report.mutationAfterEdit).toEqual([undecided]);
+  // The run on one file brings back its finding and keeps the one of the other project.
+  expect(run.report.mutationAfterFile).toEqual(run.report.mutationProblems);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     ...(folder === 1
