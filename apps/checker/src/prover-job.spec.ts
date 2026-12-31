@@ -43,6 +43,17 @@ describe('parseProverReport', () =>
     });
   });
 
+  it('reads the taken crates with their versions', () =>
+  {
+    const takenCrates = [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text___table', version: '2.0.1' }];
+
+    expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, takenCrates: takenCrates })])).toEqual({
+      answer: acceptedAnswer,
+      programs: [],
+      takenCrates: takenCrates,
+    });
+  });
+
   it('drops what a line says beside the answer, such as a provenance', () =>
   {
     const provenance = { bellVersion: '9.9.9' };
@@ -98,6 +109,29 @@ describe('parseProverReport', () =>
       stdoutLines: [buildReportLine({
         answer: acceptedAnswer,
         programs: buildReportedPrograms(...Array.from({ length: 33 }, (_, i) => `program_${i}`)),
+      })],
+      reason: 'printed no answer',
+    },
+    {
+      title: 'two taken crates of one name',
+      stdoutLines: [buildReportLine({
+        answer: acceptedAnswer,
+        takenCrates: [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text', version: '2.0.2' }],
+      })],
+      reason: 'printed no answer',
+    },
+    {
+      title: 'a taken crate whose name no crate has',
+      stdoutLines: [
+        buildReportLine({ answer: acceptedAnswer, takenCrates: [{ name: '../core_text', version: '2.0.1' }] }),
+      ],
+      reason: 'printed no answer',
+    },
+    {
+      title: 'more taken crates than the runner reads',
+      stdoutLines: [buildReportLine({
+        answer: acceptedAnswer,
+        takenCrates: Array.from({ length: 4097 }, (_, i) => ({ name: `core_text_${i}`, version: '2.0.1' })),
       })],
       reason: 'printed no answer',
     },

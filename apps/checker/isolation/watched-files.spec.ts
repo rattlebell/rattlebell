@@ -43,6 +43,7 @@ describe('findWatchFaults', () =>
     'apps/checker/isolation/recipe.spec.ts',
     'packages/child-process/src/child-process.ts',
     'packages/child-process/src/interrupt.ts',
+    'packages/proof-system/src/cargo-rattle/take-crates.py',
   ])('asks for a reason where %s changed and the recipe did not', (path) =>
   {
     expect(findSpecFaults({ changedPaths: [path] })).toEqual([
