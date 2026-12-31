@@ -27,6 +27,7 @@ import {
   programNameSchema,
   removePackageScope,
   scriptNameSchema,
+  sortPackageEntries,
   splitInternalCrateName,
   testFileNameSchema,
   toPackageNamePrefix,
@@ -190,7 +191,7 @@ describe('listPackageNames and listPackageEntries', () =>
   });
 });
 
-describe('listSortedPackageNames and listSortedPackageEntries', () =>
+describe('listSortedPackageNames, listSortedPackageEntries, and sortPackageEntries', () =>
 {
   it('order by code unit, whatever the order of the record: an underscore after a digit and before a letter', () =>
   {
@@ -202,6 +203,7 @@ describe('listSortedPackageNames and listSortedPackageEntries', () =>
 
     expect(listSortedPackageNames(record)).toEqual(['map2', 'map_set', 'mapper']);
     expect(listSortedPackageEntries(record)).toEqual([['map2', 3], ['map_set', 2], ['mapper', 1]]);
+    expect(JSON.stringify(sortPackageEntries(record))).toBe('{"map2":3,"map_set":2,"mapper":1}');
   });
 });
 

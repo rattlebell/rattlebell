@@ -7,21 +7,24 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import {
+  buildLockfileDocument,
   findLockfileFormatError,
-  lockedCompilerToolchainSchema,
   LOCKFILE_FILE_NAME,
   lockfileFormat2Schema,
 } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
+import { listPackageEntries, listSortedPackageNames, sortPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
 import type { FoundJsonFileOutcome, JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
-import { loadFileText, parseJsonFileText, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { loadFileText, parseJsonFileText, saveJsonFile } from './json-file.ts';
 import { collectNamesReachableFromManifest } from './locked-packages.ts';
+
+// What a project without a lockfile locks.
+export const emptyLockfile: LockfileFormat2 = { packages: {} };
 
 const LOCKFILE_FROZEN_FIX =
   `Run \`bell install --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME} from the manifests, then commit the new ${LOCKFILE_FILE_NAME}.`;
@@ -143,57 +146,14 @@ export const loadLockfile = async (projectFolderPath: string): Promise<BellResul
   return lockfileOutcomeToResult(projectFolderPath, await loadLockfileOutcome(projectFolderPath));
 };
 
-// Built field by field in the order of the schema, whatever the order of the fields it was given.
-const toCanonicalLockedPackage = (lockedPackage: LockedPackage): LockedPackage =>
-{
-  switch (lockedPackage.source)
-  {
-    case 'registry':
-      return {
-        source: 'registry',
-        version: lockedPackage.version,
-        integrity: lockedPackage.integrity,
-        dependencies: lockedPackage.dependencies.toSorted(),
-      };
-    case 'path':
-      return {
-        source: 'path',
-        path: lockedPackage.path,
-        dependencies: lockedPackage.dependencies.toSorted(),
-      };
-  }
-};
-
 export const saveLockfile = (params: {
   projectFolderPath: string;
   lockfile: LockfileFormat2;
 }): Promise<BellResult<null>> =>
 {
-  const packageEntries = Object.entries(sortKeysByCodeUnit(params.lockfile.packages))
-    .map(([name, lockedPackage]) => [name, toCanonicalLockedPackage(lockedPackage)] as const);
-  const canonicalLockfile: Record<string, unknown> = { formatVersion: params.lockfile.formatVersion };
-
-  if (params.lockfile.overrides !== undefined)
-  {
-    canonicalLockfile['overrides'] = sortKeysByCodeUnit(params.lockfile.overrides);
-  }
-
-  canonicalLockfile['packages'] = Object.fromEntries(packageEntries);
-
-  if (params.lockfile.toolchain !== undefined)
-  {
-    // The schema answers the keys in its own order.
-    canonicalLockfile['toolchain'] = lockedCompilerToolchainSchema.parse(params.lockfile.toolchain);
-  }
-
-  if (params.lockfile.macToolchain !== undefined)
-  {
-    canonicalLockfile['macToolchain'] = lockedCompilerToolchainSchema.parse(params.lockfile.macToolchain);
-  }
-
   return saveJsonFile({
     filePath: join(params.projectFolderPath, LOCKFILE_FILE_NAME),
-    value: canonicalLockfile,
+    value: buildLockfileDocument(params.lockfile),
   });
 };
 
@@ -204,7 +164,7 @@ const formatNameList = (names: string[]): string =>
 
 const formatOverrides = (overrides: Overrides): string =>
 {
-  return JSON.stringify(sortKeysByCodeUnit(overrides));
+  return JSON.stringify(sortPackageEntries(overrides));
 };
 
 const findOverridesMismatch = (params: {

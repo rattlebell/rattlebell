@@ -135,7 +135,7 @@ export const mergeLockfileConflict = (filePath: string, text: string): BellResul
 
   if (!isDeepStrictEqual({ ...ours, packages: {} }, { ...theirs, packages: {} }))
   {
-    return refuse('The two sides differ in format, toolchains or overrides.');
+    return refuse('The two sides differ in toolchains or overrides.');
   }
 
   const packages = { ...ours.packages };

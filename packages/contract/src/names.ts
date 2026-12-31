@@ -246,6 +246,12 @@ export const listSortedPackageEntries = <TValue>(record: Record<PackageName, TVa
   return listPackageEntries(record).toSorted((left, right) => compareCodeUnits(left[0], right[0]));
 };
 
+// The same record with its keys by code unit, so every machine writes the same bytes of it.
+export const sortPackageEntries = <TValue>(record: Record<PackageName, TValue>): Record<PackageName, TValue> =>
+{
+  return Object.fromEntries(listSortedPackageEntries(record));
+};
+
 export const listSortedPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>
 {
   return listPackageNames(record).toSorted(compareCodeUnits);

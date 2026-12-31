@@ -9,8 +9,9 @@ import {
   ARCHIVE_PATH_MAX_LENGTH,
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
-import type { ProjectManifest, PublishedManifest } from '@rattlebell/contract/manifest';
+import type { DirectDependency, ProjectManifest, PublishedManifest } from '@rattlebell/contract/manifest';
 import {
+  findPublishedRange,
   getDirectDependencies,
   MANIFEST_FILE_NAME,
   projectManifestSchema,
@@ -597,8 +598,52 @@ export const findPrivatePackageRefusal = (manifest: ProjectManifest): BellError 
   };
 };
 
+type SourcedDependency = Exclude<DirectDependency, string>;
+
+// The fields of the dependency with a range beside them, on one line as an author writes them.
+const formatRangedDependency = (dependency: SourcedDependency): string =>
+{
+  const fieldTexts = Object.entries({ ...dependency, version: '^1.0.0' })
+    .map(([key, value]) => `"${key}": ${JSON.stringify(value)}`);
+
+  return `{ ${fieldTexts.join(', ')} }`;
+};
+
+// The refusal of a manifest that takes a dependency from another source than the registry.
+const findDependencySourceRefusal = (manifest: ProjectManifest): BellError | null =>
+{
+  const sourced = listPackageEntries(getDirectDependencies(manifest)).flatMap(([name, dependency]) =>
+  {
+    return typeof dependency === 'string' ? [] : [{ name: name, dependency: dependency }];
+  });
+  // A pack replaces each source that names a range, so the author has to add one to the others alone.
+  const withoutRange = sourced.filter(({ dependency }) => findPublishedRange(dependency) === null);
+  const refused = withoutRange.length === 0 ? sourced : withoutRange;
+  const [first] = refused;
+
+  if (first === undefined)
+  {
+    return null;
+  }
+
+  const source: { code: BellError['code']; kindText: string; sourceText: string; } = 'path' in first.dependency
+    ? { code: 'path-dependency-refused', kindText: 'path', sourceText: 'path' }
+    : { code: 'invalid-manifest', kindText: 'git', sourceText: 'repository' };
+
+  return {
+    code: source.code,
+    message:
+      `${MANIFEST_FILE_NAME} declares a ${source.kindText} dependency, but a published package names a range of the registry for each dependency: ${
+        refused.map(({ name }) => name).join(', ')
+      }.`,
+    fix: `In ${MANIFEST_FILE_NAME}, name the range of the published version beside each ${source.sourceText}, such as ${
+      formatRangedDependency(first.dependency)
+    }, which \`bell publish\` packs in place of the ${source.sourceText} while the file stays as it is. Publish such a dependency first if the registry lacks it, then pack and publish the package again.`,
+  };
+};
+
 // The one reading of rattlebell.json as it leaves the machine, for the pack of the CLI and the inspection of the
-// registry alike, so nothing is packed that finalize refuses: a path dependency left in the text is refused.
+// registry alike, so nothing is packed that finalize refuses: a dependency of another source left in the text is refused.
 export const parsePublishedManifestText = (text: string): BellResult<PublishedManifest> =>
 {
   const json = parseJsonText(text);
@@ -619,26 +664,11 @@ export const parsePublishedManifestText = (text: string): BellResult<PublishedMa
       return { success: false, error: privateRefusal };
     }
 
-    const pathDependencies = Object.entries(local.data.dependencies).flatMap(([name, dependency]) =>
-    {
-      return typeof dependency === 'string' ? [] : [{ name: name, path: dependency.path }];
-    });
-    const firstPathDependency = pathDependencies[0];
+    const sourceRefusal = findDependencySourceRefusal(local.data);
 
-    if (firstPathDependency !== undefined)
+    if (sourceRefusal !== null)
     {
-      const names = pathDependencies.map((pathDependency) => pathDependency.name).join(', ');
-
-      return {
-        success: false,
-        error: {
-          code: 'path-dependency-refused',
-          message:
-            `${MANIFEST_FILE_NAME} declares a path dependency, but a published package names a range of the registry for each dependency: ${names}.`,
-          fix:
-            `In ${MANIFEST_FILE_NAME}, name the range of the published version beside each path, such as { "path": "${firstPathDependency.path}", "version": "^1.0.0" }, which \`bell publish\` packs in place of the path while the file stays as it is. Publish such a dependency first if the registry lacks it, then pack and publish the package again.`,
-        },
-      };
+      return { success: false, error: sourceRefusal };
     }
   }
 
@@ -654,12 +684,12 @@ export const parsePublishedManifestText = (text: string): BellResult<PublishedMa
 
 const publishedManifestKeys = new Set(Object.keys(publishedManifestSchema.shape));
 
-// The text a pack carries as rattlebell.json: each path dependency that names a range becomes that range, and each key
-// only the project form knows, such as "private": false, goes, since older bell versions refuse a key they do not know.
-// The entries of "unsafeDependencies" move after those of "dependencies", since a waiver is a decision of the project
-// that builds, and each project that installs the package decides its own. A file with neither a ranged path
-// dependency nor a project-only key comes back byte for byte, so its tarball keeps its bytes and its integrity; so does
-// a private one, which the reading refuses.
+// The text a pack carries as rattlebell.json: each dependency of a path or of a git repository becomes the range it
+// names, and each key only the project form knows, such as "private": false, goes, since older bell versions refuse a
+// key they do not know. The entries of "unsafeDependencies" move after those of "dependencies", since a waiver is a
+// decision of the project that builds, and each project that installs the package decides its own. A file with neither
+// such a dependency nor a project-only key comes back byte for byte, so its tarball keeps its bytes and its integrity;
+// so does a private one and one with a dependency that names no range, which the reading refuses.
 const preparePublishedManifestText = (fileText: string, json: unknown): string =>
 {
   const local = projectManifestSchema.safeParse(json);
@@ -669,27 +699,17 @@ const preparePublishedManifestText = (fileText: string, json: unknown): string =
     return fileText;
   }
 
-  const hasRangedPathDependency = Object.values(local.data.dependencies).some((dependency) =>
-  {
-    return typeof dependency !== 'string' && dependency.version !== undefined;
-  });
+  const dependencyEntries = listPackageEntries(getDirectDependencies(local.data));
+  const rangeEntries = dependencyEntries.map(([name, dependency]) => [name, findPublishedRange(dependency)] as const);
+  const hasSourcedDependency = dependencyEntries.some(([, dependency]) => typeof dependency !== 'string');
   const hasProjectOnlyKey = Object.keys(json).some((key) => !publishedManifestKeys.has(key));
 
-  if (!hasRangedPathDependency && !hasProjectOnlyKey)
+  if (rangeEntries.some(([, range]) => range === null) || (!hasSourcedDependency && !hasProjectOnlyKey))
   {
     return fileText;
   }
 
-  const dependencyEntries = listPackageEntries(getDirectDependencies(local.data)).map(([name, dependency]) =>
-  {
-    if (typeof dependency === 'string' || dependency.version === undefined)
-    {
-      return [name, dependency] as const;
-    }
-
-    return [name, dependency.version] as const;
-  });
-  const publishedDependencies = Object.fromEntries(dependencyEntries);
+  const publishedDependencies = Object.fromEntries(rangeEntries);
   const hasDependenciesKey = Object.hasOwn(json, 'dependencies');
   const publishedFields = Object.entries(json).flatMap(([key, value]: [string, unknown]) =>
   {

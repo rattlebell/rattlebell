@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildLockfileDocument } from '@rattlebell/contract/lockfile';
+
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecRegistryEntry, specAppLockfile, specAppMacLockfile } from '../testing/project-crates.ts';
 import { mergeLockfileConflict } from './lockfile-conflict.ts';
@@ -34,14 +36,13 @@ describe('mergeLockfileConflict', () =>
     ].join('\n').replaceAll('\n', '\r\n');
 
     expect(getSpecValue(mergeLockfileConflict(file, text))).toEqual({
-      formatVersion: 2,
       packages: { geometry: entry, shapes: other, json: entry, lines: other, curve: entry },
     });
   });
 
   it('keeps both toolchains when the branches agree', () =>
   {
-    const text = JSON.stringify(specAppMacLockfile);
+    const text = JSON.stringify(buildLockfileDocument(specAppMacLockfile));
 
     expect(getSpecValue(mergeLockfileConflict(file, conflict(text, text)))).toEqual(specAppMacLockfile);
   });
@@ -74,9 +75,18 @@ describe('mergeLockfileConflict', () =>
     const theirs = lock(oursChanged ? entry : other);
 
     expect(getSpecValue(mergeLockfileConflict(file, conflict(ours, theirs, lock(entry))))).toEqual({
-      formatVersion: 2,
       packages: { json: other },
     });
+  });
+
+  it('names the toolchains as what differs where one side alone has the one for a Mac', () =>
+  {
+    const ours = JSON.stringify(buildLockfileDocument(specAppLockfile));
+    const theirs = JSON.stringify(buildLockfileDocument(specAppMacLockfile));
+
+    expect(getSpecError(mergeLockfileConflict(file, conflict(ours, theirs))).message).toBe(
+      'bell cannot settle the merge conflict in rattlebell.lock. The two sides differ in toolchains or overrides.',
+    );
   });
 
   it.each([
@@ -94,7 +104,6 @@ describe('mergeLockfileConflict', () =>
   });
 
   it.each([
-    conflict(JSON.stringify(specAppLockfile), JSON.stringify(specAppMacLockfile)),
     conflict(lock(entry), '{"formatVersion":2,"packages":{},"overrides":{"json":"1.0.0"}}'),
     conflict(lock(entry), '{"formatVersion":1,"packages":{}}'),
     conflict(lock(entry), '{"formatVersion":2,"packages":{},"packages":{}}'),

@@ -1,5 +1,6 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
+import { gitObjectIdSchema } from '@rattlebell/contract/git-source';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 
 import type { LeftOutReason, LeftOutVersion, ReplacedStart } from './bisect-plan.ts';
@@ -7,7 +8,6 @@ import type { BisectOutcome, BisectOutcomeFound, BisectResult, Culprit, CulpritP
 import type { BisectStateRecord } from './found-culprits.ts';
 import type { Restore } from './restore.ts';
 
-import { gitObjectIdSchema } from '../../lib/committed-file.ts';
 import { listSpecPackagesAtVersions, toSpecName, toSpecVersion } from '../../testing/dependency-commands.ts';
 import { buildSpecCrateAnswer, specRefusedAnswer } from '../../testing/proof-system.ts';
 import { buildSpecComparison, buildSpecLostClause } from '../contracts/contract-review.fixtures.ts';

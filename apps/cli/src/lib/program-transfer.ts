@@ -4,13 +4,13 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { dependencyCombinationSchema } from '@rattlebell/contract/checks';
 import { collectResults, formatInvalidFields } from '@rattlebell/contract/errors';
-import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { packageNameSchema, programNameSchema, sortPackageEntries } from '@rattlebell/contract/names';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { KeptPackageRecord } from './kept-programs.ts';
 
-import { loadJsonFile, sortKeysByCodeUnit } from './json-file.ts';
+import { loadJsonFile } from './json-file.ts';
 import { requestedProgramsSchema } from './kept-programs.ts';
 
 const haveDistinctNames = (entries: { name: string; }[]): boolean =>
@@ -65,7 +65,7 @@ export const exportKeptPackages = (records: KeptPackageRecord[]): BellResult<Pro
       version: entry.version,
       registryUrl: entry.registryUrl,
       requestedPrograms: entry.requestedPrograms,
-      dependencies: sortKeysByCodeUnit(entry.dependencies),
+      dependencies: sortPackageEntries(entry.dependencies),
       programs: entry.commands.map(({ name, origin, integrity }) => ({
         name: name,
         origin: origin,

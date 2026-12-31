@@ -160,13 +160,11 @@ describe('installCommand with a pinned compiler', () =>
     const lockedPackages = { json: buildLockedRegistryPackage('json', '1.4.0') };
     const macLockfile: LockfileFormat2 = {
       ...buildSpecLockfile(lockedPackages),
-      formatVersion: 3,
       toolchain: specLockedRelease,
       macToolchain: specLockedMacBuild,
     };
     const otherLockfile: LockfileFormat2 = {
       ...buildSpecLockfile(lockedPackages),
-      formatVersion: 3,
       toolchain: { ...specLockedRelease, compiler: specOtherCompiler },
       macToolchain: { ...specLockedMacBuild, compiler: { ...specOtherCompiler, target: 'aarch64-darwin' } },
     };

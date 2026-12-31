@@ -148,34 +148,24 @@ describe('lockToolchains', () =>
   const toolchain = buildSpecLocked(newerCompiler);
   const macToolchain = buildSpecLocked({ ...newerCompiler, target: 'aarch64-darwin' });
   const macLockfile: LockfileFormat2 = {
-    formatVersion: 3,
     toolchain: toolchain,
     macToolchain: macToolchain,
     ...graph,
   };
 
-  it('writes the format 3 for a toolchain of a Mac alone, so an older bell says to update it', () =>
+  it('puts the toolchains in place of those of the lockfile, and keeps everything else', () =>
   {
-    const lockfile: LockfileFormat2 = { formatVersion: 2, ...graph };
-
-    expect(lockToolchains(lockfile, { toolchain: toolchain, macToolchain: macToolchain })).toEqual(macLockfile);
-    expect(lockToolchains(macLockfile, { toolchain: toolchain, macToolchain: null })).toEqual({
-      formatVersion: 2,
+    expect(lockToolchains(graph, { toolchain: toolchain, macToolchain: macToolchain })).toStrictEqual(macLockfile);
+    expect(lockToolchains(macLockfile, { toolchain: toolchain, macToolchain: null })).toStrictEqual({
       toolchain: toolchain,
       ...graph,
     });
   });
 
-  it('takes both away with the pin, and leaves out overrides a project does not hold', () =>
+  it('takes both away with the pin', () =>
   {
-    expect(lockToolchains(macLockfile, { toolchain: null, macToolchain: null })).toEqual({
-      formatVersion: 2,
-      ...graph,
-    });
-    expect(lockToolchains({ formatVersion: 2, packages: {} }, { toolchain: null, macToolchain: null })).toStrictEqual({
-      formatVersion: 2,
-      packages: {},
-    });
+    expect(lockToolchains(macLockfile, { toolchain: null, macToolchain: null })).toStrictEqual(graph);
+    expect(lockToolchains(macLockfile, { toolchain: null, macToolchain: macToolchain })).toStrictEqual(graph);
   });
 });
 

@@ -1,17 +1,12 @@
-import { z } from 'zod';
-
 import type { ChildProcessOutcome, GatheredChildProcess } from '@rattlebell/child-process/child-process';
+import type { GitObjectId } from '@rattlebell/contract/git-source';
 
 import { hasSucceeded } from '@rattlebell/child-process/child-process';
+import { gitObjectIdSchema } from '@rattlebell/contract/git-source';
 
 import type { GitCommand, GitPlace } from './git-command.ts';
 
 import { runGitCommand } from './git-command.ts';
-
-// The full id of an object of a git repository, by SHA-1 or by SHA-256.
-export const gitObjectIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).brand<'GitObjectId'>();
-
-export type GitObjectId = z.infer<typeof gitObjectIdSchema>;
 
 // Git exits with 128 for every fatal fault, so only this text tells a missing repository from another one, such as a
 // repository of another user. The rest of the line names the folders git looked in.

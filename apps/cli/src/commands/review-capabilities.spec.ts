@@ -175,7 +175,7 @@ describe('reviewCapabilities', () =>
   it('starts no compiler and reads no document where no package changed, also with another compiler', async () =>
   {
     const { result, project, proofSystem, loadDocument } = await runReview({
-      previousLockfile: { formatVersion: 2, packages: buildJsonLockfile('1.0.0').packages },
+      previousLockfile: { packages: buildJsonLockfile('1.0.0').packages },
       nextLockfile: buildJsonLockfile('1.0.0'),
     });
 
@@ -188,8 +188,8 @@ describe('reviewCapabilities', () =>
   it('names each changed package as unread without a pin, and goes on in silence', async () =>
   {
     const { result, project, proofSystem } = await runReview({
-      previousLockfile: { formatVersion: 2, packages: {} },
-      nextLockfile: { formatVersion: 2, packages: buildJsonLockfile('1.1.0').packages },
+      previousLockfile: { packages: {} },
+      nextLockfile: { packages: buildJsonLockfile('1.1.0').packages },
       manifest: buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.0' } }),
     });
 

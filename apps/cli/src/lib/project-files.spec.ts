@@ -9,7 +9,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
-import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { buildLockfileDocument, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
 import type { ProjectFilesPlan } from './project-files.ts';
 
@@ -33,10 +33,12 @@ const changedManifest = buildSpecCrateManifest({ name: 'app', dependencies: { js
 const changedLockfile: LockfileFormat2 = { ...lockfile, toolchain: specLockedRelease };
 
 // On one line, which no command writes, so a file that was written again shows it.
-const toHandFormattedText = (value: ProjectManifest | LockfileFormat2): string =>
+const toHandFormattedText = (value: ProjectManifest): string =>
 {
   return JSON.stringify(value);
 };
+
+const handFormattedLockfileText = JSON.stringify(buildLockfileDocument(lockfile));
 
 const createSpecProjectFolder = async (lockfileText: string | null): Promise<string> =>
 {
@@ -85,7 +87,7 @@ describe('loadInstalledProjectFiles', () =>
 {
   it('answers the manifest and the lockfile of the nearest project upward', async () =>
   {
-    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const folderPath = await createSpecProjectFolder(handFormattedLockfileText);
     const startFolderPath = join(folderPath, 'src');
 
     await mkdir(startFolderPath);
@@ -149,7 +151,7 @@ describe('loadProjectFilesForInstall', () =>
     {
       title: 'an old pin alone',
       manifestText: oldManifestText,
-      lockfileText: toHandFormattedText(lockfile),
+      lockfileText: handFormattedLockfileText,
       countingLockfile: lockfile,
       move: { oldPin: SPEC_ANTHROPIC_COMMIT, hasOldLockfile: false },
     },
@@ -170,7 +172,7 @@ describe('loadProjectFilesForInstall', () =>
     {
       title: 'neither',
       manifestText: toHandFormattedText(manifest),
-      lockfileText: toHandFormattedText(lockfile),
+      lockfileText: handFormattedLockfileText,
       countingLockfile: lockfile,
       move: { oldPin: null, hasOldLockfile: false },
     },
@@ -208,7 +210,7 @@ describe('loadProjectFilesForInstall', () =>
     {
       title: 'a lockfile of a newer bell',
       manifestText: oldManifestText,
-      lockfileText: JSON.stringify({ formatVersion: 4, packages: {} }),
+      lockfileText: JSON.stringify({ formatVersion: 5, packages: {} }),
       code: 'invalid-lockfile',
       messagePart: 'written by a newer bell',
     },
@@ -245,7 +247,7 @@ describe('updateProjectFiles', () =>
     },
   ])('writes $title when the plan changes no more', async ({ plan, isManifestWritten, isLockfileWritten }) =>
   {
-    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const folderPath = await createSpecProjectFolder(handFormattedLockfileText);
 
     const updated = getSpecValue(
       await updateProjectFiles({
@@ -257,7 +259,7 @@ describe('updateProjectFiles', () =>
     const lockfileText = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
 
     expect(manifestText !== toHandFormattedText(manifest)).toBe(isManifestWritten);
-    expect(lockfileText !== toHandFormattedText(lockfile)).toBe(isLockfileWritten);
+    expect(lockfileText !== handFormattedLockfileText).toBe(isLockfileWritten);
     expect(updated.lockfileChanged).toBe(isLockfileWritten);
     expect(getSpecValue(await loadProjectFiles(folderPath))).toMatchObject({
       project: { manifest: plan.manifest },
@@ -267,7 +269,7 @@ describe('updateProjectFiles', () =>
 
   it('keeps both changes when two commands prepare from the same files', async () =>
   {
-    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const folderPath = await createSpecProjectFolder(handFormattedLockfileText);
     const bothReady = Promise.withResolvers<void>();
     let preparations = 0;
 
@@ -306,7 +308,7 @@ describe('updateProjectFiles', () =>
 
   it('keeps the claim while linking and gives it back even when linking fails', async () =>
   {
-    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const folderPath = await createSpecProjectFolder(handFormattedLockfileText);
     const updated = await updateProjectFilesAndThen({
       loadInputs: () => loadProjectFiles(folderPath),
       prepareUpdate: () => Promise.resolve({ success: true, value: { manifest: manifest, lockfile: changedLockfile } }),
@@ -332,7 +334,7 @@ describe('updateProjectFiles', () =>
 
   it('prepares again for an edit made during a preparation that failed', async () =>
   {
-    const folderPath = await createSpecProjectFolder(toHandFormattedText(lockfile));
+    const folderPath = await createSpecProjectFolder(handFormattedLockfileText);
 
     const updated = await updateProjectFiles({
       loadInputs: () => loadProjectFiles(folderPath),

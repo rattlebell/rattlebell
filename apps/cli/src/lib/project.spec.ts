@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import { SPEC_ANTHROPIC_COMMIT, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { unsupportedManifestForms } from '@rattlebell/contract/manifest.fixtures';
+import { UPDATE_FIX } from '@rattlebell/contract/site';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -159,6 +161,27 @@ describe('loadManifest', () =>
     expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
     expect(outcome.success === false && outcome.error.message).toContain('colour: unknown key');
   });
+
+  it.each(unsupportedManifestForms)(
+    'names $keyText as a form this bell does not support yet, in the project and in a path dependency',
+    async ({ keyText, fields }) =>
+    {
+      const folderPath = await createTemporaryFolder();
+      const pathFolderPath = join(folderPath, 'alpha');
+
+      await writeSpecManifest({ folderPath: folderPath, name: 'app', dependencies: { alpha: { path: 'alpha' } } });
+      await writeSpecManifest({ folderPath: pathFolderPath, name: 'alpha', dependencies: {}, otherFields: fields });
+
+      const error = getSpecError(await loadManifest(pathFolderPath));
+
+      expect(error.code).toBe('invalid-manifest');
+      expect(error.message).toBe(
+        `${join(pathFolderPath, 'rattlebell.json')} holds ${keyText}, which this version of bell does not support yet.`,
+      );
+      expect(error.fix).toContain(UPDATE_FIX);
+      expect(getSpecError(await loadSpecProject(folderPath))).toEqual(error);
+    },
+  );
 
   it('keeps a key with a line break from a line of its own in the message', async () =>
   {
