@@ -35,7 +35,7 @@ import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { formatContractNotice, listContractReviewBlocks } from '../output/contract-review-blocks.ts';
 import { listInstallAttentionBlocks } from '../output/install-report.ts';
 import { listChangeBlocks } from '../output/package-changes.ts';
-import { findLeftOutEntry } from '../resolve/contracts/held-back-packages.ts';
+import { buildLeftOutPredicate } from '../resolve/contracts/held-back-packages.ts';
 import { createServedContractsReader } from '../toolchain/served-contracts.ts';
 import { buildRunDocumentLoader, installReviewedProject, previewProjectInstall } from './install.ts';
 import { planWithoutWeakerContracts } from './plan-without-weaker-contracts.ts';
@@ -266,10 +266,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
           const resolved = await resolveInstall({
             released: released.value,
             young: { kind: 'wait' },
-            isVersionHidden: (name, version) =>
-            {
-              return findLeftOutEntry({ leftOut: leftOut, name: name, version: version }) !== null;
-            },
+            isVersionHidden: buildLeftOutPredicate(leftOut),
           });
 
           if (!resolved.success)

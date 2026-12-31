@@ -9,7 +9,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { SpecPackageCheck } from '@rattlebell/contract/package-document.fixtures';
 import type { SearchBudget } from '@rattlebell/resolver/search';
-import type { CandidateRefusal, YoungVersionRule, YoungVersionSearchRule } from '@rattlebell/resolver/version-refusals';
+import type {
+  CandidateContext,
+  CandidateRefusal,
+  YoungVersionRule,
+  YoungVersionSearchRule,
+} from '@rattlebell/resolver/version-refusals';
 
 import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type {
@@ -19,7 +24,9 @@ import type {
   PassedOverPackage,
   ProjectGraph,
   ProjectGraphSearch,
+  PublishedVersionSearchResolved,
   Resolution,
+  WaitingFix,
 } from './resolve.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
@@ -32,12 +39,13 @@ import {
   specCompiler,
   specOtherCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
+import { anyVersionRange, versionSchema } from '@rattlebell/contract/versions';
 import {
   buildContradictingRootRanges,
   buildContradictingVersions,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
-import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
+import { buildCandidateContext, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -48,6 +56,7 @@ import {
   resolveDependencies,
   searchNeededReleaseAgeExclusions,
   searchProjectGraph,
+  searchPublishedVersions,
 } from './resolve.ts';
 
 type ManifestFixture = {
@@ -1537,7 +1546,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
+        'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which only the fix of a security advisory skips. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
       fix:
         'Run the command again after 2026-06-03T14:00:00.000Z, in 3 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
@@ -1796,7 +1805,7 @@ describe('resolveDependencies with proved versions the minimum release age holds
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
+        'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json, which only the fix of a security advisory skips. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
       fix:
         'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days. Or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
@@ -2041,6 +2050,25 @@ describe('loadNeededReleaseAgeExclusions', () =>
     expect(needed).toEqual({ entries: [], releasedNames: new Set(['acme__tls']) });
   });
 
+  it('names no entry for a young version that closes an advisory, and still takes it off its lock', async () =>
+  {
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [
+          buildPackageDocument('file_path', [
+            { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+            { version: '1.0.1', hoursAgo: 5 },
+          ]),
+        ],
+        locked: buildLockfile({ file_path: { version: '1.0.0' } }),
+        released: ['file_path'],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: [], releasedNames: new Set(['file_path']) });
+  });
+
   it('names nothing where the newest version is old enough, and releases no lock for it', async () =>
   {
     const needed = getSpecValue(
@@ -2174,6 +2202,28 @@ describe('resolveDependencies on versions an advisory reaches', () =>
       isReleased: false,
       taken: '1.0.0',
     },
+    {
+      title: 'the nearest version that closes the advisory, however young',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [
+        { version: '1.0.0', advisories: advisories },
+        { version: '1.0.1', hoursAgo: 1 },
+        { version: '1.0.2', hoursAgo: 2 },
+      ],
+      isReleased: true,
+      taken: '1.0.1',
+    },
+    {
+      title: 'a newer version that is old enough before the young one that closes the advisory',
+      root: { dependencies: { json: '^1.0.0' } },
+      versions: [
+        { version: '1.0.0', advisories: advisories },
+        { version: '1.0.1', hoursAgo: 1 },
+        { version: '1.1.0' },
+      ],
+      isReleased: true,
+      taken: '1.1.0',
+    },
   ])('takes $title', async ({ root, versions, isReleased, taken }) =>
   {
     const inputs = { root: buildManifest(root), documents: [buildPackageDocument('json', versions)] };
@@ -2189,6 +2239,376 @@ describe('resolveDependencies on versions an advisory reaches', () =>
     {
       expect(findResolvedPackage(await resolveWith(inputs), 'json')).toMatchObject({ version: taken });
     }
+  });
+
+  it('takes the young version that closes an advisory below a direct dependency', async () =>
+  {
+    const result = await resolveWith({
+      root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+      documents: [
+        buildPackageDocument('http', [{ version: '1.0.0', dependencies: { json: '^1.0.0' } }]),
+        buildPackageDocument('json', [{ version: '1.0.0', advisories: advisories }, { version: '1.0.1', hoursAgo: 1 }]),
+      ],
+    });
+
+    expect(findResolvedPackage(result, 'json')).toMatchObject({ version: '1.0.1' });
+  });
+
+  describe('from a lock that holds the young version that closes the advisory', () =>
+  {
+    const resolveLocked = (range: string, versions: SpecAgedVersion[]): Promise<BellResult<Resolution>> =>
+    {
+      return resolveWith({
+        root: buildManifest({ dependencies: { json: range } }),
+        documents: [buildPackageDocument('json', versions)],
+        locked: buildLockfile({ json: { version: '1.0.1' } }),
+      });
+    };
+
+    it('stays there where the affected version is yanked since and another advisory reaches the locked one', async () =>
+    {
+      const result = await resolveLocked('^1.0.0', [
+        { version: '0.9.0' },
+        { version: '1.0.0', advisories: advisories, yank: cacheYank },
+        { version: '1.0.1', hoursAgo: 1, advisories: [buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' })] },
+      ]);
+
+      expect(findResolvedPackage(result, 'json')).toMatchObject({ version: '1.0.1' });
+    });
+
+    it('moves off it where the advisory is withdrawn since, and fails where the range admits it alone', async () =>
+    {
+      const versions: SpecAgedVersion[] = [{ version: '1.0.0' }, { version: '1.0.1', hoursAgo: 1 }];
+
+      expect(findResolvedPackage(await resolveLocked('^1.0.0', versions), 'json')).toMatchObject({ version: '1.0.0' });
+      expect(getSpecError(await resolveLocked('^1.0.1', versions)).code).toBe('release-age-unmet');
+    });
+  });
+});
+
+describe('the fixes of an advisory that wait for the minimum release age', () =>
+{
+  const advisories = [buildSpecVersionAdvisory()];
+  const affectedJson: SpecAgedVersion = { version: '1.0.0', advisories: advisories };
+
+  type WaitCase = {
+    // What the project declares, or the program.
+    dependencies: Record<string, string>;
+    documents: PackageDocument[];
+  };
+
+  const loadProjectFixes = async (params: WaitCase): Promise<WaitingFix[]> =>
+  {
+    const result = await resolveWith({
+      root: buildManifest({ dependencies: params.dependencies }),
+      documents: params.documents,
+    });
+
+    return getSpecValue(result).waitingFixes;
+  };
+
+  const searchProgram = async (
+    params: WaitCase,
+    context: Partial<CandidateContext> = {},
+  ): Promise<PublishedVersionSearchResolved> =>
+  {
+    const program = buildPackageDocument('program', [{ version: '1.0.0', dependencies: params.dependencies }]);
+    const search = await searchPublishedVersions({
+      context: buildCandidateContext({ now: SPEC_NOW, ...context }),
+      name: packageNameSchema.parse('program'),
+      range: anyVersionRange,
+      loadDocument: buildRegistry([program, ...params.documents]).loadDocument,
+    });
+
+    if (search.kind !== 'resolved')
+    {
+      throw new Error(`Expected a graph, and the search ended with ${search.kind}.`);
+    }
+
+    return search;
+  };
+
+  const formatFix = (fix: WaitingFix): string =>
+  {
+    const youngTexts = fix.youngVersions.map(({ name, version }) => `${name} ${version}`);
+
+    return `${fix.name} ${fix.version} for ${youngTexts.join(' and ')}`;
+  };
+
+  // Waits longer than every fix, and has nothing to do with one.
+  const unrelatedDocument = buildPackageDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 0 }]);
+  const textDocument = buildPackageDocument('text', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 10 }]);
+  // The version the install takes keeps json at the affected one.
+  const pinningHttp: SpecAgedVersion = { version: '1.0.0', dependencies: { json: '~1.0.0' } };
+  const youngHttp: SpecAgedVersion = { version: '1.1.0', hoursAgo: 20, dependencies: { json: '^1.0.0' } };
+
+  it.each<WaitCase & { title: string; fixes: string[]; }>([
+    {
+      title: 'a young package below the fix',
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^1.1.0' } },
+        ]),
+        textDocument,
+      ],
+      fixes: ['json 1.0.1 for text 1.1.0'],
+    },
+    {
+      title: 'a young package below the fix, and not a farther version that waits longer',
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^1.1.0' } },
+          { version: '1.0.2', hoursAgo: 1 },
+        ]),
+        textDocument,
+      ],
+      fixes: ['json 1.0.1 for text 1.1.0'],
+    },
+    {
+      title: 'the young version of a package above it',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [pinningHttp, youngHttp]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0' }]),
+      ],
+      fixes: ['json 1.1.0 for http 1.1.0'],
+    },
+    {
+      title: 'the young version of a package above it, though an older one admits the fix',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [
+          { version: '0.9.0', dependencies: { json: '^1.0.0' } },
+          pinningHttp,
+          youngHttp,
+        ]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0' }]),
+      ],
+      fixes: ['json 1.1.0 for http 1.1.0'],
+    },
+    {
+      title: 'the young version of a package above it, though an older one does not need the affected package',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [{ version: '0.9.0' }, pinningHttp, youngHttp]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0' }]),
+      ],
+      fixes: ['json 1.1.0 for http 1.1.0'],
+    },
+    {
+      title: 'a young package above it and one below it',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [pinningHttp, youngHttp]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0', dependencies: { text: '^1.1.0' } }]),
+        textDocument,
+      ],
+      fixes: ['json 1.1.0 for http 1.1.0 and text 1.1.0'],
+    },
+    {
+      title: 'nothing that a farther fix does without',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [pinningHttp, youngHttp]),
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.1.0', dependencies: { text: '^1.1.0' } },
+          { version: '1.2.0' },
+        ]),
+        textDocument,
+      ],
+      fixes: ['json 1.2.0 for http 1.1.0'],
+    },
+    {
+      title: 'nothing that a farther fix does without, though the graph holds it anyway',
+      dependencies: { http: '*', text: '^1.0.0' },
+      documents: [
+        buildPackageDocument('http', [pinningHttp, youngHttp]),
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.1.0', dependencies: { text: '^1.1.0' } },
+          { version: '1.2.0' },
+        ]),
+        textDocument,
+      ],
+      fixes: ['json 1.2.0 for http 1.1.0'],
+    },
+    {
+      title: 'the one beside a fix no graph holds',
+      dependencies: { json: '^1.0.0', xml: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^1.1.0' } },
+        ]),
+        buildPackageDocument('xml', [
+          { version: '1.0.0', advisories: advisories },
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^9.0.0' } },
+        ]),
+        textDocument,
+      ],
+      fixes: ['json 1.0.1 for text 1.1.0'],
+    },
+    {
+      title: 'nothing where only an older version of a package above it admits the fix',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [{ version: '0.9.0', dependencies: { json: '^1.0.0' } }, pinningHttp]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0', dependencies: { text: '^1.1.0' } }]),
+        textDocument,
+      ],
+      fixes: [],
+    },
+    {
+      title: 'nothing where more than its age holds the fix back',
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [affectedJson, { version: '1.0.1', hoursAgo: 5, platform: 'pending' }]),
+      ],
+      fixes: [],
+    },
+    {
+      title: 'nothing where every newer version is affected',
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [affectedJson, { version: '1.0.1', hoursAgo: 5, advisories: advisories }]),
+      ],
+      fixes: [],
+    },
+    {
+      title: 'nothing where the document of a young version below it does not load',
+      dependencies: { http: '*' },
+      documents: [
+        buildPackageDocument('http', [
+          pinningHttp,
+          { ...youngHttp, dependencies: { json: '^1.0.0', missing: '^1.0.0' } },
+        ]),
+        buildPackageDocument('json', [affectedJson, { version: '1.1.0' }]),
+      ],
+      fixes: [],
+    },
+  ])('name $title', async ({ dependencies, documents, fixes }) =>
+  {
+    const waitCase: WaitCase = {
+      dependencies: { ...dependencies, yaml: '^1.0.0' },
+      documents: [...documents, unrelatedDocument],
+    };
+
+    expect((await loadProjectFixes(waitCase)).map(formatFix)).toEqual(fixes);
+    expect((await searchProgram(waitCase)).waitingFixes.map(formatFix)).toEqual(fixes);
+  });
+
+  it('hold the advisories a version closes, and until when it waits', async () =>
+  {
+    const farther = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+    const [fix] = await loadProjectFixes({
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [
+          { version: '1.0.0', advisories: [...advisories, farther] },
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^1.1.0' } },
+        ]),
+        textDocument,
+      ],
+    });
+
+    expect(fix).toEqual({
+      name: 'json',
+      version: '1.0.1',
+      closedAdvisories: [...advisories, farther],
+      youngVersions: [{
+        name: 'text',
+        version: '1.1.0',
+        publishedAt: '2026-05-31T14:00:00.000Z',
+        reason: {
+          kind: 'too-young',
+          comesOfAgeAt: '2026-06-03T14:00:00.000Z',
+          remainingMs: 223_200_000,
+          acceptanceRefusal: null,
+        },
+      }],
+    });
+  });
+
+  it('name a farther version where the caller hides the nearest one', async () =>
+  {
+    const result = await resolveDependencies({
+      registry: null,
+      root: buildManifest({ dependencies: { json: '^1.0.0' } }),
+      compiler: null,
+      locals: {},
+      loadDocument: buildRegistry([
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.0.1', hoursAgo: 5 },
+          { version: '1.0.2', hoursAgo: 1 },
+        ]),
+      ]).loadDocument,
+      now: SPEC_NOW,
+      young: { kind: 'wait' },
+      locked: null,
+      released: new Set(),
+      isVersionHidden: (_, { version }) => version === '1.0.1',
+    });
+
+    expect(findResolvedPackage(result, 'json')).toMatchObject({ version: '1.0.0' });
+    expect(getSpecValue(result).waitingFixes.map(formatFix)).toEqual(['json 1.0.2 for json 1.0.2']);
+  });
+
+  it('name none for a package that stays at its lock, and one once the command releases it', async () =>
+  {
+    const inputs = {
+      root: buildManifest({ dependencies: { json: '^1.0.0' } }),
+      documents: [
+        buildPackageDocument('json', [
+          affectedJson,
+          { version: '1.0.1', hoursAgo: 5, dependencies: { text: '^1.1.0' } },
+        ]),
+        textDocument,
+      ],
+      locked: buildLockfile({ json: { version: '1.0.0' } }),
+    };
+    const kept = await resolveWith(inputs);
+    const released = await resolveWith({ ...inputs, released: ['json'] });
+
+    expect(getSpecValue(kept).waitingFixes).toEqual([]);
+    expect(getSpecValue(released).waitingFixes.map(formatFix)).toEqual(['json 1.0.1 for text 1.1.0']);
+  });
+
+  it('are none for a program that takes a young version, which stands apart from a young fix', async () =>
+  {
+    const taken: WaitCase = {
+      dependencies: { json: '^1.0.0', text: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [affectedJson, { version: '1.0.1', hoursAgo: 5 }]),
+        textDocument,
+      ],
+    };
+    const search = await searchProgram(taken, { young: { kind: 'take' } });
+
+    expect(search.waitingFixes).toEqual([]);
+    expect(search.youngFixes).toMatchObject([{ name: 'json', version: '1.0.1', closedAdvisories: advisories }]);
+    expect(search.youngVersions).toMatchObject([{ name: 'text', version: '1.1.0' }]);
+  });
+
+  it('give way to the fix above a version a machine keeps, however young that one is', async () =>
+  {
+    const kept: WaitCase = {
+      dependencies: { json: '^1.0.0' },
+      documents: [
+        buildPackageDocument('json', [{ ...affectedJson, hoursAgo: 10 }, { version: '1.0.1', hoursAgo: 5 }]),
+      ],
+    };
+    const search = await searchProgram(kept, {
+      ageMetVersions: { [packageNameSchema.parse('json')]: versionSchema.parse('1.0.0') },
+    });
+
+    expect(search).toMatchObject({ youngFixes: [{ name: 'json', version: '1.0.1' }], youngVersions: [] });
+    expect(search.waitingFixes).toEqual([]);
   });
 });
 

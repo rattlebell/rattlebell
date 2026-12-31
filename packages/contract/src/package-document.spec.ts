@@ -6,7 +6,7 @@ import type { PackageVersion, ResolvableVersionCandidate, VersionCheckJudgment }
 
 import { buildSpecAdvisory } from './advisories.fixtures.ts';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
-import { buildSpecVersionEntry } from './package-document.fixtures.ts';
+import { buildSpecVersionAdvisory, buildSpecVersionEntry } from './package-document.fixtures.ts';
 import {
   findCountingCheck,
   findNewestResolvableVersion,
@@ -14,6 +14,7 @@ import {
   getVersionCheckJudgment,
   getVersionCheckState,
   isVersionResolvable,
+  listAdvisoriesLeftBehind,
   listCountingCombinations,
   listVersionAdvisories,
   packageDocumentSchema,
@@ -408,6 +409,48 @@ describe('listVersionAdvisories', () =>
     ]);
     expect(listVersionAdvisories(versionSchema.parse('2.1.0'), advisories)).toEqual([open]);
     expect(listVersionAdvisories(versionSchema.parse('1.4.2'), advisories)).toEqual([]);
+  });
+});
+
+describe('listAdvisoriesLeftBehind', () =>
+{
+  const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0001' });
+  const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+
+  it.each([
+    {
+      title: 'every one for a version none reaches',
+      left: { advisories: [first, second] },
+      took: { advisories: [] },
+      leftBehind: [first, second],
+    },
+    {
+      title: 'only those that do not reach it too',
+      left: { advisories: [first, second] },
+      took: { advisories: [second] },
+      leftBehind: [first],
+    },
+    {
+      title: 'none that reaches the other version alone',
+      left: { advisories: [] },
+      took: { advisories: [first] },
+      leftBehind: [],
+    },
+    {
+      title: 'every one where the registry sent no word on the other version',
+      left: { advisories: [first] },
+      took: {},
+      leftBehind: [first],
+    },
+  ])('lists $title', (example) =>
+  {
+    expect(listAdvisoriesLeftBehind(example.left, example.took)).toEqual(example.leftBehind);
+  });
+
+  it('counts a version that is not there as one no advisory reaches', () =>
+  {
+    expect(listAdvisoriesLeftBehind({ advisories: [first] }, null)).toEqual([first]);
+    expect(listAdvisoriesLeftBehind(null, { advisories: [first] })).toEqual([]);
   });
 });
 

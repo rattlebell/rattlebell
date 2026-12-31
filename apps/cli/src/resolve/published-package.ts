@@ -27,7 +27,7 @@ import {
   anyVersionRange,
   buildExactRange,
   findNewestVersion,
-  isVersionSatisfying,
+  isPrerelease,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
@@ -348,7 +348,6 @@ const listHeldBackBelow = (params: {
     {
       const refusal = findCombinedVersionRefusal({
         context: params.context,
-        name: document.name,
         document: document,
         version: version,
       });
@@ -452,12 +451,7 @@ const loadNotTakenError = async (
 
   const published = listPublishedVersions(document.value);
   const range = getRequestedRange(request.version);
-  const judgment = judgeRange({
-    context: request.context,
-    name: request.name,
-    document: document.value,
-    range: range,
-  });
+  const judgment = judgeRange({ context: request.context, document: document.value, range: range });
 
   switch (judgment.kind)
   {
@@ -474,7 +468,7 @@ const loadNotTakenError = async (
       return await loadHeldBackError({
         request: request,
         heldBack: judgment.heldBack,
-        hasPrereleases: published.some((version) => !isVersionSatisfying(version.version, anyVersionRange)),
+        hasPrereleases: published.some((version) => isPrerelease(version.version)),
         youngVersions: youngVersions,
       });
     case 'taken':

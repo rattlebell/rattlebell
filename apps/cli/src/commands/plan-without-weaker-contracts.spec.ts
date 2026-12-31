@@ -49,6 +49,7 @@ const planWithFailingRound = (
     requirements: [],
     passedOver: [],
     releaseAgeHold: null,
+    waitingFixes: [],
     contracts: { packages: [reviewed] },
   };
   const rounds: ReviewedPackage[][] = [];
@@ -85,6 +86,7 @@ const buildJsonPlan = (jsonVersion: string, packages: ReviewedPackage[]): Review
     requirements: [],
     passedOver: [],
     releaseAgeHold: null,
+    waitingFixes: [],
     contracts: { packages: packages },
   };
 };
