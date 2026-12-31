@@ -10,6 +10,7 @@ import {
   fakeRegistry,
   UNREACHABLE_ANSWER,
 } from '@rattlebell/contract/client.fixtures';
+import { functionSearchTextSchema, functionTypeTextSchema } from '@rattlebell/contract/function-search';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
 import { packageSearchTextSchema } from '@rattlebell/contract/package-search';
@@ -369,6 +370,25 @@ describe('a private package', () =>
 
     expect(listSpecPublicRequests(secretName)).toEqual([]);
     expect(listSpecRequestedPaths()).not.toContain('/api/v1/package-search');
+  });
+
+  it('is nothing a public search of functions asks for', async () =>
+  {
+    const { client } = openSpecReading();
+    const searches = [
+      { query: functionSearchTextSchema.parse('open acme__secret') },
+      { takes: functionTypeTextSchema.parse('&acme__secret') },
+      { returns: functionTypeTextSchema.parse('Option<acme__secret>') },
+    ];
+
+    for (const search of searches)
+    {
+      const page = await client.search.findFunctions(search);
+
+      expect(getSpecValue(page)).toEqual({ functions: [], isPartial: false, nextCursor: null });
+    }
+
+    expect(listSpecRequestedPaths()).not.toContain('/api/v1/function-search');
   });
 
   it('stands before a public package of the same name', async () =>
