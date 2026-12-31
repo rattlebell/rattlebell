@@ -24,7 +24,11 @@ import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
-type SearchListing = PackageListing | DatedPackageListing;
+type RegistryListing = PackageListing | DatedPackageListing;
+
+// --json prints each listing whole, so a new field of the contract enters the output of bell search unless it is left
+// out here. The downloads with those of CI are for the website alone.
+type SearchListing = Omit<PackageListing, 'totalWeeklyDownloads'> | Omit<DatedPackageListing, 'totalWeeklyDownloads'>;
 
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
@@ -38,11 +42,11 @@ export type SearchResult = {
   // Whether more packages match than packages holds.
   hasMorePackages: boolean;
   // Packages whose names resemble the words; empty unless hardly any package matched.
-  similarPackages: PackageListing[];
+  similarPackages: SearchListing[];
 };
 
 type SearchPage = {
-  packages: SearchListing[];
+  packages: RegistryListing[];
   nextCursor: string | null;
   similarPackages?: PackageListing[];
 };
@@ -121,6 +125,15 @@ const listPackages = async (registry: RegistryClient, params: {
   return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: similarPackages } };
 };
 
+const toSearchListing = (listing: RegistryListing): SearchListing =>
+{
+  const searchListing: SearchListing & Partial<RegistryListing> = { ...listing };
+
+  delete searchListing.totalWeeklyDownloads;
+
+  return searchListing;
+};
+
 const formatNoMatchText = (result: SearchResult): string =>
 {
   if (result.keyword === null)
@@ -136,7 +149,7 @@ const formatNoMatchText = (result: SearchResult): string =>
   return `No package with the keyword "${result.keyword}" matches "${result.query}"`;
 };
 
-const buildVersionCell = (listing: PackageListing): RichText =>
+const buildVersionCell = (listing: SearchListing): RichText =>
 {
   if (listing.latestVersion === null)
   {
@@ -155,7 +168,7 @@ const buildVersionCell = (listing: PackageListing): RichText =>
   ];
 };
 
-const hasScore = (listing: PackageListing): boolean =>
+const hasScore = (listing: SearchListing): boolean =>
 {
   return listing.scoreTenths !== null || listing.score !== null;
 };
@@ -272,9 +285,9 @@ export const searchCommand: Command<'search', SearchResult> = {
         query: query,
         keyword: keyword,
         ...ranking.data === null ? {} : { ranking: ranking.data },
-        packages: found.value.packages,
+        packages: found.value.packages.map(toSearchListing),
         hasMorePackages: found.value.nextCursor !== null,
-        similarPackages: found.value.similarPackages ?? [],
+        similarPackages: (found.value.similarPackages ?? []).map(toSearchListing),
       },
     };
   },

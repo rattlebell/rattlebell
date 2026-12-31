@@ -1,3 +1,4 @@
+import type { PackageListing } from '@rattlebell/contract/routes/packages';
 import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,10 @@ import { buildRecordingSpecContext, countTerminalWrites } from '../testing/comma
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { searchCommand } from './search.ts';
 
-const fileListing = packageListingSchema.parse({
+// A listing as bell search prints it.
+const searchListingSchema = packageListingSchema.omit({ totalWeeklyDownloads: true });
+
+const fileListing = searchListingSchema.parse({
   name: 'acme__file_path',
   owner: 'acme',
   description: 'Paths of files.',
@@ -21,7 +25,7 @@ const fileListing = packageListingSchema.parse({
   weeklyDownloads: 42,
 });
 
-const fileWatchListing = packageListingSchema.parse({
+const fileWatchListing = searchListingSchema.parse({
   name: 'acme__file_watch',
   owner: 'acme',
   description: 'Watches files.',
@@ -31,11 +35,23 @@ const fileWatchListing = packageListingSchema.parse({
   weeklyDownloads: 0,
 });
 
-const refusedListing = packageListingSchema.parse({ ...fileListing, latestVersionCheckState: 'refused' });
+const refusedListing = searchListingSchema.parse({ ...fileListing, latestVersionCheckState: 'refused' });
 
-const buildFoundAnswer = (result: Partial<PackageSearchResult>): Response =>
+// The registry also sends the downloads with those of CI, which no result of the command holds.
+const toRegistryListing = (listing: typeof fileListing): PackageListing =>
 {
-  const answer: PackageSearchResult = { packages: [], similarPackages: [], nextCursor: null, ...result };
+  return { ...listing, totalWeeklyDownloads: 512 };
+};
+
+const buildFoundAnswer = (
+  result: Partial<Pick<SearchResult, 'packages' | 'similarPackages'> & Pick<PackageSearchResult, 'nextCursor'>>,
+): Response =>
+{
+  const answer: PackageSearchResult = {
+    packages: (result.packages ?? []).map(toRegistryListing),
+    similarPackages: (result.similarPackages ?? []).map(toRegistryListing),
+    nextCursor: result.nextCursor ?? null,
+  };
 
   return Response.json(answer);
 };
@@ -81,7 +97,7 @@ describe('bell search', () =>
     const { outcome, requestedUrls } = await runSearch({
       positionals: [],
       sort: sort,
-      answers: [Response.json({ packages: [ranked], nextCursor: '50' })],
+      answers: [Response.json({ packages: [toRegistryListing(ranked)], nextCursor: '50' })],
     });
 
     expect(requestedUrls).toEqual([`https://r.test/api/v1/package-rankings?ranking=${sort}`]);

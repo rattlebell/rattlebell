@@ -18,7 +18,7 @@ An install that `bell` serves from its [store](/docs/installing#the-store) downl
 
 ## Downloads of CI
 
-A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart: every number of a package, the rankings, and the [badge](#badge) are without them, and only the total on the home page holds them.
+A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart, and [The numbers](#the-numbers) says which numbers hold them.
 
 A download of CI is one from the path below `/registry/ci`. The path is the mark because the logs of the CDN keep the path of a request, but no query, no user agent, and no IP address. A version of `bell` that marks its downloads takes this path when the environment sets [CI](/docs/environment-variables#variables-of-the-environment).
 
@@ -37,13 +37,15 @@ The downloads of a day before `bell` marked them do not show which were of CI. W
 
 3 is both the mean and the median of the downloads on such a day, over the packages that no CI of rattlebell itself installs.
 
+The numbers with CI count every download of such a day. So the two weekly numbers of a package can lie far apart while the 7 days still include a day before the mark.
+
 ## The numbers
 
 Days are UTC days. The weekly number counts the current UTC day and the six days before it.
 
-- The page of a package shows the weekly number with a line of the last 52 weeks. Each point is a week of 7 days, the last ending today.
-- The version list on the page of a package shows the downloads of each version over the same 7 days.
-- The package list shows the weekly number of each package.
+- The page of a package shows the weekly number without CI, the one with CI small beside it, and a line of the last 52 weeks without CI. Each point is a week of 7 days, the last ending today.
+- The version list on the page of a package shows the downloads of each version over the same 7 days, without CI and with it.
+- The lists of packages show both weekly numbers of each package. A ranking by downloads goes by the one without CI.
 - The home page shows the downloads of all packages without CI since the count began, and below them the total with CI. The downloads of a version that was unpublished later stay in both.
 
 ## How fresh they are
@@ -58,4 +60,4 @@ The logs are best effort, so a number can run slightly short. The count never sa
 https://rattlebell.com/packages/<name>/downloads.svg
 ```
 
-This address answers an SVG image with the weekly number of a package, for a README. `<name>` is the crate name, such as `serde` or `acme__file_path` for `@acme/file_path`; see [Package names](/docs/package-names). The page of each package shows the Markdown line that embeds the badge. The image is cached for 5 minutes.
+This address answers an SVG image with the weekly number of a package without CI, for a README. `<name>` is the crate name, such as `serde` or `acme__file_path` for `@acme/file_path`; see [Package names](/docs/package-names). The page of each package shows the Markdown line that embeds the badge. The image is cached for 5 minutes.

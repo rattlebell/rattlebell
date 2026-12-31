@@ -43,6 +43,7 @@ describe('listStarredPackages', () =>
       starCount: 3,
       updatedAt: '2026-01-01T00:00:00.000Z',
       weeklyDownloads: 42,
+      totalWeeklyDownloads: 512,
     };
     const listingWithStarTime = { ...listing, starredAt: '2026-01-02T00:00:00.000Z' };
     const page = { packages: [listingWithStarTime], nextCursor: 'page-2' };
