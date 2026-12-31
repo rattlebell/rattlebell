@@ -17,7 +17,11 @@ import { getSpecError } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildSpecPackageDocument } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { serveSpecMemberScopes } from '../testing/private-packages.ts';
+import {
+  listSpecPublicRequests,
+  serveSpecMemberScopes,
+  serveSpecPrivateDocument,
+} from '../testing/private-packages.ts';
 import {
   advisoryChangeCommand,
   advisoryFileCommand,
@@ -313,6 +317,18 @@ File it? [y/N]`]);
 
     expect(await runSpecFile({ yes: true, texts: { affected: '>=1.4.0 <1.4.2' } })).toMatchObject({ success: true });
   });
+
+  it('refuses a private package, which has no advisories, and names it to no public route', async () =>
+  {
+    serveSpecMemberScopes(['acme']);
+    serveSpecPrivateDocument('acme__file_path');
+
+    expect(getSpecError(await runSpecFile({ yes: true }))).toMatchObject({
+      code: 'invalid-request',
+      message: expect.stringContaining('@acme/file_path is a private package') as unknown,
+    });
+    expect(listSpecPublicRequests('acme__file_path')).toEqual([]);
+  });
 });
 
 describe('bell advisory change', () =>
@@ -394,11 +410,11 @@ describe('bell advisory withdraw', () =>
 
 describe('bell advisory ls', () =>
 {
-  const runSpecLs = (): ReturnType<typeof advisoryLsCommand.run> =>
+  const runSpecLs = (token: string | null = null): ReturnType<typeof advisoryLsCommand.run> =>
   {
     return advisoryLsCommand.run(
       { options: {}, positionals: ['@acme/file_path'] },
-      buildFakeRegistrySpecContext({}).context,
+      buildFakeRegistrySpecContext({ token: token }).context,
     );
   };
 
@@ -430,6 +446,18 @@ describe('bell advisory ls', () =>
       message: `The registry ${SPEC_REGISTRY_URL} serves no advisories yet.`,
       fix: REGISTRY_FIX,
     });
+  });
+
+  it('says that a private package has none, and names it to no public route', async () =>
+  {
+    serveSpecMemberScopes(['acme']);
+    serveSpecPrivateDocument('acme__file_path');
+
+    expect(getSpecError(await runSpecLs('bell_cli_secret'))).toMatchObject({
+      code: 'invalid-request',
+      message: expect.stringContaining('A private package has no advisories') as unknown,
+    });
+    expect(listSpecPublicRequests('acme__file_path')).toEqual([]);
   });
 
   it('lists each advisory with when it was withdrawn, in both forms', () =>

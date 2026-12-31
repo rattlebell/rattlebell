@@ -592,9 +592,9 @@ export const findPrivatePackageRefusal = (manifest: ProjectManifest): BellError 
   return {
     code: 'private-package-refused',
     message:
-      `${shown} is private: its ${MANIFEST_FILE_NAME} says "private": true, and a private package is never published.`,
+      `The ${MANIFEST_FILE_NAME} of ${shown} says "private": true, which marks a package that is never published.`,
     fix:
-      `If ${shown} is an application, publish nothing from its folder. If ${shown} is meant for the registry, remove "private": true from its ${MANIFEST_FILE_NAME}, then run \`bell publish\` again.`,
+      `If ${shown} is an application, publish nothing from its folder. If ${shown} is meant for the registry, remove "private": true from its ${MANIFEST_FILE_NAME}, then run \`bell publish\` again, with \`--private\` where only the members of its scope may read it.`,
   };
 };
 

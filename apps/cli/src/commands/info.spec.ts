@@ -68,8 +68,8 @@ const DOWNLOADS_URL = 'https://r.test/api/v1/packages/acme__file_path/downloads'
 // The version of the document at the time of the specs, which is the time it was published.
 const youngVersion = { version: '1.2.3', comesOfAgeAt: '2026-01-04T00:00:00.000Z', remainingMs: 259_200_000 };
 
-// A context whose run read that every package lives there.
-const withSpecVisibility = (context: CommandContext, visibility: PackageVisibility): CommandContext =>
+// A context whose run read that every package lives there; null for one that read nothing, as offline.
+const withSpecVisibility = (context: CommandContext, visibility: PackageVisibility | null): CommandContext =>
 {
   return { ...context, registryReading: { ...context.registryReading, findVisibility: () => visibility } };
 };
@@ -239,7 +239,7 @@ describe('bell info', () =>
     });
     const info = getSpecValue(
       await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
-        ...spec.context,
+        ...withSpecVisibility(spec.context, null),
         offline: { getOldestLoadTime: () => null },
       }),
     );
