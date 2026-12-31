@@ -11,7 +11,7 @@ import {
 } from '@rattlebell/contract/limits';
 import type { DirectDependency, ProjectManifest, PublishedManifest } from '@rattlebell/contract/manifest';
 import {
-  findPublishedRange,
+  findDeclaredRange,
   getDirectDependencies,
   MANIFEST_FILE_NAME,
   projectManifestSchema,
@@ -617,7 +617,7 @@ const findDependencySourceRefusal = (manifest: ProjectManifest): BellError | nul
     return typeof dependency === 'string' ? [] : [{ name: name, dependency: dependency }];
   });
   // A pack replaces each source that names a range, so the author has to add one to the others alone.
-  const withoutRange = sourced.filter(({ dependency }) => findPublishedRange(dependency) === null);
+  const withoutRange = sourced.filter(({ dependency }) => findDeclaredRange(dependency) === null);
   const refused = withoutRange.length === 0 ? sourced : withoutRange;
   const [first] = refused;
 
@@ -684,12 +684,9 @@ export const parsePublishedManifestText = (text: string): BellResult<PublishedMa
 
 const publishedManifestKeys = new Set(Object.keys(publishedManifestSchema.shape));
 
-// The text a pack carries as rattlebell.json: each dependency of a path or of a git repository becomes the range it
-// names, and each key only the project form knows, such as "private": false, goes, since older bell versions refuse a
-// key they do not know. The entries of "unsafeDependencies" move after those of "dependencies", since a waiver is a
-// decision of the project that builds, and each project that installs the package decides its own. A file with neither
-// such a dependency nor a project-only key comes back byte for byte, so its tarball keeps its bytes and its integrity;
-// so does a private one and one with a dependency that names no range, which the reading refuses.
+// The text a pack carries as rattlebell.json, in the published form alone, since older bell versions refuse any other
+// key. A waiver is a decision of the project that builds, so its entry becomes a plain dependency. A file with nothing to
+// change keeps its bytes, and with them the integrity of its tarball, and so does one parsePublishedManifestText refuses.
 const preparePublishedManifestText = (fileText: string, json: unknown): string =>
 {
   const local = projectManifestSchema.safeParse(json);
@@ -700,7 +697,7 @@ const preparePublishedManifestText = (fileText: string, json: unknown): string =
   }
 
   const dependencyEntries = listPackageEntries(getDirectDependencies(local.data));
-  const rangeEntries = dependencyEntries.map(([name, dependency]) => [name, findPublishedRange(dependency)] as const);
+  const rangeEntries = dependencyEntries.map(([name, dependency]) => [name, findDeclaredRange(dependency)] as const);
   const hasSourcedDependency = dependencyEntries.some(([, dependency]) => typeof dependency !== 'string');
   const hasProjectOnlyKey = Object.keys(json).some((key) => !publishedManifestKeys.has(key));
 

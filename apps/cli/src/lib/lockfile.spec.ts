@@ -18,6 +18,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
 
+import { lockToolchains } from '../resolve/toolchain-lock.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -61,13 +62,15 @@ const validateFittingProjectWith = (params: {
 }): string | null =>
 {
   const locals = params.locals ?? fittingLocals;
+  const graph = lockfileFormat2Schema.parse({
+    formatVersion: 2,
+    overrides: params.lockedOverrides,
+    packages: params.packages ?? fittingPackages,
+  });
   const error = validateFrozenLockfile({
-    lockfile: lockfileFormat2Schema.parse({
-      formatVersion: params.macToolchain === undefined ? 2 : 3,
-      toolchain: params.toolchain,
-      macToolchain: params.macToolchain,
-      overrides: params.lockedOverrides,
-      packages: params.packages ?? fittingPackages,
+    lockfile: lockToolchains(graph, {
+      toolchain: params.toolchain ?? null,
+      macToolchain: params.macToolchain ?? null,
     }),
     rootManifest: params.rootManifest ?? rootManifest,
     locals: Object.fromEntries(Object.entries(locals).map(([name, local]) => [packageNameSchema.parse(name), local])),

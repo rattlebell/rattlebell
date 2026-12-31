@@ -2,12 +2,12 @@ import parseSpdxExpression from 'spdx-expression-parse';
 import { z } from 'zod';
 
 import type { BellError } from './errors.ts';
-import type { Feature } from './feature-support.ts';
+import type { ManifestFeature } from './feature-support.ts';
 import type { PackageName } from './names.ts';
 import type { PlannedKey } from './planned-forms.ts';
 import type { Range, Version } from './versions.ts';
 
-import { capabilitySchema } from './capabilities.ts';
+import { capabilitySchema } from './capability-names.ts';
 import { compilerCommitSchema, compilerPinSchema, parseCompilerPin } from './compilers.ts';
 import { featureSupport } from './feature-support.ts';
 import { formatChoices } from './format-choices.ts';
@@ -71,57 +71,51 @@ const rangeOrPathSchema = z.union([rangeSchema, pathDependencySchema], {
   error: 'neither a range, such as "^2.1.0", nor a path, such as { "path": "../foo" }',
 });
 
-const gitRepositoryField = gitRepositoryUrlSchema.meta({
-  description:
-    'The `git` is the URL of the git repository that holds the package, over `https://` or `ssh://`, and never with a password.',
-  examples: ['https://github.com/acme/strings', 'ssh://git@github.com/acme/strings.git'],
-});
-
-const gitPackageFields = {
-  folder: packagePathSchema.optional().meta({
-    description:
-      'The `folder` is the folder of the package in the repository. Leave it out for a package at the root of its repository.',
-    examples: ['crates/strings'],
-  }),
-  version: rangeSchema.optional().meta({
-    description:
-      'The `version` is a range the package in the repository must satisfy, which `bell publish` publishes in place of the repository. A publish refuses a git dependency without a `version`.',
-    examples: ['^2.1.0'],
-  }),
+const buildGitDependencySchema = <TReference extends z.core.$ZodLooseShape>(reference: TReference) =>
+{
+  return z.strictObject({
+    git: gitRepositoryUrlSchema.meta({
+      description:
+        'The `git` is the URL of the git repository that holds the package, over `https://` or `ssh://`, and never with a password.',
+      examples: ['https://github.com/acme/strings', 'ssh://git@github.com/acme/strings.git'],
+    }),
+    ...reference,
+    folder: packagePathSchema.optional().meta({
+      description:
+        'The `folder` is the folder of the package in the repository. Leave it out for a package at the root of its repository.',
+      examples: ['crates/strings'],
+    }),
+    version: rangeSchema.optional().meta({
+      description:
+        'The `version` is a range the package in the repository must satisfy, which `bell publish` publishes in place of the repository. A publish refuses a git dependency without a `version`.',
+      examples: ['^2.1.0'],
+    }),
+  });
 };
 
 // Exactly one of a tag, a branch, and a commit. Without any, the default branch of the repository would count, which its
 // owner can change with no trace in the manifest.
-const gitDependencySchema = z.union([
-  z.strictObject({
-    git: gitRepositoryField,
+const rangeOrGitSchema = z.union([
+  rangeSchema,
+  buildGitDependencySchema({
     tag: gitRefNameSchema.meta({
       description: 'The `tag` is the tag whose commit the project builds with.',
       examples: ['v2.1.0'],
     }),
-    ...gitPackageFields,
   }),
-  z.strictObject({
-    git: gitRepositoryField,
+  buildGitDependencySchema({
     branch: gitRefNameSchema.meta({
       description: 'The `branch` is the branch the project follows. The lockfile holds the commit it builds with.',
       examples: ['main'],
     }),
-    ...gitPackageFields,
   }),
-  z.strictObject({
-    git: gitRepositoryField,
+  buildGitDependencySchema({
     commit: gitObjectIdSchema.meta({
       description: 'The `commit` is the full id of the commit the project builds with.',
       examples: ['0123456789abcdef0123456789abcdef01234567'],
     }),
-    ...gitPackageFields,
   }),
-]);
-
-export type GitDependency = z.infer<typeof gitDependencySchema>;
-
-const rangeOrGitSchema = z.union([rangeSchema, ...gitDependencySchema.options], {
+], {
   error:
     'neither a range, such as "^2.1.0", nor a git repository with one of "tag", "branch", and "commit", such as { "git": "https://github.com/acme/strings", "tag": "v2.1.0" }',
 });
@@ -241,22 +235,21 @@ const devDependenciesSchema = z.record(packageNameSchema, rangeOrPathSchema).def
   examples: [{ text_utf8: '^2.1.0', acme__samples: { path: '../samples' } }],
 });
 
-// Only the entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A
-// pack moves them into dependencies.
-const unsafeDependenciesSchema = chooseForm(featureSupport.gitDependencies, {
-  supported: z.record(packageNameSchema, rangeOrGitSchema).default({}).meta({
-    description:
-      'The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is either a semver range of the registry, such as `"^2.1.0"`, or a git repository, such as `{ "git": "https://github.com/acme/strings", "tag": "v2.1.0" }`, never a path.',
-    examples: [{
+const unsafeDependencyForm = chooseForm(featureSupport.gitDependencies, {
+  supported: {
+    schema: rangeOrGitSchema,
+    text:
+      'either a semver range of the registry, such as `"^2.1.0"`, or a git repository, such as `{ "git": "https://github.com/acme/strings", "tag": "v2.1.0" }`',
+    example: {
       text_utf8: '^2.1.0',
       acme__strings: { git: 'https://github.com/acme/strings', tag: 'v2.1.0', version: '^2.1.0' },
-    }],
-  }),
-  unsupported: z.record(packageNameSchema, rangeSchema).default({}).meta({
-    description:
-      'The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path.',
-    examples: [{ text_utf8: '^2.1.0' }],
-  }),
+    },
+  },
+  unsupported: {
+    schema: rangeSchema,
+    text: 'a semver range of the registry, such as `"^2.1.0"`',
+    example: { text_utf8: '^2.1.0' },
+  },
 });
 
 const dependencyListsSchema = z.strictObject({
@@ -269,7 +262,13 @@ const dependencyListsSchema = z.strictObject({
     supported: { devDependencies: devDependenciesSchema },
     unsupported: {},
   }),
-  unsafeDependencies: unsafeDependenciesSchema,
+  // Only the entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A
+  // pack moves them into dependencies.
+  unsafeDependencies: z.record(packageNameSchema, unsafeDependencyForm.schema).default({}).meta({
+    description:
+      `The dependencies the project builds with although the platform has not accepted them, or not with the pinned \`rattle\`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is ${unsafeDependencyForm.text}, never a path.`,
+    examples: [unsafeDependencyForm.example],
+  }),
   // The entries of the root manifest count alone here too, and a project that holds one is not packed.
   failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}).meta({
     description:
@@ -399,7 +398,7 @@ export const findManifestPinError = (params: {
 };
 
 // The places of the keys whose feature this bell may not act on yet, which chooseForm leaves out of the schemas above.
-const plannedManifestKeys: Record<Exclude<Feature, 'capabilityLock'>, PlannedKey> = {
+const plannedManifestKeys: Record<ManifestFeature, PlannedKey> = {
   devDependencies: { isSupported: featureSupport.devDependencies, holder: null, key: 'devDependencies' },
   gitDependencies: { isSupported: featureSupport.gitDependencies, holder: 'unsafeDependencies', key: 'git' },
   trustBudget: { isSupported: featureSupport.trustBudget, holder: null, key: 'trustBudget' },
@@ -443,9 +442,8 @@ export const getDirectDependencies = (manifest: ManifestDependencyLists): Record
   };
 };
 
-// The range a published manifest names for the dependency; null for one from another source than the registry that names
-// none beside it.
-export const findPublishedRange = (dependency: DirectDependency): Range | null =>
+// null for a dependency from another source than the registry that names no range beside it.
+export const findDeclaredRange = (dependency: DirectDependency): Range | null =>
 {
   return typeof dependency === 'string' ? dependency : dependency.version ?? null;
 };

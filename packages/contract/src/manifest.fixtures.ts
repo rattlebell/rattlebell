@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-import type { Feature } from './feature-support.ts';
+import type { ManifestFeature } from './feature-support.ts';
 import type { ProjectManifest } from './manifest.ts';
 
 import {
@@ -26,7 +26,7 @@ export const buildSpecProjectManifest = (name: string, fields: SpecProjectManife
 };
 
 type PlannedManifestForm = {
-  feature: Exclude<Feature, 'capabilityLock'>;
+  feature: ManifestFeature;
   // How the refusal names the form while bell does not act on it.
   keyText: string;
   fields: Record<string, unknown>;
@@ -50,7 +50,7 @@ export const plannedManifestForms: PlannedManifestForm[] = [
   },
 ];
 
-const supportByFeature: Record<Feature, boolean> = featureSupport;
+const supportByFeature: Record<ManifestFeature, boolean> = featureSupport;
 
 export const unsupportedManifestForms = plannedManifestForms.filter(({ feature }) => !supportByFeature[feature]);
 
@@ -177,6 +177,7 @@ export const gitRefNameTexts = {
     '-main',
     '--upload-pack=true',
     '@',
+    'HEAD',
     '.main',
     'release/.main',
     'v1..v2',

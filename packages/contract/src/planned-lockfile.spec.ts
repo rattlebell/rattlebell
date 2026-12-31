@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Feature } from './feature-support.ts';
+import type { LockfileFeature } from './feature-support.ts';
 
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { SPEC_BUILD_ARCHIVE, SPEC_COMPILER_INTEGRITY } from './listed-toolchains.fixtures.ts';
-import { gitRefNameTexts, gitRepositoryUrlTexts } from './manifest.fixtures.ts';
 import { packageNameSchema } from './names.ts';
 import { UPDATE_FIX } from './site.ts';
 
 // lockfile.ts as a bell has it that acts on these of the features a lockfile knows.
-const loadLockfileModule = (support: Pick<Record<Feature, boolean>, 'gitDependencies' | 'capabilityLock'>) =>
+const loadLockfileModule = (support: Record<LockfileFeature, boolean>) =>
 {
   vi.resetModules();
   vi.doMock('./feature-support.ts', () =>
@@ -165,6 +164,8 @@ describe('lockfileFormat2Schema with every planned form', () =>
       case: 'format 4 with a toolchain for a Mac alone',
       document: { formatVersion: 4, packages: {}, macToolchain: macToolchain },
     },
+    { case: 'a repository over http', document: buildGitDocument({ git: 'http://github.com/acme/strings' }) },
+    { case: 'a tag that reads as an option', document: buildGitDocument({ reference: { tag: '-main' } }) },
     { case: 'a short commit', document: buildGitDocument({ commit: COMMIT.slice(0, 7) }) },
     { case: 'a git package without its commit', document: buildGitDocument({ commit: undefined }) },
     { case: 'a git package without its integrity', document: buildGitDocument({ integrity: undefined }) },
@@ -188,18 +189,6 @@ describe('lockfileFormat2Schema with every planned form', () =>
     },
   ])('refuses $case', ({ document }) =>
   {
-    expect(bellWithBoth.lockfileFormat2Schema.safeParse(document).success).toBe(false);
-  });
-
-  it.each(gitRepositoryUrlTexts.refused)('refuses a git package from %j', (url) =>
-  {
-    expect(bellWithBoth.lockfileFormat2Schema.safeParse(buildGitDocument({ git: url })).success).toBe(false);
-  });
-
-  it.each(gitRefNameTexts.refused)('refuses a git package of the tag %j', (tag) =>
-  {
-    const document = buildGitDocument({ reference: { tag: tag } });
-
     expect(bellWithBoth.lockfileFormat2Schema.safeParse(document).success).toBe(false);
   });
 });
