@@ -46,6 +46,7 @@ import type { ProjectGraph, ProjectGraphSearch, ResolutionInputs } from './resol
 
 import { collectNamesLeadingTo, findLockedVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { findYoungCall, listFixSteps } from './held-fix.ts';
+import { loadAnsweredLockedVersions } from './load-documents.ts';
 import { listLockedYoungFixes } from './locked-versions.ts';
 import { buildHeldBackWaiver, listExcludingRequirements } from './resolution-errors.ts';
 import { searchNeededReleaseAgeExclusions, searchProjectGraph } from './resolve.ts';
@@ -968,12 +969,10 @@ const loadHeldFixes = async (params: {
 
 const loadPlannedYoungFixes = async (fix: AdvisoryFixParams, lockfile: LockfileFormat2): Promise<YoungFix[]> =>
 {
-  const locked = await Promise.all(
-    listLockedRegistryVersions(lockfile).map(async (version) =>
-    {
-      return { ...version, document: await fix.loadDocument(version.name) };
-    }),
-  );
+  const locked = await loadAnsweredLockedVersions({
+    loadDocument: fix.loadDocument,
+    versions: listLockedRegistryVersions(lockfile),
+  });
 
   return listLockedYoungFixes({ locked: locked, root: fix.root, lockfile: lockfile, now: fix.now });
 };

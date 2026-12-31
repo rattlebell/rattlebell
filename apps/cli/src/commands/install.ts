@@ -46,6 +46,7 @@ import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { buildLockedVersionReport, listUnansweredPackages } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
@@ -367,20 +368,6 @@ export const planResolvedInstall = async (params: {
       waitingFixes: resolution.value.waitingFixes,
     },
   };
-};
-
-// Each version with the document of its package, or why that did not load.
-export const loadAnsweredLockedVersions = async (params: {
-  loadDocument: LoadDocument;
-  versions: LockedRegistryVersion[];
-}): Promise<AnsweredLockedVersion[]> =>
-{
-  return Promise.all(
-    params.versions.map(async (locked): Promise<AnsweredLockedVersion> =>
-    {
-      return { ...locked, document: await params.loadDocument(locked.name) };
-    }),
-  );
 };
 
 type CheckedLockedVersions = {

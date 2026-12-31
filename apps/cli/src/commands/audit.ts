@@ -47,9 +47,10 @@ import {
 } from '../output/install-report.ts';
 import { buildPackageText } from '../output/locked-package.ts';
 import { formatFixStep, formatFixWait } from '../resolve/held-fix.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { buildAdvisoryReport, listLockedVersionFindings, listLockedYoungFixes } from '../resolve/locked-versions.ts';
 import { emptyAuditFix, installAdvisoryFix, listAuditFixBlocks, loadAdvisoryFix } from './audit-fix.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 // When a version no advisory reaches installs, what it waits for, and how to take it before. The fields keep their

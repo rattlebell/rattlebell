@@ -13,9 +13,9 @@ import { emptyLockfile } from '../lib/lockfile.ts';
 import { formatCapabilityNotice } from '../output/capability-blocks.ts';
 import { buildCapabilityReview, emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { listLockedSources, listVersionsToRead } from '../resolve/capabilities/locked-sources.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
 import { loadLockedReadings } from '../toolchain/capability-readings.ts';
-import { loadAnsweredLockedVersions } from './install.ts';
 
 // For all readings of one change together, so no install waits for the compiler longer.
 const READING_TIMEOUT_SECONDS = 20;

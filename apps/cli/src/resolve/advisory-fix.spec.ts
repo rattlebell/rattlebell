@@ -37,6 +37,7 @@ import {
 } from '../testing/resolver-world.ts';
 import { planAdvisoryFix } from './advisory-fix.ts';
 import { listHeldFixTexts } from './held-fix.ts';
+import { loadAnsweredLockedVersions } from './load-documents.ts';
 import { buildAdvisoryReport } from './locked-versions.ts';
 import { resolveDependencies } from './resolve.ts';
 
@@ -121,15 +122,11 @@ const loadPlan = async (fixture: FixFixture): Promise<BellResult<AdvisoryFix>> =
     toolchains: fixture.toolchains ?? {},
   });
   const loadDocument = buildSpecDocumentLoader(documents.filter(({ name }) => name !== fixture.failingName));
-  const report = buildAdvisoryReport(
-    await Promise.all(
-      listLockedRegistryVersions(lockfile).map(async (locked) =>
-      {
-        return { ...locked, document: await loadDocument(locked.name) };
-      }),
-    ),
-    fixture.registry ?? null,
-  );
+  const locked = await loadAnsweredLockedVersions({
+    loadDocument: loadDocument,
+    versions: listLockedRegistryVersions(lockfile),
+  });
+  const report = buildAdvisoryReport(locked, fixture.registry ?? null);
 
   return await planAdvisoryFix({
     root: buildSpecProjectManifest('app', fixture.project),

@@ -49,8 +49,9 @@ import {
   toStepCommand,
 } from '../output/blocks.ts';
 import { listDeprecatedBlocks } from '../output/install-report.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listDeprecatedVersions } from '../resolve/locked-versions.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions, planResolvedInstall } from './install.ts';
+import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
