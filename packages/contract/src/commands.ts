@@ -1,6 +1,7 @@
 import { advisorySeverities, advisorySeverityChoices } from './advisories.ts';
 import { compilerTargets } from './compiler-targets.ts';
 import { formatChoices } from './format-choices.ts';
+import { functionSearchScopes } from './function-search.ts';
 import { packageRankingChoices, packageRankings } from './package-search.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
@@ -1454,6 +1455,45 @@ export const commandCatalogue = {
     guide: findingPackagesGuide,
     note:
       'A package matches when each word is the start of one of its words, such as pars of parser. Without a word or --sort it lists every package by name.',
+  },
+  functions: {
+    group: 'registry',
+    alias: null,
+    summary: 'Search the registry for functions by their contracts, names, and types, the closest match first.',
+    usage: 'bell functions [<word>...] [--takes <type>] [--returns <type>] [--within <scope>] [--all]',
+    options: {
+      takes: {
+        type: 'string',
+        default: null,
+        valueName: 'type',
+        description:
+          'Find the functions with a parameter of the type, in quotes and without its modules, such as "&[_]". _ stands for any type, and nothing behind it counts.',
+      },
+      returns: {
+        type: 'string',
+        default: null,
+        valueName: 'type',
+        description:
+          'Find the functions with a result of the type, such as "Option<usize>", read as --takes reads one.',
+      },
+      within: {
+        type: 'string',
+        default: null,
+        valueName: 'scope',
+        choices: functionSearchScopes,
+        description:
+          'Where the words have to stand: anywhere in the function, or with clause all of them in one clause of its contract. Default: function.',
+      },
+      all: {
+        type: 'boolean',
+        default: false,
+        description: 'Follow every page the registry offers. Each page counts as one search.',
+      },
+    },
+    allowPositionals: true,
+    guide: findingPackagesGuide,
+    note:
+      'A function matches when each word is the start of a name in it or of a part of one, such as sorted of is_sorted. The search compares texts and decides nothing about what a contract implies.',
   },
   info: {
     group: 'registry',

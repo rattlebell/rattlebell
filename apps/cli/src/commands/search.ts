@@ -15,13 +15,14 @@ import {
   toPackageSearchText,
 } from '@rattlebell/contract/package-search';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
-import { formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
+import { buildLatestVersionRefusal } from '../lib/latest-version-refusal.ts';
+import { loadOffsetPages } from '../lib/offset-pages.ts';
 import { buildAside, buildNote } from '../output/blocks.ts';
 
 type RegistryListing = PackageListing | DatedPackageListing;
@@ -79,50 +80,35 @@ const listPackages = async (registry: RegistryClient, params: {
     return loadPage(null);
   }
 
-  const route = ranking === null ? searchRoutes.findPackages : searchRoutes.rankPackages;
-  const similarPackages: PackageListing[] = [];
-  const packages = await loadEveryCursorPage({
-    loadPage: async (cursor) =>
-    {
-      const page = await loadPage(cursor);
-
-      if (!page.success || byName)
-      {
-        return page;
-      }
-
-      const next = route.request.shape.cursor.safeParse(page.value.nextCursor);
-
-      if (!next.success || (next.data !== null && next.data <= Number(cursor)))
-      {
-        return {
-          success: false,
-          error: {
-            code: 'internal',
-            message: 'The registry gave no usable cursor for the next page of the search.',
-            fix: ranking === null
-              ? 'Narrow the search with another word or run it without --all.'
-              : 'Run the ranking again without --all.',
-          },
-        };
-      }
-
-      if (cursor === null && page.value.similarPackages !== undefined)
-      {
-        similarPackages.push(...page.value.similarPackages);
-      }
-
-      return page;
-    },
-    pickItems: (page) => page.packages,
-  });
-
-  if (!packages.success)
+  if (byName)
   {
-    return packages;
+    const packages = await loadEveryCursorPage({ loadPage: loadPage, pickItems: (page) => page.packages });
+
+    return packages.success ? { success: true, value: { packages: packages.value, nextCursor: null } } : packages;
   }
 
-  return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: similarPackages } };
+  const route = ranking === null ? searchRoutes.findPackages : searchRoutes.rankPackages;
+  const pages = await loadOffsetPages({
+    loadPage: loadPage,
+    cursorSchema: route.request.shape.cursor,
+    fix: ranking === null
+      ? 'Narrow the search with another word or run it without --all.'
+      : 'Run the ranking again without --all.',
+  });
+
+  if (!pages.success)
+  {
+    return pages;
+  }
+
+  return {
+    success: true,
+    value: {
+      packages: pages.value.flatMap((page) => page.packages),
+      nextCursor: null,
+      similarPackages: pages.value[0]?.similarPackages ?? [],
+    },
+  };
 };
 
 const toSearchListing = (listing: RegistryListing): SearchListing =>
@@ -156,16 +142,11 @@ const buildVersionCell = (listing: SearchListing): RichText =>
     return buildAside('no version to add');
   }
 
-  if (listing.latestVersionCheckState !== 'refused')
-  {
-    return listing.latestVersion;
-  }
+  const refusal = buildLatestVersionRefusal(listing.latestVersionCheckState);
 
-  // bell add takes such a version only with --allow-failed-proof.
-  return [
-    { role: 'content', text: `${listing.latestVersion} ` },
-    { role: 'broken', text: `(${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})` },
-  ];
+  return refusal === null
+    ? listing.latestVersion
+    : [{ role: 'content', text: `${listing.latestVersion} ` }, refusal];
 };
 
 const hasScore = (listing: SearchListing): boolean =>

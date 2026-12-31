@@ -4,7 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { buildSpecFoundFunction } from '@rattlebell/contract/function-search.fixtures';
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import type { CommandContext, ProtocolHost } from '../command.ts';
@@ -160,6 +161,7 @@ describe('mcpCommand', () =>
       lint: { group: 'contract' },
       measure_strength: { timeoutSeconds: 30 },
       list_mutations: { kinds: ['comparison'] },
+      search_functions: { query: 'sorted', takes: '&mut Vec<_>' },
       why_package: { package: 'geometry' },
       get_capabilities: { package: 'geometry' },
       audit: { package: 'geometry' },
@@ -168,6 +170,9 @@ describe('mcpCommand', () =>
     const session = await openSpecSession();
 
     serveSpecTestingPackage('circles');
+    fakeRegistry.answerRoute('GET /api/v1/function-search', [
+      buildJsonAnswer(200, { functions: [buildSpecFoundFunction()], isPartial: false, nextCursor: null }),
+    ]);
 
     expect(Object.keys(inputs)).toEqual(tools.map((tool) => tool.name));
     expect(session.instructions).toBe(serverInstructions);

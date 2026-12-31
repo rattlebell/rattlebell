@@ -1,8 +1,17 @@
 import { z } from 'zod';
 
+import { contractsDocumentSchema, findingStatementSchema } from '../contracts-document.ts';
+import {
+  functionSearchScopeChoices,
+  functionSearchScopes,
+  functionSearchTextSchema,
+  functionTypeTextSchema,
+} from '../function-search.ts';
 import { keywordQuerySchema } from '../keywords.ts';
-import { PACKAGE_RANKING_OFFSET_MAX, PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
+import { buildKnownListSchema } from '../known-values.ts';
+import { FUNCTION_SEARCH_OFFSET_MAX, PACKAGE_RANKING_OFFSET_MAX, PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
 import { packageRankings, packageSearchTextSchema } from '../package-search.ts';
+import { versionSchema } from '../versions.ts';
 import { buildOffsetCursorSchema } from './offset-cursor.ts';
 import { datedPackageListingSchema, packageListingPageSchema, packageListingSchema } from './packages.ts';
 
@@ -30,6 +39,71 @@ const packageRankingPageSchema = z.object({
 });
 
 export type PackageRankingPage = z.infer<typeof packageRankingPageSchema>;
+
+const documentFunctionSchema = contractsDocumentSchema.shape.functions.element;
+
+export const foundClauseSchema = documentFunctionSchema.shape.clauses.element.pick({
+  keyword: true,
+  name: true,
+  text: true,
+});
+
+export type FoundClause = z.infer<typeof foundClauseSchema>;
+
+const statedContractShape = {
+  clauseCount: z.number().int().positive(),
+  // The ones that hold the most words of the query first, then in the order of the source, at most
+  // FOUND_CLAUSE_MAX_COUNT.
+  clauses: z.array(foundClauseSchema),
+};
+
+const foundContractSchema = z.discriminatedUnion('standing', [
+  // The function states no clause.
+  z.object({ standing: z.literal('none') }),
+  // Rattle proved every clause.
+  z.object({ standing: z.literal('proved'), ...statedContractShape }),
+  // It stands in a trait. Rattle proves the clauses for each implementation, and the document does not say whether the
+  // trait gives the function a body.
+  z.object({ standing: z.literal('declared'), ...statedContractShape }),
+  // Its body is of another language, so a proof takes its clauses on trust.
+  z.object({ standing: z.literal('on-trust'), ...statedContractShape }),
+]);
+
+export type FoundContract = z.infer<typeof foundContractSchema>;
+
+// Every text comes from a package, and a long one is cut and ends in an ellipsis.
+export const foundFunctionSchema = documentFunctionSchema.pick({
+  compilerPath: true,
+  path: true,
+  name: true,
+  place: true,
+  signature: true,
+  docComment: true,
+  isComplete: true,
+}).extend({
+  package: packageListingSchema.pick({ name: true, latestVersion: true, latestVersionCheckState: true }).extend({
+    isLatestVersionDeprecated: z.boolean(),
+  }),
+  // The one the function is of: the newest that can be installed and has a contracts document. It is older than
+  // latestVersion until the registry has read the contracts of that one.
+  version: versionSchema,
+  contract: foundContractSchema,
+  // The claims Rattle decided, without a counterexample, which the contracts document holds, and as there without the
+  // ones whose claim or state this reader does not know.
+  findings: buildKnownListSchema({ entry: findingStatementSchema, marker: findingStatementSchema }),
+});
+
+export type FoundFunction = z.infer<typeof foundFunctionSchema>;
+
+const functionSearchPageSchema = z.object({
+  // The best match first, at most FUNCTION_SEARCH_PAGE_SIZE.
+  functions: z.array(foundFunctionSchema),
+  // Whether something asked for stands in more places than one search reads, so a match can be missing.
+  isPartial: z.boolean(),
+  nextCursor: z.string().nullable(),
+});
+
+export type FunctionSearchPage = z.infer<typeof functionSearchPageSchema>;
 
 export const searchRoutes = {
   // The packages in which every word of the query starts a word of the name, a keyword, the owner, or a word of the
@@ -63,5 +137,28 @@ export const searchRoutes = {
       cursor: buildOffsetCursorSchema(PACKAGE_RANKING_OFFSET_MAX).nullable().default(null),
     }),
     response: packageRankingPageSchema,
+  },
+  // The functions of the public packages that hold every word of the query in the contract, the name, the signature, or
+  // the documentation comment, and every type asked for in the signature. It compares texts and decides nothing about
+  // what a contract implies.
+  findFunctions: {
+    kind: 'json',
+    method: 'GET',
+    path: '/function-search',
+    accepts: [],
+    maxAgeSeconds: 60,
+    request: z.object({
+      query: functionSearchTextSchema.nullable().default(null),
+      // Of a parameter.
+      takes: functionTypeTextSchema.nullable().default(null),
+      // Of the result.
+      returns: functionTypeTextSchema.nullable().default(null),
+      within: z.enum(functionSearchScopes, `is not ${functionSearchScopeChoices}`).default('function'),
+      cursor: buildOffsetCursorSchema(FUNCTION_SEARCH_OFFSET_MAX).nullable().default(null),
+    }).refine(
+      (request) => request.query !== null || request.takes !== null || request.returns !== null,
+      'asks for neither a word nor a type',
+    ),
+    response: functionSearchPageSchema,
   },
 } satisfies RouteGroup;
