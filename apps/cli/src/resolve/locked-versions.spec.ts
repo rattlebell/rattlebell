@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 
 import type { SpecPackageDocumentDetails, SpecWaivingLists } from '../testing/dependency-commands.ts';
@@ -14,18 +15,22 @@ import {
   specDeprecation,
   specOtherCompiler,
 } from '@rattlebell/contract/package-document.fixtures';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 
 import {
+  buildLockedRegistryPackage,
   buildSpecHttpDocument,
+  buildSpecLockfile,
   buildSpecManifest,
   buildSpecPackageDocument,
+  buildSpecPinnedLockfile,
   emptyLockedVersionReport,
   specJsonDocument,
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIntegrity } from '../testing/package-documents.ts';
+import { buildSpecAgedPackageDocument, buildSpecIntegrity } from '../testing/package-documents.ts';
 import {
   buildAdvisoryReport,
   buildLockedVersionReport,
@@ -65,6 +70,26 @@ const buildAnsweredVersion = (
     integrity: buildSpecIntegrity(name, version),
     document: 'code' in answer ? { success: false, error: answer } : { success: true, value: answer },
   };
+};
+
+// The report of the lockfile that holds these versions, in a project that pins specCompiler or no compiler.
+const reportLockedVersions = (params: {
+  locked: AnsweredLockedVersion[];
+  root: ProjectManifest;
+  isPinned: boolean;
+}): BellResult<LockedVersionReport> =>
+{
+  const packages = Object.fromEntries(
+    params.locked.map(({ name, version }) => [name, buildLockedRegistryPackage(name, version)]),
+  );
+
+  return buildLockedVersionReport({
+    locked: params.locked,
+    root: params.root,
+    lockfile: params.isPinned ? buildSpecPinnedLockfile(packages) : buildSpecLockfile(packages),
+    now: SPEC_NOW,
+    registry: null,
+  });
 };
 
 const buildRefusedHttpError = (reasonText: string): BellError =>
@@ -899,11 +924,10 @@ describe('buildLockedVersionReport', () =>
     },
   ])('$title', (example) =>
   {
-    const report = buildLockedVersionReport({
+    const report = reportLockedVersions({
       locked: example.locked,
       root: buildSpecManifest({}, { unsafeDependencies: example.unsafeDependencies }),
-      compiler: null,
-      registry: null,
+      isPinned: false,
     });
 
     expect(report).toEqual(example.expected);
@@ -913,7 +937,7 @@ describe('buildLockedVersionReport', () =>
   {
     const buildReport = (entryVersion: string): BellResult<LockedVersionReport> =>
     {
-      return buildLockedVersionReport({
+      return reportLockedVersions({
         locked: [
           buildAnsweredVersion(
             'json',
@@ -922,8 +946,7 @@ describe('buildLockedVersionReport', () =>
           ),
         ],
         root: buildSpecManifest({}, { failedProofDependencies: { json: entryVersion } }),
-        compiler: null,
-        registry: null,
+        isPinned: false,
       });
     };
 
@@ -948,7 +971,7 @@ describe('buildLockedVersionReport', () =>
 
   it('lifts no version the platform cannot check for an entry of failedProofDependencies', () =>
   {
-    const report = buildLockedVersionReport({
+    const report = reportLockedVersions({
       locked: [
         buildAnsweredVersion(
           'json',
@@ -957,8 +980,7 @@ describe('buildLockedVersionReport', () =>
         ),
       ],
       root: buildSpecManifest({}, { failedProofDependencies: { json: '1.2.0' } }),
-      compiler: null,
-      registry: null,
+      isPinned: false,
     });
 
     expect(report).toEqual({
@@ -975,7 +997,7 @@ describe('buildLockedVersionReport', () =>
 
   it('reports a waived version another compiler than the one of the project proved with both compilers', () =>
   {
-    const report = buildLockedVersionReport({
+    const report = reportLockedVersions({
       locked: [
         buildAnsweredVersion(
           'json',
@@ -984,8 +1006,7 @@ describe('buildLockedVersionReport', () =>
         ),
       ],
       root: buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } }),
-      compiler: specCompiler,
-      registry: null,
+      isPinned: true,
     });
 
     expect(report).toEqual({
@@ -1019,14 +1040,13 @@ describe('buildLockedVersionReport', () =>
     });
     const buildReport = (jsonVersion: string): BellResult<LockedVersionReport> =>
     {
-      return buildLockedVersionReport({
+      return reportLockedVersions({
         locked: [
           buildAnsweredVersion('http', '1.0.0', httpDocument),
           buildAnsweredVersion('json', jsonVersion, specJsonDocument),
         ],
         root: buildSpecManifest({}),
-        compiler: specCompiler,
-        registry: null,
+        isPinned: true,
       });
     };
 
@@ -1034,6 +1054,48 @@ describe('buildLockedVersionReport', () =>
     expect(buildReport('1.1.0')).toEqual({
       success: false,
       error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+    });
+  });
+
+  it('names each locked version that closes an advisory younger than the minimum release age, as a lock holds it', () =>
+  {
+    const first = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0001' });
+    const second = buildSpecVersionAdvisory({ id: 'RATTLEBELL-2026-0002' });
+    // The second advisory shows that the fix was incomplete, and a nearer version came out after it.
+    const json = buildSpecAgedPackageDocument({
+      name: 'json',
+      now: SPEC_NOW,
+      versions: [
+        { version: '1.0.0', advisories: [first, second] },
+        { version: '1.0.1', hoursAgo: 1 },
+        { version: '1.1.0', hoursAgo: 3, advisories: [second] },
+      ],
+    });
+    const yaml = buildSpecAgedPackageDocument({
+      name: 'yaml',
+      now: SPEC_NOW,
+      versions: [{ version: '0.3.0' }, { version: '0.4.0', hoursAgo: 3 }],
+    });
+
+    expect(reportLockedVersions({
+      locked: [
+        buildAnsweredVersion('csv', '3.0.0', registryFailed),
+        buildAnsweredVersion('json', '1.1.0', json),
+        buildAnsweredVersion('yaml', '0.4.0', yaml),
+      ],
+      root: buildSpecManifest({}, { unsafeDependencies: { csv: '^3.0.0' } }),
+      isPinned: true,
+    })).toMatchObject({
+      success: true,
+      value: {
+        youngFixes: [{
+          name: 'json',
+          version: '1.1.0',
+          publishedAt: '2026-05-31T21:00:00.000Z',
+          ageMs: 10_800_000,
+          closedAdvisories: [first],
+        }],
+      },
     });
   });
 });

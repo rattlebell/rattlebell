@@ -126,7 +126,7 @@ One entry in `unprovedModules` or `axioms` makes the package, and each one above
 
 ### minimumReleaseAgeHours
 
-The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package. Defaults to `72`. The value is an integer from 0 through 2329610472, the largest age whose end still fits a Date for every `publishedAt` the schema accepts, and a larger value is refused as an invalid manifest. See [Dependencies](/docs/dependencies).
+The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package or the version closes a security advisory. Defaults to `72`. The value is an integer from 0 through 2329610472, the largest age whose end still fits a Date for every `publishedAt` the schema accepts, and a larger value is refused as an invalid manifest. See [Minimum release age](/docs/dependencies#minimum-release-age).
 
 ### minimumReleaseAgeExclude
 

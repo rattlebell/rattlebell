@@ -66,6 +66,11 @@ export const isVersionSatisfying = (version: Version, range: Range): boolean =>
   return findNewestSatisfyingVersion([version], range) !== null;
 };
 
+export const isPrerelease = (version: Version): boolean =>
+{
+  return !isVersionSatisfying(version, anyVersionRange);
+};
+
 // Below 0 when left precedes right in semver precedence, so a sort with it lists the oldest version first.
 export const compareVersions = (left: Version, right: Version): number =>
 {

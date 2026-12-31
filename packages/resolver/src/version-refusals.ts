@@ -3,7 +3,12 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName, Scope } from '@rattlebell/contract/names';
-import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type {
+  PackageDocument,
+  PackageVersion,
+  VersionAdvisory,
+  VersionCheckJudgment,
+} from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
@@ -19,10 +24,17 @@ import {
 } from '@rattlebell/contract/names';
 import {
   getVersionCheckJudgment,
+  isVersionAffected,
   isVersionResolvable,
+  listAdvisoriesLeftBehind,
   listCountingCombinations,
 } from '@rattlebell/contract/package-document';
-import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
+import {
+  compareVersions,
+  findNewestVersion,
+  isPrerelease,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
 
 import type { MissingCombination } from './search.ts';
 
@@ -115,6 +127,18 @@ export type YoungVersion = RefusedVersion<VersionRefusalTooYoung> & {
 
 export type YoungVersions = [YoungVersion, ...YoungVersion[]];
 
+// A version younger than the minimum release age that does not wait for it, because it closes an advisory.
+export type YoungFix = {
+  name: PackageName;
+  version: Version;
+  // An ISO time.
+  publishedAt: string;
+  // Of getVersionAgeMs, since the text of a result has no clock.
+  ageMs: number;
+  // Never empty. Each reaches an older version and not this one, the nearest older version first.
+  closedAdvisories: VersionAdvisory[];
+};
+
 type HeldBackVersionsYanked = {
   kind: 'yanked';
   versions: PackageVersion[];
@@ -171,6 +195,9 @@ export const buildYoungVersionRule = (params: {
   return params.isYoungTaken ? { kind: 'take' } : { kind: 'offer', callText: params.takingCallText };
 };
 
+// The versions a caller leaves out for a reason of its own. They still count where another version is judged.
+export type IsVersionHidden = (name: PackageName, version: PackageVersion) => boolean;
+
 // What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
   root: SearchRoot;
@@ -180,18 +207,14 @@ export type CandidateContext = {
   young: YoungVersionRule;
   // take is for a command that installs nothing and runs nothing of the package. A yanked version is still taken last.
   yanked: 'refuse' | 'take';
-  // Whose age counts as met, because this machine keeps them already; empty for a project.
+  // Whose age counts as met: those this machine keeps already, and in a search for what an install takes after a wait
+  // the young ones that came of age by then. Empty for the install of a project itself.
   ageMetVersions: DependencyCombination;
   locked: LockfileFormat2 | null;
   // Beside those of locked, whose yank a lock lifts, such as that of an earlier lockfile; empty for a project of one
   // lockfile.
   yankLiftedVersions: DependencyCombination;
-};
-
-// Those of a project that sets none, and of a command outside a project.
-export const defaultReleaseAgeSettings: ReleaseAgeSettings = {
-  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
-  minimumReleaseAgeExclude: [],
+  isVersionHidden: IsVersionHidden;
 };
 
 // For a package that no project asks for.
@@ -200,7 +223,14 @@ export const projectlessRoot: SearchRoot = {
   unsafeDependencies: {},
   failedProofDependencies: {},
   overrides: {},
-  ...defaultReleaseAgeSettings,
+  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  minimumReleaseAgeExclude: [],
+};
+
+// For a caller that offers every published version.
+export const hideNoVersion: IsVersionHidden = () =>
+{
+  return false;
 };
 
 // An omitted field takes the value for a package that no project asks for. By default, a version that is too young or
@@ -217,6 +247,7 @@ export const buildCandidateContext = (
     ageMetVersions: {},
     locked: null,
     yankLiftedVersions: {},
+    isVersionHidden: hideNoVersion,
     ...params,
   };
 };
@@ -282,7 +313,14 @@ export const formatReleaseAgeExclusions = (exclusions: string[]): string =>
   return `${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}`;
 };
 
-// null when the settings admit a version of this time already.
+// Never below 0: the clock of the registry may run ahead, and no version comes out at a time to come.
+export const getVersionAgeMs = (publishedAt: string, now: Date): number =>
+{
+  return Math.max(0, now.getTime() - Date.parse(publishedAt));
+};
+
+// null when the settings admit a version of this time already, by its age alone: findBindingReleaseAgeWait says whether
+// an install waits for the version.
 export const findReleaseAgeWait = (params: {
   settings: ReleaseAgeSettings;
   now: Date;
@@ -482,6 +520,24 @@ export const getLastReleaseAgeEnd = (youngVersions: YoungVersions): ReleaseAgeWa
   );
 };
 
+// From when an install takes the version of the name, which needs each of the young versions. Its own version is not
+// among them where it waits for the others alone.
+export const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): string =>
+{
+  const otherTexts = youngVersions
+    .filter((young) => young.name !== name)
+    .map((young) => formatPackageVersionDisplayName(young.name, young.version));
+  const otherListText = formatShortList(otherTexts);
+  const isYoungItself = otherTexts.length < youngVersions.length;
+  const togetherText = otherTexts.length === 0
+    ? ''
+    : ` together with ${otherListText}, which ${otherTexts.length === 1 ? 'is' : 'are'} too young${
+      isYoungItself ? ' as well' : ''
+    },`;
+
+  return `An install takes it${togetherText} from ${formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))}.`;
+};
+
 // How a user goes on where a version is too young; what only the caller can say follows as sentences of its own.
 export const formatReleaseAgeWaitFix = (end: ReleaseAgeWait, young: YoungVersionRule): string =>
 {
@@ -576,18 +632,145 @@ export const listPublishedVersions = (document: PackageDocument): PackageVersion
   return document.versions.filter((version) => version.state === 'published');
 };
 
+// The versions a caller may pick from. What a version is judged by, such as the versions between it and an affected one,
+// is read from the whole document.
+export const listOfferedVersions = (params: {
+  context: CandidateContext;
+  document: PackageDocument;
+}): PackageVersion[] =>
+{
+  return listPublishedVersions(params.document).filter((version) =>
+  {
+    return !params.context.isVersionHidden(params.document.name, version);
+  });
+};
+
+type VersionToJudge = {
+  context: CandidateContext;
+  // As the registry sent it, never without some of its versions.
+  document: PackageDocument;
+  version: PackageVersion;
+};
+
+const isLockedVersion = (params: VersionToJudge): boolean =>
+{
+  return findLockedRegistryPackage(params.context.locked, params.document.name)?.version === params.version.version;
+};
+
+const isAgeMet = (params: VersionToJudge): boolean =>
+{
+  return findOwnEntry(params.context.ageMetVersions, params.document.name) === params.version.version;
+};
+
+const findOwnReleaseAgeWait = (params: VersionToJudge): ReleaseAgeWait | null =>
+{
+  return findReleaseAgeWait({
+    settings: params.context.root,
+    now: params.context.now,
+    name: params.document.name,
+    publishedAt: params.version.publishedAt,
+  });
+};
+
+// The newest older version no advisory reaches that a project could take in place of the version. A lock holds its
+// version against one that comes of age after it, so there only those count that were old enough when the version came
+// out.
+const findNearestRival = (params: VersionToJudge): PackageVersion | null =>
+{
+  const isLocked = isLockedVersion(params);
+  const publishContext: CandidateContext = { ...params.context, now: new Date(params.version.publishedAt) };
+  const rivals = params.document.versions.filter((other) =>
+  {
+    return compareVersions(other.version, params.version.version) < 0
+      && isVersionResolvable(other)
+      && !isVersionAffected(other)
+      && findAcceptanceRefusal(other, params.context.compiler) === null
+      && (!isPrerelease(other.version) || isPrerelease(params.version.version))
+      && (!isLocked || findOwnReleaseAgeWait({ ...params, context: publishContext, version: other }) === null);
+  });
+
+  return findNewestVersion(rivals);
+};
+
+// The versions between the nearest rival and this one that an advisory reaches and the project would else keep or take,
+// newest first. What the project or this machine holds, it keeps whatever its age and also once it was yanked. Where the
+// lock holds this one, the project left them behind already, so what became of them does not count.
+const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
+{
+  const isLocked = isLockedVersion(params);
+  const rival = findNearestRival(params);
+  // Beside a rival, a project takes an affected prerelease only where its range names one, which nothing here tells.
+  // Without a rival, the affected versions are all there is to take below this one, prereleases among them.
+  const areAllPrereleasesCounted = isLocked || rival === null || isPrerelease(params.version.version);
+  const affectedVersions = params.document.versions.filter((other) =>
+  {
+    const judged: VersionToJudge = { ...params, version: other };
+    // One that came of age in a search for a later install counts here too, as the candidate it is by then.
+    const isHeld = isLockedVersion(judged) || isAgeMet(judged);
+
+    // findCandidateRefusal asks findYoungFix, which called this. That ends there, since an affected version that no lock
+    // holds is never a fix.
+    return compareVersions(other.version, params.version.version) < 0
+      && (rival === null || compareVersions(other.version, rival.version) > 0)
+      && isVersionAffected(other)
+      && (isHeld || areAllPrereleasesCounted || !isPrerelease(other.version))
+      && (isHeld || isLocked || findCandidateRefusal(judged) === null);
+  });
+
+  return sortVersionsNewestFirst(affectedVersions);
+};
+
+// The one rule of which version skips the minimum release age: the nearest one no advisory reaches above a version an
+// advisory reaches, once the platform accepted it. null for a version that waits and for one that is old enough. A
+// locked version stays a fix while it closes an advisory, also where a further one reaches it, so no install goes back.
+export const findYoungFix = (params: VersionToJudge): YoungFix | null =>
+{
+  if (
+    findOwnReleaseAgeWait(params) === null
+    || findAcceptanceRefusal(params.version, params.context.compiler) !== null
+  )
+  {
+    return null;
+  }
+
+  // Without its advisories, the registry says nothing of whether one reaches the version.
+  const isFreeOfAdvisories = params.version.advisories !== undefined && !isVersionAffected(params.version);
+
+  if (!isLockedVersion(params) && !(isVersionResolvable(params.version) && isFreeOfAdvisories))
+  {
+    return null;
+  }
+
+  const leftBehind = listAffectedVersionsBelow(params)
+    .flatMap((affected) => listAdvisoriesLeftBehind(affected, params.version));
+  // One advisory reaches several versions.
+  const closedAdvisories = [...new Map(leftBehind.map((advisory) => [advisory.id, advisory])).values()];
+
+  return closedAdvisories.length === 0 ? null : {
+    name: params.document.name,
+    version: params.version.version,
+    publishedAt: params.version.publishedAt,
+    ageMs: getVersionAgeMs(params.version.publishedAt, params.context.now),
+    closedAdvisories: closedAdvisories,
+  };
+};
+
+// How long an install still waits for the version; null for one that is old enough and for a young fix.
+export const findBindingReleaseAgeWait = (params: VersionToJudge): ReleaseAgeWait | null =>
+{
+  const wait = findOwnReleaseAgeWait(params);
+
+  return wait === null || findYoungFix(params) !== null ? null : wait;
+};
+
 // A lock lifts only the yank of its own version, the context that of every version. A version its entry in the root
 // lifts stays a candidate, where its platform tier orders it.
-export const findCandidateRefusal = (params: {
-  context: CandidateContext;
-  name: PackageName;
-  version: PackageVersion;
-}): CandidateRefusal | null =>
+export const findCandidateRefusal = (params: VersionToJudge): CandidateRefusal | null =>
 {
-  const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version;
+  const { name } = params.document;
   const isYankLifted = params.context.yanked === 'take'
-    || params.version.version === lockedVersion
-    || params.version.version === findOwnEntry(params.context.yankLiftedVersions, params.name);
+    || isLockedVersion(params)
+    || params.version.version === findOwnEntry(params.context.yankLiftedVersions, name);
   const judged = isYankLifted ? { ...params.version, yank: null } : params.version;
 
   if (!isVersionResolvable(judged))
@@ -598,7 +781,7 @@ export const findCandidateRefusal = (params: {
   const acceptanceRefusal = findBindingAcceptanceRefusal({
     root: params.context.root,
     compiler: params.context.compiler,
-    name: params.name,
+    name: name,
     version: params.version,
   });
 
@@ -607,20 +790,12 @@ export const findCandidateRefusal = (params: {
     return acceptanceRefusal;
   }
 
-  if (
-    params.context.young.kind === 'take'
-    || findOwnEntry(params.context.ageMetVersions, params.name) === params.version.version
-  )
+  if (params.context.young.kind === 'take' || isAgeMet(params))
   {
     return null;
   }
 
-  const wait = findReleaseAgeWait({
-    settings: params.context.root,
-    now: params.context.now,
-    name: params.name,
-    publishedAt: params.version.publishedAt,
-  });
+  const wait = findBindingReleaseAgeWait(params);
 
   return wait === null ? null : {
     kind: 'too-young',
@@ -633,7 +808,6 @@ export const findCandidateRefusal = (params: {
 // for a candidate.
 export const findCombinedVersionRefusal = (params: {
   context: CandidateContext;
-  name: PackageName;
   document: PackageDocument;
   version: Version;
 }): CombinedVersionRefusal | null =>
@@ -646,7 +820,7 @@ export const findCombinedVersionRefusal = (params: {
     return unavailableRefusal;
   }
 
-  return findCandidateRefusal({ context: params.context, name: params.name, version: indexed });
+  return findCandidateRefusal({ context: params.context, document: params.document, version: indexed });
 };
 
 // Which refusal counts where every one of the versions, never an empty list, is held back; null when one is a candidate.
@@ -689,12 +863,11 @@ export const judgeHeldBackVersions = (
 
 export const listCandidateVersions = (params: {
   context: CandidateContext;
-  name: PackageName;
   document: PackageDocument;
 }): PackageVersion[] =>
 {
-  return listPublishedVersions(params.document).filter((version) =>
+  return listOfferedVersions(params).filter((version) =>
   {
-    return findCandidateRefusal({ context: params.context, name: params.name, version: version }) === null;
+    return findCandidateRefusal({ ...params, version: version }) === null;
   });
 };

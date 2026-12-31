@@ -23,7 +23,7 @@ The registry made that file itself: it is the one the [proof of the version](/do
 
 ### Which version it takes
 
-Without a version, `bell x` takes the one `bell install` would take in an empty project: the newest version the platform accepted that is not [yanked](/docs/unpublishing#yanking) and at least 72 hours old, together with the newest accepted versions of the packages below it. A program belongs to those versions, so a yank or a fix in a dependency changes which file runs.
+Without a version, `bell x` takes the one `bell install` would take in an empty project: the newest version the platform accepted that is not [yanked](/docs/unpublishing#yanking) and at least 72 hours old, or [the fix of an advisory](#the-fix-of-an-advisory), together with the newest accepted versions of the packages below it. A program belongs to those versions, so a yank or a fix in a dependency changes which file runs.
 
 `<name>@<version>` names one exact version, never a range. The same rules hold for it: a version that is yanked, too young, or not accepted ends the command with the code an install uses, such as `version-yanked`, `release-age-unmet`, or `version-not-accepted`. A prerelease is taken only this way, as in `bell x @acme/http@2.0.0-rc.1`. Where the platform accepted a version only together with versions of its dependencies that `bell` does not take now, such as a yanked one, the command ends with `resolution-conflict` and names them. No file of a project is read, so no `rattlebell.json` and no `minimumReleaseAgeHours` changes the choice.
 
@@ -38,9 +38,15 @@ bell x --allow-young ratwc notes.txt
 Without a version, `bell x` then takes the newest accepted one, whatever its age. [The question](#the-question) says how old it is and names each package below it that is young too.
 
 - **It lifts the age alone.** A version that is yanked, refused, or not accepted stays out.
-- **It is not remembered.** The next call without the option ends with `release-age-unmet` again while the version is young, also where you said yes to it before: a yes says that the code may run, not which version is taken. The error names the time to wait for and the whole call with `--allow-young`.
-- **`--yes` does not imply it.** A script takes a young version only where the call names the option.
+- **It is not remembered.** The next call of that version without the option ends with `release-age-unmet` again while the version is young and closes no advisory, also where you said yes to it before: a yes says that the code may run, not which version is taken. The error names the time to wait for and the whole call with `--allow-young`.
+- **`--yes` does not imply it.** Apart from [the fix of an advisory](#the-fix-of-an-advisory), a script takes a young version only where the call names the option.
 - **It writes no file**, so it changes nothing for a project. There, [bell add --allow-young](/docs/dependencies#take-a-young-version-now) is the way.
+
+### The fix of an advisory
+
+The version that closes a security advisory needs no `--allow-young`: `bell x`, `bell add -g`, and `bell update -g` take it however young it is, for the package and for each one below it, by [the rule of an install](/docs/dependencies#the-fix-of-a-security-advisory). Once the affected versions are yanked, `bell x` and a first `bell add -g` would take none of them, so the fix waits for its age there. `bell update -g` still takes it at once in place of an affected version this machine keeps. A notice on stderr names each such version with its age and the id and the severity of the advisory, and so does [the question](#the-question). Where `bell` asks nothing, as with `--yes`, the notice stands alone.
+
+A fix that needs a young version of another package waits for it, and the command takes an affected version until then. The notice names what the fix waits for, and until when. [bell x --allow-young](#a-version-younger-than-72-hours) takes it now for one run. For a command this machine keeps, name the version of its package too, as in `bell add -g --allow-young <name>@<version>`: without one, the package [stays at the version it is kept at](#bell-add--g).
 
 ### Which program it takes
 
@@ -55,6 +61,7 @@ A package can bring [several programs](/docs/manifest#programs). `--bin` names t
 - the name, the version, and the owner of the package;
 - whether the program is proved, and whether it runs in Docker;
 - when the version was published, and which packages below it are younger than 72 hours;
+- each [fix of an advisory](#the-fix-of-an-advisory) that skips the 72 hours, and each one that waits for them;
 - its license, with a link to the license texts of everything the program is built from; for a [private package](/docs/installing#private-packages) the link is left out, since it opens only with a signature;
 - a link to its source;
 - the registry, where it is not `https://rattlebell.com`;
@@ -120,7 +127,7 @@ The version stays until you move it, also when a newer one is out or its owner y
 
 Where nothing is left to do, it says so, asks nothing, and downloads nothing.
 
-A version you kept with `--allow-young` stays while it is young: a later `bell add -g` or `bell update -g` without the option neither fails for its age nor moves it back. That holds for the kept version and the versions below it alone, so a newer young version still needs the option. `bell add -g --allow-young <name>` moves no kept package either; the notice about a newer young version names the call that does, with the version.
+A version you kept with `--allow-young` stays while it is young: a later `bell add -g` or `bell update -g` without the option neither fails for its age nor moves it back. That holds for the kept version and the versions below it alone, so a newer young version still needs the option, unless it is [the fix of an advisory](#the-fix-of-an-advisory). `bell add -g --allow-young <name>` moves no kept package either; the notice about a newer young version names the call that does, with the version.
 
 ### Take your commands to another machine
 
@@ -138,7 +145,7 @@ On the new machine, read the file before you use it, then run
 bell add -g --from programs.json
 ```
 
-Bell checks the whole file first. It asks for permission on this machine as for a single package. `--yes` answers for **all** the packages in this run. The usual [release age](#a-version-younger-than-72-hours) applies. Bell only contacts the registry you selected. For a list from several registries, run the command again with `--registry <url>` for each one.
+Bell checks the whole file first. It asks for permission on this machine as for a single package. `--yes` answers for **all** the packages in this run. The usual [release age](#a-version-younger-than-72-hours) applies, with its exception for [the fix of an advisory](#the-fix-of-an-advisory). Bell only contacts the registry you selected. For a list from several registries, run the command again with `--registry <url>` for each one.
 
 Each package keeps its exact version and its selection of programs. The versions below it can change. Bell points out a different combination or a different proved file. For a local build on a Mac you can [choose a compiler on the new machine](#kept-commands-need-no-docker). The built program has no comparable proved file.
 

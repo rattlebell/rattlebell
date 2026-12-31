@@ -5,9 +5,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { VersionGraph } from '@rattlebell/resolver/search';
+import type { IsVersionHidden } from '@rattlebell/resolver/version-refusals';
 
 import { findOwnEntry } from '@rattlebell/contract/names';
-import { listCountingCombinations } from '@rattlebell/contract/package-document';
+import { listAdvisoriesLeftBehind, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 import { listAgreeingCombinations, listContradictedVersions, listRequesterNames } from '@rattlebell/resolver/search';
@@ -19,7 +20,7 @@ import type { ReviewedPackage } from './contract-review.ts';
 
 import { collectReachableNames, findLockedVersion, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { listVersionsBetween } from '../../lib/versions-between.ts';
-import { buildLockedGraph, listReachingAdvisories } from '../locked-versions.ts';
+import { buildLockedGraph } from '../locked-versions.ts';
 import { listExcludingRequirements } from '../resolution-errors.ts';
 import { isVersionLeftOut } from './contract-review.ts';
 
@@ -86,6 +87,11 @@ export const findLeftOutEntry = (params: {
   {
     return reviewed.name === params.name && isVersionLeftOut(reviewed, params.version);
   }) ?? null;
+};
+
+export const buildLeftOutPredicate = (leftOut: ReviewedPackage[]): IsVersionHidden =>
+{
+  return (name, version) => findLeftOutEntry({ leftOut: leftOut, name: name, version: version.version }) !== null;
 };
 
 const getDocument = (documents: UpdateGraphs['documents'], name: PackageName): PackageDocument =>
@@ -335,22 +341,16 @@ const listCauses = (params: {
 // or holds it at a version the advisory does not reach.
 const listFixedAdvisories = (graphs: UpdateGraphs): AffectedVersion[] =>
 {
-  const listAdvisories = (name: PackageName, version: Version): AffectedVersion[] =>
-  {
-    return listReachingAdvisories({
-      name: name,
-      version: version,
-      listed: findListedVersion(getDocument(graphs.documents, name), version),
-    });
-  };
-
   return listLockedRegistryVersions(graphs.plan.lockfile).flatMap(({ name, version }) =>
   {
+    const document = getDocument(graphs.documents, name);
     const unrestrictedVersion = findLockedVersion(graphs.unrestricted.lockfile, name);
-    const remaining = unrestrictedVersion === null ? [] : listAdvisories(name, unrestrictedVersion);
-    const remainingIds = new Set(remaining.map(({ advisory }) => advisory.id));
+    const leftBehind = listAdvisoriesLeftBehind(
+      findListedVersion(document, version),
+      unrestrictedVersion === null ? null : findListedVersion(document, unrestrictedVersion),
+    );
 
-    return listAdvisories(name, version).filter(({ advisory }) => !remainingIds.has(advisory.id));
+    return leftBehind.map((advisory): AffectedVersion => ({ name: name, version: version, advisory: advisory }));
   });
 };
 

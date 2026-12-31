@@ -117,7 +117,7 @@ Ctrl-C ends the run, also in the middle of a download, and shows the sets of ver
 
 ## Which versions it takes
 
-`bell bisect` takes what [bell install](/docs/platform-checks#what-an-install-takes) takes: versions the platform accepted, held to their integrity and past the [minimum release age](/docs/dependencies#minimum-release-age), with the exceptions `rattlebell.json` lists. As for an install, a version that one of the two lockfiles holds stays available when it was yanked.
+`bell bisect` takes what [bell install](/docs/platform-checks#what-an-install-takes) takes: versions the platform accepted, held to their integrity and past the [minimum release age](/docs/dependencies#minimum-release-age), with its exception for the fix of an advisory and those `rattlebell.json` lists. As for an install, a version that one of the two lockfiles holds stays available when it was yanked.
 
 - **An earlier version that cannot be taken any more**, such as one that was unpublished or that the platform refused since: the package starts at the first version after it that can, and the output names both with the reason. A package that only the earlier lockfile holds starts at any version that fits instead, and the output names it too.
 - **A version between** that cannot be taken, such as a yanked one: it is left out. So is a version of packages that only fit together where `bell` finds no versions of the others that fit beside it, or where it cannot load what they depend on, and a version of a package that the last set that proves does not hold. When such a version lies between the last version that proves and the first that does not, the output names it with the reason, since the fault can have come with it.

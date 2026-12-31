@@ -9,8 +9,10 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import type { SpecPackageVersionParams } from '@rattlebell/contract/package-document.fixtures';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 
+import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import {
+  buildSpecAcceptedCheck,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   buildSpecProgramCheck,
@@ -34,7 +36,15 @@ import {
   listSpecNoticeTexts,
   SPEC_LOGIN_CALL,
 } from '../testing/command-context.ts';
+import { specLockedRelease, specLockedTestingRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import {
+  buildSpecCrateManifest,
+  buildSpecRegistryEntry,
+  specAppLockfile,
+  specAppManifest,
+} from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
 
@@ -358,6 +368,127 @@ describe('bell info', () =>
     expect(run.outcome).toMatchObject({ success: true, value: { tooYoung: [youngVersion] } });
     expect(run.noticeTexts).toHaveLength(1);
     expect(run.noticeTexts[0]).toContain('The minimum release age counts as 72 hours here, the default.');
+  });
+
+  it.each([
+    {
+      title: 'the version behind a young fix alone',
+      argument: 'acme__file_path',
+      fixAdvisories: [],
+      tooYoung: ['1.0.2'],
+    },
+    { title: 'no young fix a call names', argument: 'acme__file_path@1.0.1', fixAdvisories: [], tooYoung: [] },
+    {
+      title: 'every young version where the registry sends no word on advisories',
+      argument: 'acme__file_path',
+      fixAdvisories: null,
+      tooYoung: ['1.0.1', '1.0.2'],
+    },
+  ])('lists $title as too young', async ({ argument, fixAdvisories, tooYoung }) =>
+  {
+    const affected = buildSpecAgedPackageDocument({
+      name: 'acme__file_path',
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      versions: [
+        { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+        { version: '1.0.1', hoursAgo: 3, advisories: fixAdvisories },
+        { version: '1.0.2', hoursAgo: 2, advisories: fixAdvisories },
+      ],
+    });
+    const run = await runInfo([argument], [
+      Response.json(affected),
+      Response.json(downloads),
+      Response.json({ ...latest, version: '1.0.1' }),
+    ]);
+
+    expect(getSpecValue(run.outcome).tooYoung.map(({ version }) => version)).toEqual(tooYoung);
+  });
+
+  it.each([
+    {
+      title: 'takes the fix of the yanked version the project locks as no young one',
+      lockfileText: JSON.stringify({
+        formatVersion: 2,
+        packages: { acme__file_path: buildSpecRegistryEntry([], '1.0.0') },
+      }),
+      tooYoung: [],
+      noticeTexts: [],
+    },
+    {
+      title: 'judges without a lockfile it cannot read, and says so',
+      lockfileText: '{ "not": "a lockfile" ',
+      tooYoung: ['1.0.1'],
+      noticeTexts: [
+        expect.stringMatching(
+          /^The minimum release age counts here as in a project without a lockfile\. .*is not JSON/u,
+        ) as unknown,
+      ],
+    },
+  ])('$title', async ({ lockfileText, tooYoung, noticeTexts }) =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(
+        buildSpecCrateManifest({ name: 'app', dependencies: { acme__file_path: '^1.0.0' } }),
+      ),
+      'rattlebell.lock': lockfileText,
+    });
+
+    const yankedAffected = buildSpecAgedPackageDocument({
+      name: 'acme__file_path',
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      versions: [
+        {
+          version: '1.0.0',
+          advisories: [buildSpecVersionAdvisory()],
+          yank: { message: 'Use 1.0.1.', yankedAt: '2025-12-31T22:00:00.000Z' },
+        },
+        { version: '1.0.1', hoursAgo: 3 },
+      ],
+    });
+    const run = await runInfo(
+      ['acme__file_path'],
+      [Response.json(yankedAffected), Response.json(downloads)],
+      folderPath,
+    );
+
+    expect(getSpecValue(run.outcome).tooYoung.map(({ version }) => version)).toEqual(tooYoung);
+    expect(run.noticeTexts).toEqual(noticeTexts);
+  });
+
+  it('judges a young fix by its check with the compiler the project locks', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(specAppManifest),
+      'rattlebell.lock': JSON.stringify({ formatVersion: 2, ...specAppLockfile }),
+    });
+
+    const refusedByLocked = buildSpecAgedPackageDocument({
+      name: 'acme__file_path',
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      versions: [
+        { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+        {
+          version: '1.0.1',
+          hoursAgo: 3,
+          platform: [
+            { compiler: specLockedRelease.compiler, state: 'refused' },
+            // Newer, so it decides for a reader without a pin.
+            buildSpecAcceptedCheck([{}], specLockedTestingRelease.compiler),
+          ],
+        },
+      ],
+    });
+    const run = await runInfo(
+      ['acme__file_path'],
+      [Response.json(refusedByLocked), Response.json(downloads)],
+      folderPath,
+    );
+
+    expect(getSpecValue(run.outcome).tooYoung.map(({ version }) => version)).toEqual(['1.0.1']);
   });
 
   it('lists no yanked and no unpublished version as too young', async () =>

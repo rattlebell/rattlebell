@@ -59,9 +59,14 @@ vi.mock('../resolve/locked-versions.ts', () =>
   return { listUnprovedLockedVersions: vi.fn() };
 });
 
+vi.mock('../resolve/load-documents.ts', () =>
+{
+  return { loadAnsweredLockedVersions: vi.fn(() => Promise.resolve([])) };
+});
+
 vi.mock('./install.ts', () =>
 {
-  return { buildRunDocumentLoader: vi.fn(), loadAnsweredLockedVersions: vi.fn(() => Promise.resolve([])) };
+  return { buildRunDocumentLoader: vi.fn() };
 });
 
 const LIST_PATH = '/api/v1/toolchain-list';

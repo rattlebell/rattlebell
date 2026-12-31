@@ -37,6 +37,7 @@ import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
   addListedProofKit,
@@ -55,7 +56,7 @@ import {
   findMissingArchiveTexts,
   installIntoStore,
 } from '../toolchain/project-toolchain.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunDocumentLoader } from './install.ts';
 import {
   buildRunToolchainLoader,
   loadKeptMacToolchainEntry,

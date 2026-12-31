@@ -1,7 +1,7 @@
 import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseTagFailure } from '@rattlebell/release/release-tag';
 
-import { compareVersions } from '@rattlebell/contract/versions';
+import { compareVersions, isPrerelease } from '@rattlebell/contract/versions';
 import { formatReleaseTagFailure, validateReleaseTag } from '@rattlebell/release/release-tag';
 
 import { findChangelogSection } from './changelog.ts';
@@ -106,11 +106,10 @@ const findNpmReleaseFailures = (params: {
   return failures;
 };
 
-// npm installs latest when no version is named, so a prerelease never takes it. A version as semver prints it, without
-// build metadata, holds a hyphen only before its prerelease part.
-const getDistTag = (version: string): DistTag =>
+// npm installs latest when no version is named, so a prerelease never takes it.
+const getDistTag = (version: Version): DistTag =>
 {
-  return version.includes('-') ? 'next' : 'latest';
+  return isPrerelease(version) ? 'next' : 'latest';
 };
 
 // registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer,

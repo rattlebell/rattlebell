@@ -501,6 +501,10 @@ export default defineConfig(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    rules: {
+      // A field named beside a rest is there to leave it out of the rest.
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),

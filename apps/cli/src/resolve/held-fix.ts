@@ -2,7 +2,12 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { RangeRequirement } from '@rattlebell/resolver/search';
-import type { AcceptanceRefusal, RefusedVersion, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
+import type {
+  AcceptanceRefusal,
+  RefusedVersion,
+  ReleaseAgeWait,
+  YoungVersions,
+} from '@rattlebell/resolver/version-refusals';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -10,8 +15,8 @@ import { buildCaretRange, compareVersions } from '@rattlebell/contract/versions'
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
 import {
   formatRefusedVersion,
-  formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
+  formatTakenFrom,
 } from '@rattlebell/resolver/version-refusals';
 
 import type { TakingCall } from './release-age-exclusion.ts';
@@ -25,6 +30,8 @@ export type HeldFixAge = {
   wait: ReleaseAgeWait;
   // What minimumReleaseAgeExclude needs for the graph to stand now.
   entries: string[];
+  // What the graph of the fix holds that is too young: the fix itself, or others it needs.
+  youngVersions: YoungVersions;
 };
 
 type HeldFixReasonTooYoung = {
@@ -285,17 +292,34 @@ const formatUnaffectedVersion = (version: Version, lockedVersion: Version): stri
     : `${version}, which no advisory reaches`;
 };
 
-// What follows "because".
+// Follows "because" or a label, and names from when an install takes the version, with the young ones it needs.
+export const formatFixWait = (params: {
+  name: PackageName;
+  lockedVersion: Version;
+  // The one that waits.
+  version: Version;
+  youngVersions: YoungVersions;
+}): string =>
+{
+  return `the minimum release age keeps out ${formatUnaffectedVersion(params.version, params.lockedVersion)}. ${
+    formatTakenFrom(params.name, params.youngVersions)
+  }`;
+};
+
+// What follows "because", up to the last period.
 const formatHeldFixReason = (held: HeldFix): string =>
 {
-  const { reason, lockedVersion } = held;
+  const { name, reason, lockedVersion } = held;
 
   switch (reason.kind)
   {
     case 'too-young':
-      return `the minimum release age keeps out ${formatUnaffectedVersion(reason.version, lockedVersion)}, until ${
-        formatReleaseAgeEnd(reason.releaseAge.wait)
-      }`;
+      return formatFixWait({
+        name: name,
+        lockedVersion: lockedVersion,
+        version: reason.version,
+        youngVersions: reason.releaseAge.youngVersions,
+      });
     case 'out-of-range':
     {
       const rangesText = `the ranges of the dependencies keep out ${
@@ -303,30 +327,34 @@ const formatHeldFixReason = (held: HeldFix): string =>
       }`;
 
       return reason.releaseAge === null
-        ? rangesText
-        : `${rangesText}, and so does the minimum release age until ${formatReleaseAgeEnd(reason.releaseAge.wait)}`;
+        ? `${rangesText}.`
+        : `${rangesText}, and so does the minimum release age. Once the ranges admit it, the age still counts. ${
+          formatTakenFrom(name, reason.releaseAge.youngVersions)
+        }`;
     }
     case 'kept-out':
-      return `${formatRangesKeepingOut(reason.requirements)} ${formatUnaffectedVersion(reason.version, lockedVersion)}`;
+      return `${formatRangesKeepingOut(reason.requirements)} ${
+        formatUnaffectedVersion(reason.version, lockedVersion)
+      }.`;
     case 'yanked':
       return `every version without an advisory that this project could take is yanked: ${
         formatShortList(reason.versions)
-      }`;
+      }.`;
     case 'not-accepted':
       return `every version without an advisory that this project could take is held back: ${
         formatShortList(reason.versions.map(formatRefusedVersion))
-      }`;
+      }.`;
     case 'none-published':
       return held.tookVersion === null
-        ? 'an advisory reaches every published version'
-        : 'an advisory reaches every newer published version';
+        ? 'an advisory reaches every published version.'
+        : 'an advisory reaches every newer published version.';
     case 'no-graph':
     {
       const versionText = formatUnaffectedVersion(reason.version, lockedVersion);
 
       return reason.hasGivenUp
-        ? `the search for versions that fit together with ${versionText}, gave up; it found none, and it did not prove that there are none`
-        : `no versions were found that fit together with ${versionText}`;
+        ? `the search for versions that fit together with ${versionText}, gave up; it found none, and it did not prove that there are none.`
+        : `no versions were found that fit together with ${versionText}.`;
     }
   }
 };
@@ -337,7 +365,7 @@ const formatHeldFixCause = (held: HeldFix): string =>
     ? 'Stays locked'
     : `Moved to ${held.tookVersion}, an older version`;
 
-  return `${outcomeText}, because ${formatHeldFixReason(held)}.`;
+  return `${outcomeText}, because ${formatHeldFixReason(held)}`;
 };
 
 const formatWaiver = (held: HeldFix, reason: HeldFixReasonNotAccepted): string =>

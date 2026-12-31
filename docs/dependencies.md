@@ -1,6 +1,6 @@
 # Dependencies
 
-This page explains how dependencies are declared, how their ranges resolve, how `bell tree` shows the whole graph of them, and how the minimum release age holds back new versions.
+This page explains how dependencies are declared, how their ranges resolve, how `bell tree` shows the whole graph of them, and which new versions the minimum release age holds back.
 
 ## Declaring a dependency
 
@@ -130,7 +130,7 @@ Only the last two examples need Graphviz. Each box gives a package with its vers
 
 ## Minimum release age
 
-A version younger than `minimumReleaseAgeHours` (72 hours by default) is not installed. This keeps a freshly published, possibly malicious version out of your build until it had time to be noticed. To take new versions of a package at once, name the package in `minimumReleaseAgeExclude`, or name every package of a scope as `scope__*`:
+A version younger than `minimumReleaseAgeHours` (72 hours by default) is not installed, unless it is [the fix of a security advisory](#the-fix-of-a-security-advisory). This keeps a freshly published, possibly malicious version out of your build until it had time to be noticed. To take new versions of a package at once, name the package in `minimumReleaseAgeExclude`, or name every package of a scope as `scope__*`:
 
 ```json
 {
@@ -152,9 +152,37 @@ When a newer version is proved and only its age holds it back, `bell` says so, w
 
 Where `bell add --allow-young` cannot take every version held back, as for a package further down the graph, the notice names the entries for `minimumReleaseAgeExclude` instead, and the commands to run after you added them. The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`.
 
-When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and how to take it now.
+When no version of a range is old enough and none is the fix of an advisory, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and how to take it now.
 
 A young version the platform has not accepted is named with its state instead, such as `(its check at the platform still runs)`: neither its age nor an entry in `minimumReleaseAgeExclude` lets it in.
+
+### The fix of a security advisory
+
+The version that closes a [security advisory](/docs/advisories) skips the minimum release age. Where `bell` would otherwise keep or take a version an advisory reaches, it takes the nearest newer version none reaches, however young that is, and says so:
+
+```text
+▲ Skipped the minimum release age to close an advisory: 1 package
+  json 1.0.1, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the
+  folder it is joined to.
+```
+
+It needs no `--allow-young` and no entry in `minimumReleaseAgeExclude`, and `bell` writes none. The severity of the advisory makes no difference. The exception holds in every command that chooses versions, such as `bell add`, `bell update`, [bell audit --fix](/docs/installing#bell-audit---fix), a `bell install` without a lockfile, and [bell x](/docs/published-programs). An install from a lockfile moves nothing. [Security](/docs/security#advisories) says what the exception costs.
+
+It holds for that one version alone:
+
+- **Only in place of an affected version.** Once the affected versions are yanked, the fix skips the age only where the lockfile or this machine still holds one of them. [A new install](/docs/advisories#a-weakness-nobody-knows-yet) would take none of them, so the fix waits there.
+- **Only the nearest fix.** A second young version behind it waits, and so does each young version of a package no advisory reaches. A newer version that is old enough and that no advisory reaches goes first.
+- **Every other rule stays.** The fix has to be in the range, not yanked, and accepted by the platform with its proofs. An entry in `unsafeDependencies` or `failedProofDependencies` does not stand in for the proof here.
+- **The registry has to say so.** Where it sends [no word on advisories](/docs/advisories#a-registry-without-advisories), nothing skips the age.
+- **A withdrawn advisory lifts nothing.** A frozen install still takes the version your lockfile holds, and no longer names it. An install that chooses versions judges it by its age again: it moves to another version, or ends with `release-age-unmet` where the range holds no other.
+
+A fix can need a young version of another package. That one waits, since no advisory reaches its package, and the fix waits with it. The output then names what holds the fix back, and until when:
+
+```text
+▲ Closes an advisory, but waits for the minimum release age: 1 package
+  json 1.0.1 closes RATTLEBELL-2026-0001 (high). An install takes it together with text 1.1.0, which
+  is too young, from 2026-01-03T14:00:00.000Z, in 3 days.
+```
 
 ### Take a young version now
 

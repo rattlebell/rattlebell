@@ -1,6 +1,7 @@
 import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type {
@@ -17,8 +18,10 @@ import type {
   AcceptanceRefusal,
   CombinationRefusal,
   RefusedVersion,
+  SearchRoot,
   UnavailableVersionRefusal,
   VersionRefusalNotAccepted,
+  YoungFix,
 } from '@rattlebell/resolver/version-refusals';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -31,10 +34,12 @@ import {
 import { findPublishedDeprecation, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { findContradictedCombinations, listAgreeingCombinations } from '@rattlebell/resolver/search';
 import {
+  buildCandidateContext,
   findAcceptanceRefusal,
   findListedVersion,
   findUnavailableVersionRefusal,
   findWaivingList,
+  findYoungFix,
   formatRefusedVersion,
   getHelpingList,
   isCombinationRefusal,
@@ -137,6 +142,8 @@ export type LockedVersionReport = {
   };
   deprecated: DeprecatedVersion[];
   advisories: AdvisoryReport;
+  // In the order of the lockfile.
+  youngFixes: YoungFix[];
   platform: {
     // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
     unsafe: WaivedLockedVersion[];
@@ -460,7 +467,7 @@ export const listDeprecatedVersions = (locked: AnsweredLockedVersion[]): Depreca
 };
 
 // An unpublished version counts, since the project still builds with it.
-export const listReachingAdvisories = (
+const listReachingAdvisories = (
   locked: Pick<JudgedLockedVersion, 'name' | 'version' | 'listed'>,
 ): AffectedVersion[] =>
 {
@@ -488,6 +495,33 @@ export const buildAdvisoryReport = (locked: AnsweredLockedVersion[], registry: s
   };
 };
 
+// The locked versions that skip the minimum release age, judged as the lockfile holds them, so an install from it names
+// the same ones as the install that wrote it.
+export const listLockedYoungFixes = (params: {
+  // Those of the lockfile.
+  locked: AnsweredLockedVersion[];
+  root: SearchRoot;
+  lockfile: LockfileFormat2;
+  now: Date;
+}): YoungFix[] =>
+{
+  const context = buildCandidateContext({
+    root: params.root,
+    compiler: params.lockfile.toolchain?.compiler ?? null,
+    now: params.now,
+    locked: params.lockfile,
+  });
+
+  return params.locked.flatMap(({ document, version }) =>
+  {
+    const listed = document.success ? findListedVersion(document.value, version) : null;
+
+    return document.success && listed !== null
+      ? findYoungFix({ context: context, document: document.value, version: listed }) ?? []
+      : [];
+  });
+};
+
 // The packages whose missing document ends an install: the root waives the platform rule for none of them.
 export const listUnansweredPackages = (params: {
   // The root manifest, whose entries alone waive the platform rule.
@@ -505,11 +539,12 @@ export const listUnansweredPackages = (params: {
 
 // The first unanswered package fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
+  // Those of the lockfile.
   locked: AnsweredLockedVersion[];
   // The root manifest, whose entries alone waive the platform rule.
-  root: ManifestDependencyLists;
-  // The one the lockfile holds, whose answer counts first; null for a project without a pin.
-  compiler: CompilerIdentity | null;
+  root: SearchRoot;
+  lockfile: LockfileFormat2;
+  now: Date;
   // The value of --registry a fix command needs, null for none.
   registry: string | null;
 }): BellResult<LockedVersionReport> =>
@@ -521,8 +556,10 @@ export const buildLockedVersionReport = (params: {
     return { success: false, error: unanswered.error };
   }
 
-  const versions = judgeLockedVersions({ locked: params.locked, compiler: params.compiler });
-  const refused = listBindingRefusals({ root: params.root, compiler: params.compiler, judged: versions.judged });
+  // Its answer counts first; null for a project without a pin.
+  const compiler = params.lockfile.toolchain?.compiler ?? null;
+  const versions = judgeLockedVersions({ locked: params.locked, compiler: compiler });
+  const refused = listBindingRefusals({ root: params.root, compiler: compiler, judged: versions.judged });
 
   if (refused.length > 0)
   {
@@ -531,7 +568,7 @@ export const buildLockedVersionReport = (params: {
 
   const unsafe = versions.judged.flatMap((locked): WaivedLockedVersion[] =>
   {
-    const waived = findWaivedLockedVersion({ root: params.root, compiler: params.compiler, judged: locked });
+    const waived = findWaivedLockedVersion({ root: params.root, compiler: compiler, judged: locked });
 
     return waived === null ? [] : [waived];
   });
@@ -542,6 +579,7 @@ export const buildLockedVersionReport = (params: {
       yanks: { yanked: listYankedVersions(versions.judged), unchecked: versions.unchecked },
       deprecated: listDeprecatedVersions(params.locked),
       advisories: buildAdvisoryReport(params.locked, params.registry),
+      youngFixes: listLockedYoungFixes(params),
       platform: { unsafe: unsafe },
     },
   };

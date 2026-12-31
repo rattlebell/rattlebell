@@ -306,7 +306,6 @@ const loadCallRefusal = async (params: {
 
     const refusal = findCombinedVersionRefusal({
       context: context,
-      name: name,
       document: document.value,
       version: version,
     });

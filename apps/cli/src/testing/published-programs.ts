@@ -17,6 +17,7 @@ import {
   buildSpecPackageVersion,
   buildSpecProgramCheck,
   buildSpecServedProgram,
+  buildSpecVersionAdvisory,
 } from '@rattlebell/contract/package-document.fixtures';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
@@ -164,6 +165,60 @@ export const buildSpecContentAboveIo = (file: SpecProgramFile, ioVersions: SpecO
     answers: answerSpecPackage('acme__io', ioVersions),
   };
 };
+
+const specAdvisory = buildSpecVersionAdvisory();
+
+// @acme/http 1.2.0 with the program, a young version that closes the advisory of 1.1.0.
+export const buildSpecYoungFixContent = (file: SpecProgramFile): SpecPublishedContent =>
+{
+  return {
+    files: [file],
+    versionFields: SPEC_YOUNG_FIELDS,
+    otherVersions: [{ version: '1.1.0', advisories: [specAdvisory] }],
+  };
+};
+
+// As a result holds the fix of buildSpecYoungFixContent, and as each text names it.
+export const specYoungFix = {
+  name: 'acme__http',
+  version: '1.2.0',
+  ...SPEC_YOUNG_FIELDS,
+  ageMs: 10_800_000,
+  closedAdvisories: [specAdvisory],
+};
+
+export const SPEC_YOUNG_FIX_LINE =
+  '@acme/http 1.2.0, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.';
+
+// @acme/http 1.2.0 with the program, which an advisory reaches. 1.3.0 closes it and needs a young version of @acme/io.
+export const buildSpecWaitingFixContent = (file: SpecProgramFile): SpecPublishedContent =>
+{
+  return {
+    files: [file],
+    versionFields: { advisories: [specAdvisory] },
+    otherVersions: [{
+      version: '1.3.0',
+      ...SPEC_YOUNG_FIELDS,
+      dependencies: { acme__io: '^1.1.0' },
+      platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.1.0' }, programs: [file.program] }])],
+    }],
+    answers: answerSpecPackage('acme__io', [
+      { version: '1.0.0' },
+      { version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' },
+    ]),
+  };
+};
+
+// The fields of the fix of buildSpecWaitingFixContent a spec compares, and the line of each text.
+export const specWaitingFix = {
+  name: 'acme__http',
+  version: '1.3.0',
+  closedAdvisories: [specAdvisory],
+  youngVersions: [{ name: 'acme__io', version: '1.1.0', reason: { comesOfAgeAt: '2026-01-03T22:00:00.000Z' } }],
+};
+
+export const SPEC_WAITING_FIX_LINE =
+  '@acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high). An install takes it together with @acme/io 1.1.0, which is too young, from 2026-01-03T22:00:00.000Z, in 3 days.';
 
 export type SpecPublishedPackage = {
   context: CommandContext;

@@ -2,7 +2,7 @@ import type { BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
-import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecVersionAdvisory, buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
@@ -120,6 +120,21 @@ describe('matchDependency', () =>
       kind: 'matched',
       name: 'bits',
       range: '^1.4.0',
+    });
+  });
+
+  it('builds the range on a young version that closes an advisory', () =>
+  {
+    const answer = buildAgedAnswer([
+      { version: '1.4.0', advisories: [buildSpecVersionAdvisory()] },
+      { version: '1.4.1', hoursAgo: 3 },
+      { version: '1.5.0', hoursAgo: 2 },
+    ]);
+
+    expect(matchDependency({ dependency: unversionedDependency, answers: [answer], now: NOW })).toEqual({
+      kind: 'matched',
+      name: 'bits',
+      range: '^1.4.1',
     });
   });
 

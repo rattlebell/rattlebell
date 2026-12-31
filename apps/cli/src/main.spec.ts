@@ -976,7 +976,7 @@ Keep the programs of a published package as commands of your user.
 
 Options:
   -g, --global         Work on the commands of your user, not on the project. Default: false.
-  --allow-young        Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. Default: false.
+  --allow-young        Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. The fix of a security advisory needs no such option. Default: false.
   --compiler <folder>  On Apple silicon, use a trusted unpacked Rattle compiler for builds in this call. bell checks no registry digest for it.
   --from <file>        Restore versions and program choices from a file of bell ls -g --export.
   --bin <program>      `,

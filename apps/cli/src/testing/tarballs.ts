@@ -34,7 +34,7 @@ export const buildSpecTarball = (source: SpecTarballSource): SpecTarball =>
 export type SpecRelease =
   & Pick<
     SpecPackageVersionParams,
-    'version' | 'state' | 'dependencies' | 'platform' | 'yank' | 'advisories'
+    'version' | 'state' | 'publishedAt' | 'dependencies' | 'platform' | 'yank' | 'advisories'
   >
   & {
     // Those its manifest names and the registry does not list.

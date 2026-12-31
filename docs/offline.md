@@ -120,7 +120,7 @@ An offline run reads the [private packages](/docs/installing#private-packages) t
 
 A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank, a [deprecation](/docs/deprecating), or an [advisory](/docs/advisories) of a locked version is reported, and a frozen install ends on a refused one.
 
-What came after that time, `bell` cannot see offline: a new version, a later yank, a later advisory, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
+What came after that time, `bell` cannot see offline: a new version, a later yank, a later advisory or its withdrawal, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
 
 ## bell never goes offline by itself
 

@@ -4,7 +4,12 @@ import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rat
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { getVersionCheckJudgment } from '@rattlebell/contract/package-document';
-import { compareVersions, isVersionSatisfying, sortVersionsNewestFirst } from '@rattlebell/contract/versions';
+import {
+  compareVersions,
+  isPrerelease,
+  isVersionSatisfying,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
 
 import type {
   CandidateContext,
@@ -17,10 +22,11 @@ import type {
 import { formatShortList } from './format-limited-list.ts';
 import {
   findCandidateRefusal,
+  findReleaseAgeWait,
   formatRefusedVersion,
   formatYankedVersions,
   judgeHeldBackVersions,
-  listPublishedVersions,
+  listOfferedVersions,
 } from './version-refusals.ts';
 
 // No published version satisfies the range.
@@ -101,15 +107,63 @@ export const orderCandidates = (params: {
   });
 };
 
+export type MoveContext = Pick<CandidateContext, 'root' | 'compiler' | 'now'>;
+
+// Of the versions a package may move to from the one it holds, which stands in neither part.
+type OrderedMoves = {
+  newer: PackageVersion[];
+  older: PackageVersion[];
+};
+
+// The order in which a search for the fix of an advisory tries the versions of a package: each part nearest first, the
+// newer ones that are too young by their age alone after the others. Only a waived package has several platform tiers,
+// and an install takes its accepted versions first.
+export const orderMoves = (params: {
+  context: MoveContext;
+  name: PackageName;
+  versions: PackageVersion[];
+  heldVersion: Version;
+}): OrderedMoves =>
+{
+  const isYoung = (version: PackageVersion): boolean =>
+  {
+    return findReleaseAgeWait({
+      settings: params.context.root,
+      now: params.context.now,
+      name: params.name,
+      publishedAt: version.publishedAt,
+    }) !== null;
+  };
+  const compareTiers = (left: PackageVersion, right: PackageVersion): number =>
+  {
+    return getPlatformTierRank(left, params.context.compiler) - getPlatformTierRank(right, params.context.compiler);
+  };
+  const newestFirst = sortVersionsNewestFirst(params.versions);
+  const newer = newestFirst.filter(({ version }) => compareVersions(version, params.heldVersion) > 0).toReversed();
+  const older = newestFirst.filter(({ version }) => compareVersions(version, params.heldVersion) < 0);
+  const newerOldEnoughFirst = [...newer.filter((version) => !isYoung(version)), ...newer.filter(isYoung)];
+
+  return { newer: newerOldEnoughFirst.toSorted(compareTiers), older: older.toSorted(compareTiers) };
+};
+
+// The same order among the releases and among the prereleases. For versions no range admitted, since a project takes a
+// prerelease only where its range names one.
+export const putPrereleasesLast = (versions: PackageVersion[]): PackageVersion[] =>
+{
+  return [
+    ...versions.filter((version) => !isPrerelease(version.version)),
+    ...versions.filter((version) => isPrerelease(version.version)),
+  ];
+};
+
 // What the range takes of the package by itself: whether a graph with that version stands is the business of the search.
 export const judgeRange = (params: {
   context: CandidateContext;
-  name: PackageName;
   document: PackageDocument;
   range: Range;
 }): RangeJudgment =>
 {
-  const satisfying = listPublishedVersions(params.document).filter((version) =>
+  const satisfying = listOfferedVersions(params).filter((version) =>
   {
     return isVersionSatisfying(version.version, params.range);
   });
@@ -121,7 +175,7 @@ export const judgeRange = (params: {
 
   const findRefusal = (version: PackageVersion): CandidateRefusal | null =>
   {
-    return findCandidateRefusal({ context: params.context, name: params.name, version: version });
+    return findCandidateRefusal({ context: params.context, document: params.document, version: version });
   };
   const heldBack = judgeHeldBackVersions(satisfying, findRefusal);
 
@@ -138,7 +192,7 @@ export const judgeRange = (params: {
 
   if (version === undefined)
   {
-    throw new Error(`No version of ${params.name} is a candidate, and nothing holds them back.`);
+    throw new Error(`No version of ${params.document.name} is a candidate, and nothing holds them back.`);
   }
 
   return { kind: 'taken', version: version };

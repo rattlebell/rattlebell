@@ -341,10 +341,19 @@ const toActualUpdate = (update: SpecUpdate): unknown =>
       name: update.name,
       previousVersion: update.previousVersion,
       version: update.version,
+      youngFixes: update.youngFixes,
+      waitingFixes: update.waitingFixes,
       commands: commands,
       removedCommands: update.removedCommands,
     }
-    : { outcome: update.outcome, name: update.name, version: update.version, commands: commands };
+    : {
+      outcome: update.outcome,
+      name: update.name,
+      version: update.version,
+      youngFixes: update.youngFixes,
+      waitingFixes: update.waitingFixes,
+      commands: commands,
+    };
 };
 
 const listChanges = (update: SpecUpdate): Record<string, unknown> | undefined =>

@@ -193,7 +193,7 @@ const manifestFields = {
     MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
   ).meta({
     description:
-      'The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package.',
+      'The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package or the version closes a security advisory.',
   }),
   minimumReleaseAgeExclude: z.array(packageSelectionSchema).default([]).meta({
     description:

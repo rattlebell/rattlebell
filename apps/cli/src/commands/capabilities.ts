@@ -9,10 +9,11 @@ import { listCapabilitiesBlocks } from '../output/capability-blocks.ts';
 import { buildCapabilitiesResult } from '../resolve/capabilities/capability-list.ts';
 import { listLockedSources } from '../resolve/capabilities/locked-sources.ts';
 import { listAcceptedNames } from '../resolve/known-proof.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
 import { loadProjectReadings } from '../toolchain/capability-readings.ts';
 import { CAPABILITIES_COMMAND_TEXT, openBuildRun } from '../toolchain/project-run.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunDocumentLoader } from './install.ts';
 
 export const capabilitiesCommand: Command<'capabilities', CapabilitiesResult> = {
   run: async (_, context) =>

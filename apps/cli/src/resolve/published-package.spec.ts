@@ -397,7 +397,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
       error: {
         code: 'release-age-unmet',
         message:
-          '@acme/http 1.2.0 is held back: proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours. bell takes no version younger than 72 hours.',
+          '@acme/http 1.2.0 is held back: proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours. bell takes no version younger than the minimum release age of 72 hours, which the fix of a security advisory skips.',
         fix: `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. ${OTHER_VERSION_FIX}`,
       },
     },
@@ -408,7 +408,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
       error: {
         code: 'release-age-unmet',
         message:
-          'Every published version of @acme/http is held back: 1.1.0 (proved, but younger than the minimum release age until 2026-06-02T00:00:00.000Z, in 24 hours), 1.0.0 (proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours). bell takes no version younger than 72 hours.',
+          'Every published version of @acme/http is held back: 1.1.0 (proved, but younger than the minimum release age until 2026-06-02T00:00:00.000Z, in 24 hours), 1.0.0 (proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours). bell takes no version younger than the minimum release age of 72 hours, which the fix of a security advisory skips.',
         fix: 'Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours.',
       },
     },

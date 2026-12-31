@@ -690,11 +690,6 @@ const bringMissingCommands = async (
   plan: PackagePlan,
 ): Promise<BellResult<ReadyCommand[]>> =>
 {
-  if (plan.looksToBring.length === 0)
-  {
-    return { success: true, value: [] };
-  }
-
   const programs = await bringPreparedPrograms({
     context: params.context,
     loaded: params.loaded,

@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageAtVersion, PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion, VersionAdvisory } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
@@ -21,9 +21,11 @@ import type {
 import type {
   CandidateContext,
   CandidateRefusal,
+  IsVersionHidden,
   RefusedVersion,
   SearchRoot,
   VersionRefusalTooYoung,
+  YoungFix,
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
@@ -39,7 +41,11 @@ import {
   listSortedPackageEntries,
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
-import { listCountingCombinations } from '@rattlebell/contract/package-document';
+import {
+  isVersionAffected,
+  listAdvisoriesLeftBehind,
+  listCountingCombinations,
+} from '@rattlebell/contract/package-document';
 import {
   anyVersionRange,
   buildExactRange,
@@ -49,15 +55,19 @@ import {
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
-import { getPlatformTierRank, orderCandidates } from '@rattlebell/resolver/range-judgment';
+import { getPlatformTierRank, orderCandidates, orderMoves } from '@rattlebell/resolver/range-judgment';
 import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 import {
   buildReleaseAgeExclusions,
   findAcceptanceRefusal,
   findCandidateRefusal,
   findPlatformRefusal,
+  findReleaseAgeWait,
+  findYoungFix,
+  hideNoVersion,
   isVersionWaived,
   listCandidateVersions,
+  listOfferedVersions,
   listPublishedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
@@ -99,6 +109,24 @@ export type Resolution = {
   passedOver: PassedOverPackage[];
   // null when the minimum release age kept no newer proved version out, or when no graph with one was found.
   releaseAgeHold: ReleaseAgeHold | null;
+  // By name.
+  waitingFixes: WaitingFix[];
+};
+
+// The version an install takes, once waiting is enough, in place of one that an advisory reaches. All fields are of the
+// one graph it takes then.
+export type WaitingFix = PackageAtVersion & {
+  closedAdvisories: VersionAdvisory[];
+  // What that graph holds that is still too young: the version itself, or others it needs.
+  youngVersions: YoungVersions;
+};
+
+// What the minimum release age and the advisories did to the versions of a graph, each list by name.
+export type ReleaseAgeFixes = {
+  // Those that skip the minimum release age because they close an advisory.
+  youngFixes: YoungFix[];
+  // Those that would close an advisory of a version of the graph, once waiting is enough.
+  waitingFixes: WaitingFix[];
 };
 
 // What the project would take newly without its minimum release age.
@@ -135,6 +163,8 @@ export type ResolutionInputs = {
   released: Set<PackageName>;
   // The value of --registry a call the errors suggest needs, null for none.
   registry: string | null;
+  // Left out where the command leaves out no version.
+  isVersionHidden?: IsVersionHidden | undefined;
 };
 
 type ReleaseAgeLift = {
@@ -186,8 +216,8 @@ type VersionSearch =
   | VersionSearchResolved
   | Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>;
 
-export type PublishedVersionSearchResolved = VersionSearchResolved & {
-  // By name, what the default minimum release age holds back, also where the context takes it.
+export type PublishedVersionSearchResolved = VersionSearchResolved & ReleaseAgeFixes & {
+  // By name, what the default minimum release age holds back, also where the context takes it. Without the young fixes.
   youngVersions: YoungVersion[];
 };
 
@@ -312,7 +342,7 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
 
   const lockedVersion = lockedPackage?.version ?? null;
   const candidates = orderCandidates({
-    candidates: listCandidateVersions({ context: context, name: name, document: document }),
+    candidates: listCandidateVersions({ context: context, document: document }),
     keptLockedVersion: context.released.has(name) ? null : lockedVersion,
     compiler: context.compiler,
   });
@@ -602,11 +632,10 @@ const loadRangeChanges = async (
 // null for a version anything else holds back as well, since waiting for its age alone would not help.
 const findReleaseAgeRefusal = (
   context: CandidateContext,
-  name: PackageName,
-  version: PackageVersion,
+  judged: Pick<Decision, 'document' | 'version'>,
 ): VersionRefusalTooYoung | null =>
 {
-  const refusal = findCandidateRefusal({ context: context, name: name, version: version });
+  const refusal = findCandidateRefusal({ context: context, document: judged.document, version: judged.version });
 
   return refusal?.kind === 'too-young' ? refusal : null;
 };
@@ -633,41 +662,57 @@ const buildOldEnoughFirstArrangement = (
 
     const isYoung = (candidate: Decision): boolean =>
     {
-      return findReleaseAgeRefusal(context, name, candidate.version) !== null;
+      return findReleaseAgeRefusal(context, candidate) !== null;
     };
 
     return [...candidates.filter((candidate) => !isYoung(candidate)), ...candidates.filter(isYoung)];
   };
 };
 
-// By name, what the graph holds that is too young for the context: the names whose exclusion lets it stand.
+const listSortedDecisions = (decisions: Map<PackageName, Decision>): [PackageName, Decision][] =>
+{
+  return [...decisions].toSorted((left, right) => compareCodeUnits(left[0], right[0]));
+};
+
+// By name, what the graph holds that is too young for the context: the names whose exclusion lets it stand. A young fix
+// is not among them.
 const listYoungDecisions = (context: CandidateContext, decisions: Map<PackageName, Decision>): YoungVersion[] =>
 {
-  return [...decisions]
-    .toSorted((left, right) => compareCodeUnits(left[0], right[0]))
-    .flatMap(([name, decision]): YoungVersion[] =>
-    {
-      const refusal = findReleaseAgeRefusal(context, name, decision.version);
+  return listSortedDecisions(decisions).flatMap(([name, decision]): YoungVersion[] =>
+  {
+    const refusal = findReleaseAgeRefusal(context, decision);
 
-      return refusal === null ? [] : [{
-        name: name,
-        version: decision.version.version,
-        publishedAt: decision.version.publishedAt,
-        reason: refusal,
-      }];
-    });
+    return refusal === null ? [] : [{
+      name: name,
+      version: decision.version.version,
+      publishedAt: decision.version.publishedAt,
+      reason: refusal,
+    }];
+  });
+};
+
+const listYoungFixes = (context: CandidateContext, decisions: Map<PackageName, Decision>): YoungFix[] =>
+{
+  return listSortedDecisions(decisions).flatMap(([, { document, version }]) =>
+  {
+    return findYoungFix({ context: context, document: document, version: version }) ?? [];
+  });
 };
 
 // null when no version is too young or the search found no graph, so whatever ends it leaves the outcome of the
 // resolution as it is.
-const loadReleaseAgeLift = async (
-  context: SearchContext,
-  newestFirst: Set<PackageName>,
-): Promise<ReleaseAgeLift | null> =>
+const loadReleaseAgeLift = async (params: {
+  context: SearchContext;
+  arrangeCandidates: ArrangeCandidates;
+  budget: SearchBudget;
+}): Promise<ReleaseAgeLift | null> =>
 {
-  const hasYoungVersion = [...context.searchedDocuments].some(([name, document]) =>
+  const hasYoungVersion = [...params.context.searchedDocuments.values()].some((document) =>
   {
-    return listPublishedVersions(document).some((version) => findReleaseAgeRefusal(context, name, version) !== null);
+    return listOfferedVersions({ context: params.context, document: document }).some((version) =>
+    {
+      return findReleaseAgeRefusal(params.context, { document: document, version: version }) !== null;
+    });
   });
 
   if (!hasYoungVersion)
@@ -676,8 +721,8 @@ const loadReleaseAgeLift = async (
   }
 
   const outcome = await searchGraph(
-    buildAgelessContext(context),
-    buildOldEnoughFirstArrangement(context, newestFirst),
+    { ...buildAgelessContext(params.context), budget: params.budget },
+    params.arrangeCandidates,
   );
 
   if (outcome.kind !== 'resolved')
@@ -685,23 +730,44 @@ const loadReleaseAgeLift = async (
     return null;
   }
 
-  const [first, ...further] = listYoungDecisions(context, outcome.decisions);
+  const [first, ...further] = listYoungDecisions(params.context, outcome.decisions);
 
   return first === undefined ? null : { decisions: outcome.decisions, youngVersions: [first, ...further] };
 };
 
-// Those of the names with a version in the graph that is too young by its age alone, their own or one below them. An
-// entry of minimumReleaseAgeExclude does not count, so none that an earlier call wrote keeps a name at its lock.
+// For a conflict, the young versions of the graph that stands once the minimum release age is lifted; null where the
+// search finds none even then.
+const loadNeededYoungVersions = async (context: SearchContext): Promise<YoungVersions | null> =>
+{
+  const lift = await loadReleaseAgeLift({
+    context: context,
+    arrangeCandidates: buildOldEnoughFirstArrangement(context, new Set()),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  });
+
+  return lift?.youngVersions ?? null;
+};
+
+// Those of the names with a version in the graph that is too young by its age alone, their own or one below them.
+// Neither an entry of minimumReleaseAgeExclude nor an advisory the version closes counts, so neither keeps a name at
+// its lock.
 const findNamesNeedingYoungVersion = (params: {
   context: CandidateContext;
   decisions: Map<PackageName, Decision>;
   names: PackageName[];
 }): Set<PackageName> =>
 {
-  const youngVersions = listYoungDecisions(
-    { ...params.context, root: { ...params.context.root, minimumReleaseAgeExclude: [] } },
-    params.decisions,
-  );
+  const youngNames = [...params.decisions].flatMap(([name, { version }]) =>
+  {
+    const wait = findReleaseAgeWait({
+      settings: { ...params.context.root, minimumReleaseAgeExclude: [] },
+      now: params.context.now,
+      name: name,
+      publishedAt: version.publishedAt,
+    });
+
+    return wait === null ? [] : [name];
+  });
 
   return new Set(params.names.filter((name) =>
   {
@@ -713,7 +779,7 @@ const findNamesNeedingYoungVersion = (params: {
       },
     });
 
-    return youngVersions.some((young) => reachedNames.has(young.name));
+    return youngNames.some((youngName) => reachedNames.has(youngName));
   }));
 };
 
@@ -727,7 +793,11 @@ const loadReleaseAgeHold = async (
   {
     return findLockedRegistryPackage(context.locked, name)?.version !== decision.version.version;
   });
-  const lift = await loadReleaseAgeLift(context, new Set(moved.map(([name]) => name)));
+  const lift = await loadReleaseAgeLift({
+    context: context,
+    arrangeCandidates: buildOldEnoughFirstArrangement(context, new Set(moved.map(([name]) => name))),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  });
 
   if (lift === null)
   {
@@ -754,6 +824,185 @@ const loadReleaseAgeHold = async (
   };
 };
 
+const arrangeVersionsOf = (
+  candidates: Decision[],
+  arrangeVersions: (versions: PackageVersion[]) => PackageVersion[],
+): Decision[] =>
+{
+  const candidatesByVersion = new Map(candidates.map((candidate) => [candidate.version, candidate]));
+
+  return arrangeVersions([...candidatesByVersion.keys()]).flatMap((version) => candidatesByVersion.get(version) ?? []);
+};
+
+// The affected name takes only a newer version no advisory reaches, and every other one of the graph the version it has
+// there where it can. An older one stands last: the install passed it over, so it would not go back to it either.
+const buildFixArrangement = (params: {
+  context: SearchContext;
+  decisions: Map<PackageName, Decision>;
+  affectedName: PackageName;
+}): ArrangeCandidates =>
+{
+  const arrangeNewName = buildOldEnoughFirstArrangement(params.context, new Set());
+
+  return (candidates, name) =>
+  {
+    const taken = params.decisions.get(name)?.version;
+
+    if (taken === undefined)
+    {
+      return arrangeNewName(candidates, name);
+    }
+
+    return arrangeVersionsOf(candidates, (versions) =>
+    {
+      const { newer, older } = orderMoves({
+        context: params.context,
+        name: name,
+        versions: versions,
+        heldVersion: taken.version,
+      });
+
+      return name === params.affectedName
+        ? newer.filter((version) => !isVersionAffected(version))
+        : [...versions.filter(({ version }) => version === taken.version), ...newer, ...older];
+    });
+  };
+};
+
+// null where the graph holds no version of the name that no advisory reaches, and where nothing in it waits.
+const buildWaitingFix = (params: {
+  // Of the command, for which the young versions of the graph still wait.
+  context: CandidateContext;
+  name: PackageName;
+  affected: PackageVersion;
+  decisions: Map<PackageName, Decision>;
+}): WaitingFix | null =>
+{
+  const version = params.decisions.get(params.name)?.version;
+  const [first, ...further] = listYoungDecisions(params.context, params.decisions);
+
+  if (version === undefined || isVersionAffected(version) || first === undefined)
+  {
+    return null;
+  }
+
+  return {
+    name: params.name,
+    version: version.version,
+    closedAdvisories: listAdvisoriesLeftBehind(params.affected, version),
+    youngVersions: [first, ...further],
+  };
+};
+
+// The first answer of a search repeated while the young versions come of age one after the other, the one whose wait ends
+// first counted as old enough first, so nothing the answer can do without delays it; null where no repeat has one.
+export const searchWhileComingOfAge = async <TAnswer>(params: {
+  youngVersions: YoungVersion[];
+  // Those whose age counts as met already.
+  ageMetVersions: DependencyCombination;
+  // null where the graph of this step gives no answer; an answer of a failure ends the steps too.
+  search: (ageMetVersions: DependencyCombination) => Promise<TAnswer | null>;
+}): Promise<TAnswer | null> =>
+{
+  const firstOfAgeFirst = params.youngVersions.toSorted((left, right) =>
+  {
+    return left.reason.remainingMs - right.reason.remainingMs;
+  });
+  let { ageMetVersions } = params;
+
+  for (const { name, version } of firstOfAgeFirst)
+  {
+    ageMetVersions = { ...ageMetVersions, [name]: version };
+
+    const answer = await params.search(ageMetVersions);
+
+    if (answer !== null)
+    {
+      return answer;
+    }
+  }
+
+  return null;
+};
+
+// The first fix of the name the command itself would take, by its own order of candidates, while the young versions come
+// of age; null where it takes none in the end, since more than their age holds it back.
+const loadFixAfterWait = async (params: {
+  context: SearchContext;
+  name: PackageName;
+  affected: PackageVersion;
+  youngVersions: YoungVersions;
+  budget: SearchBudget;
+}): Promise<WaitingFix | null> =>
+{
+  return await searchWhileComingOfAge({
+    youngVersions: params.youngVersions,
+    ageMetVersions: params.context.ageMetVersions,
+    search: async (ageMetVersions) =>
+    {
+      const context = buildSearchContext({ ...params.context, ageMetVersions: ageMetVersions });
+      const outcome = await searchGraph({ ...context, budget: params.budget }, keepCandidates);
+
+      return outcome.kind === 'resolved'
+        ? buildWaitingFix({
+          context: params.context,
+          name: params.name,
+          affected: params.affected,
+          decisions: outcome.decisions,
+        })
+        : null;
+    },
+  });
+};
+
+// By name, the fixes the minimum release age alone keeps out, for each affected version that no lock kept in the graph.
+// Each is searched by itself, so it waits for no other release, but all share one budget: once that is spent, the name
+// being searched and those after it get no waiting fix, and nothing reports it.
+const loadWaitingFixes = async (
+  context: SearchContext,
+  decisions: Map<PackageName, Decision>,
+): Promise<WaitingFix[]> =>
+{
+  const budget: SearchBudget = { versionTriesLeft: VERSION_TRY_MAX_COUNT };
+  const waitingFixes: WaitingFix[] = [];
+
+  for (const [name, { version: taken }] of listSortedDecisions(decisions))
+  {
+    const isLockKept = !context.released.has(name) && findLockedVersion(context.locked, name) === taken.version;
+
+    if (isLockKept || !isVersionAffected(taken))
+    {
+      continue;
+    }
+
+    const lift = await loadReleaseAgeLift({
+      context: context,
+      arrangeCandidates: buildFixArrangement({ context: context, decisions: decisions, affectedName: name }),
+      budget: budget,
+    });
+
+    if (lift === null)
+    {
+      continue;
+    }
+
+    const fix = await loadFixAfterWait({
+      context: context,
+      name: name,
+      affected: taken,
+      youngVersions: lift.youngVersions,
+      budget: budget,
+    });
+
+    if (fix !== null)
+    {
+      waitingFixes.push(fix);
+    }
+  }
+
+  return waitingFixes;
+};
+
 // A waiver of the combinations helps only where a graph stands without them, so ranges that leave none by themselves
 // are the conflict to name.
 const loadConflictError = async (
@@ -762,8 +1011,7 @@ const loadConflictError = async (
 ): Promise<BellError> =>
 {
   const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
-  const lift = await loadReleaseAgeLift(context, new Set());
-  const youngVersions = lift?.youngVersions ?? null;
+  const youngVersions = await loadNeededYoungVersions(context);
 
   // Test the actual project even when an unbound search below found the conflict. One budget for all suggestions,
   // with the original age, compiler, lock and combination rules in force. A failed trial needs no further advice.
@@ -889,7 +1137,7 @@ const findPassedOverLockedVersion = (params: {
 
   const refusal = params.combinationRefusals.get(locked.version) ?? findCandidateRefusal({
     context: params.context,
-    name: params.name,
+    document: params.decision.document,
     version: locked,
   });
 
@@ -907,7 +1155,7 @@ const listPassedOverVersions = (params: {
 {
   const takenTier = getPlatformTierRank(params.decision.version, params.context.compiler);
   const satisfying = listVersionsSatisfyingAll(
-    listPublishedVersions(params.decision.document),
+    listOfferedVersions({ context: params.context, document: params.decision.document }),
     params.requirements,
   );
   const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
@@ -925,7 +1173,7 @@ const listPassedOverVersions = (params: {
   {
     const refusal = params.combinationRefusals.get(version.version) ?? findCandidateRefusal({
       context: { ...params.context, locked: null },
-      name: params.name,
+      document: params.decision.document,
       version: version,
     });
 
@@ -954,9 +1202,7 @@ const listPassedOverPackages = (params: {
   rejections: Map<PackageName, SearchRejection[]>;
 }): PassedOverPackage[] =>
 {
-  const decisions = [...params.decisions].toSorted((left, right) => compareCodeUnits(left[0], right[0]));
-
-  return decisions.flatMap(([name, decision]): PassedOverPackage[] =>
+  return listSortedDecisions(params.decisions).flatMap(([name, decision]): PassedOverPackage[] =>
   {
     const passedOver = listPassedOverVersions({
       context: params.context,
@@ -1104,16 +1350,21 @@ export const searchPublishedVersions = async (params: {
   {
     case 'resolved':
     {
+      // Under take a young affected version is a candidate too, and what only the option let in would pass as its fix.
+      const youngFixes = listYoungFixes({ ...context, young: { kind: 'wait' } }, search.decisions);
+      const youngFixNames = new Set(youngFixes.map(({ name }) => name));
       const agedContext: CandidateContext = { ...params.context, young: { kind: 'wait' }, ageMetVersions: {} };
+      const youngVersions = listYoungDecisions(agedContext, search.decisions);
 
-      return { ...search, youngVersions: listYoungDecisions(agedContext, search.decisions) };
+      return {
+        ...search,
+        youngFixes: youngFixes,
+        youngVersions: youngVersions.filter(({ name }) => !youngFixNames.has(name)),
+        waitingFixes: await loadWaitingFixes(context, search.decisions),
+      };
     }
     case 'conflict':
-    {
-      const lift = await loadReleaseAgeLift(context, new Set());
-
-      return { ...search, youngVersions: lift?.youngVersions ?? null };
-    }
+      return { ...search, youngVersions: await loadNeededYoungVersions(context) };
     case 'aborted':
     case 'gave-up':
       return search;
@@ -1132,6 +1383,7 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Proje
     yankLiftedVersions: {},
     locked: params.locked,
     released: params.released,
+    isVersionHidden: params.isVersionHidden ?? hideNoVersion,
     fixedNames: new Set([params.root.name, ...fixed.paths.keys()]),
     fixedPaths: fixed.paths,
     requirements: fixed.requirements,
@@ -1321,6 +1573,8 @@ export const searchProjectGraph = async (
     liftedNames: Set<PackageName>;
     // Left out for a project of one lockfile.
     yankLiftedVersions?: CandidateContext['yankLiftedVersions'];
+    // Whose age counts as met for the search alone, so the graph still names them as young.
+    ageMetVersions?: CandidateContext['ageMetVersions'];
     arrangeVersions: ArrangeVersions;
     // Counted down by this search, beside the bound it has of its own.
     budget: SearchBudget;
@@ -1356,12 +1610,11 @@ export const searchProjectGraph = async (
       ...context,
       root: { ...context.root, overrides: { ...context.root.overrides, ...liftingOverrides.value } },
       young: params.young,
+      ageMetVersions: params.ageMetVersions ?? {},
     },
     (candidates, name) =>
     {
-      const candidatesByVersion = new Map(candidates.map((candidate) => [candidate.version, candidate]));
-      const arranged = params.arrangeVersions([...candidatesByVersion.keys()], name)
-        .flatMap((version) => candidatesByVersion.get(version) ?? []);
+      const arranged = arrangeVersionsOf(candidates, (versions) => params.arrangeVersions(versions, name));
 
       return params.young.kind === 'take'
         ? buildOldEnoughFirstArrangement(context, params.targets)(arranged, name)
@@ -1441,6 +1694,7 @@ export const resolveDependencies = async (params: ResolutionInputs): Promise<Bel
           requirements: search.requirements,
           passedOver: search.passedOver,
           releaseAgeHold: await loadReleaseAgeHold(context, search.decisions),
+          waitingFixes: await loadWaitingFixes(context, search.decisions),
         },
       };
     case 'aborted':
