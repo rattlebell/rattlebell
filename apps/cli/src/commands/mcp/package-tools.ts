@@ -26,10 +26,8 @@ type WhyAnswer = Omit<WhyResult, 'chains'> & {
   chains: { links: DependencyChainLink[]; }[];
 };
 
-type AuditAnswer = Pick<
-  AuditResult,
-  'projectName' | 'findings' | 'unchecked' | 'unservedAdvisories' | 'youngFixes'
->;
+// Without the two fields that answer options no call of the tool has.
+type AuditAnswer = Omit<AuditResult, 'failingSeverity' | 'fix'>;
 
 // Flat, so that the words of a publisher in the report of the install stand apart from what the call changed, and a
 // field too large for the answer takes no other one with it.
@@ -218,15 +216,7 @@ export const auditTool = defineTool({
       return audited;
     }
 
-    // Without the two fields that answer options no call of the tool has.
-    const { findings, projectName, unchecked, unservedAdvisories, youngFixes } = audited.value;
-    const answer: AuditAnswer = {
-      projectName: projectName,
-      findings: findings,
-      unchecked: unchecked,
-      unservedAdvisories: unservedAdvisories,
-      youngFixes: youngFixes,
-    };
+    const { failingSeverity, fix, ...answer } = audited.value;
 
     // An audit finds nothing in the project itself, so findings of it alone would read as a clean project.
     return {

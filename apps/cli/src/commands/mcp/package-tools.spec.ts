@@ -9,7 +9,7 @@ import type { SpecCheckout } from '../../testing/locked-project.ts';
 
 import { createSpecInstalledCheckout } from '../../testing/locked-project.ts';
 import { createSpecProofSystem } from '../../testing/proof-system.ts';
-import { serveSpecPackage, serveSpecReleases, serveSpecVersions } from '../../testing/served-answers.ts';
+import { serveSpecPackage, serveSpecReleases } from '../../testing/served-answers.ts';
 import { loadSpecMeasuringFunction, runSpecTool } from '../../testing/tool-answers.ts';
 import { addPackageTool, auditTool, getCapabilitiesTool, whyPackageTool } from './package-tools.ts';
 
@@ -23,19 +23,12 @@ const createReadableCheckout = (): Promise<SpecCheckout> =>
 // An affected version and the one that closes its advisory, a day old by the clock of the spec.
 const serveSpecYoungFix = (name: string, affectedVersion: string, fixedVersion: string): void =>
 {
-  const releases = [affectedVersion, fixedVersion].map((version) =>
-  {
-    return { version: version, files: { 'src/lib.rt': 'pub fn read() {}\n' } };
-  });
+  const files = { 'src/lib.rt': 'pub fn read() {}\n' };
 
-  serveSpecVersions(
-    serveSpecReleases(name, releases).map((served) =>
-    {
-      return served.version === fixedVersion
-        ? { ...served, publishedAt: '2025-12-31T00:00:00.000Z' }
-        : { ...served, advisories: [advisory] };
-    }),
-  );
+  serveSpecReleases(name, [
+    { version: affectedVersion, files: files, advisories: [advisory] },
+    { version: fixedVersion, files: files, publishedAt: '2025-12-31T00:00:00.000Z' },
+  ]);
 };
 
 beforeEach(() =>

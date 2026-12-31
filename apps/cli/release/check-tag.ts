@@ -3,6 +3,7 @@ import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script
 
 import { join } from 'node:path';
 
+import { isPrerelease, versionSchema } from '@rattlebell/contract/versions';
 import { readScriptArguments } from '@rattlebell/release/check-script';
 import { reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
 import { isHeadOnMain } from '@rattlebell/release/main-branch';
@@ -56,7 +57,10 @@ const fetchLatest = async (): Promise<Version | null> =>
 const [tag] = readScriptArguments('apps/cli/release/check-tag.ts', ['tag']);
 const version = releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX);
 const registryStatus = await fetchRegistryStatus(version);
-const latest = registryStatus === 404 && !version.includes('-') ? await fetchLatest() : null;
+// The validation refuses a tag that names no version, whatever latest is.
+const parsedVersion = versionSchema.safeParse(version);
+const isNewRelease = registryStatus === 404 && parsedVersion.success && !isPrerelease(parsedVersion.data);
+const latest = isNewRelease ? await fetchLatest() : null;
 
 const validation = validateNpmReleaseTag({
   tag: tag,

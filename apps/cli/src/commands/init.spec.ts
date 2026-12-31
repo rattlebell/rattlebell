@@ -1,7 +1,6 @@
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
-import type { SpecRelease } from '../testing/tarballs.ts';
 import type { InitResult } from './init.ts';
 
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
@@ -13,11 +12,7 @@ import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/c
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import {
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-  buildSpecVersionAdvisory,
-} from '@rattlebell/contract/package-document.fixtures';
+import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createManifest, loadManifest } from '../lib/project.ts';
@@ -33,7 +28,7 @@ import {
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
-import { buildSpecReleaseTarball, serveSpecTarball } from '../testing/tarballs.ts';
+import { buildSpecDocumentRoute, serveSpecReleases } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
@@ -84,26 +79,10 @@ const createSpecProjectFolder = async (name: string): Promise<string> =>
   return folderPath;
 };
 
-// Serves the document of a library and the tarball of each release, one published long ago when it names no time.
-const publishSpecReleases = (name: string, releases: (SpecRelease & { publishedAt?: string; })[]): void =>
+// An import also asks for the name within the scope of the owner.
+const answerNoScopedPackage = (name: string): void =>
 {
-  const versions = releases.map((release) =>
-  {
-    const { integrity } = serveSpecTarball(buildSpecReleaseTarball(name, release));
-
-    return buildSpecPackageVersion({
-      publishedAt: '2025-01-01T00:00:00.000Z',
-      ...release,
-      name: name,
-      integrity: integrity,
-    });
-  });
-
-  fakeRegistry.answerRoute(`GET /api/v1/packages/${name}/document`, [
-    buildJsonAnswer(200, buildSpecPackageDocumentFromVersions({ name: name, versions: versions })),
-  ]);
-  // An import also asks for the name within the scope of the owner.
-  fakeRegistry.answerRoute(`GET /api/v1/packages/acme__${name}/document`, [
+  fakeRegistry.answerRoute(buildSpecDocumentRoute(`acme__${name}`), [
     buildJsonAnswer(404, { code: 'not-found', message: 'No such package.', fix: 'Name another.' }),
   ]);
 };
@@ -508,15 +487,17 @@ warning  Left out until you decide: 1 dependency
     const folderPath = await createSpecProjectFolder('my_thing');
 
     // bits 1.0.1 is a young fix. paths 1.0.1 would be one, but needs a young version of text.
-    publishSpecReleases('bits', [
+    serveSpecReleases('bits', [
       { version: '1.0.0', advisories: [advisory] },
       { version: '1.0.1', publishedAt: '2025-12-31T21:00:00.000Z' },
     ]);
-    publishSpecReleases('paths', [
+    serveSpecReleases('paths', [
       { version: '1.0.0', advisories: [advisory] },
       { version: '1.0.1', publishedAt: '2025-12-31T21:00:00.000Z', dependencies: { text: '^1.1.0' } },
     ]);
-    publishSpecReleases('text', [{ version: '1.0.0' }, { version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' }]);
+    serveSpecReleases('text', [{ version: '1.0.0' }, { version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' }]);
+    answerNoScopedPackage('bits');
+    answerNoScopedPackage('paths');
     await writeFolderFiles(folderPath, {
       'maraca.toml': `[package]
 name = "app"
