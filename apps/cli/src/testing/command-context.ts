@@ -23,7 +23,7 @@ export const SPEC_REGISTRY_URL = 'https://r.test';
 
 export const SPEC_BELL_VERSION = versionSchema.parse('0.4.0');
 
-const readFixedSpecTime = (): Date =>
+export const readFixedSpecTime = (): Date =>
 {
   return new Date('2026-01-01T00:00:00.000Z');
 };

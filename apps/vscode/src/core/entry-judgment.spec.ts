@@ -2,7 +2,12 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { specAcceptedElsewhere, specCompiler, specOtherCompiler } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecVersionAdvisory,
+  specAcceptedElsewhere,
+  specCompiler,
+  specOtherCompiler,
+} from '@rattlebell/contract/package-document.fixtures';
 import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { specAcceptedElsewhereRefusal } from '@rattlebell/resolver/version-refusals.fixtures';
 import { describe, expect, it } from 'vitest';
@@ -122,6 +127,29 @@ describe('judgeEntry', () =>
       range: '^2.0.0',
       versions: [{ version: '2.0.0' }, { version: '2.1.0', deprecatedFor: 'Old.' }],
       marks: ['deprecated'],
+      newRange: null,
+    },
+    {
+      title: 'the newer version is young and closes the advisory of a deprecated one',
+      range: '^1.0.0',
+      versions: [
+        { version: '1.0.0' },
+        { version: '2.0.0', deprecatedFor: 'Old.', advisories: [buildSpecVersionAdvisory()] },
+        { version: '2.0.1', isYoung: true },
+      ],
+      marks: ['newer'],
+      newRange: '^2.0.1',
+    },
+    {
+      title: 'a deprecated version closes the advisory before a young one',
+      range: '^1.0.0',
+      versions: [
+        { version: '1.0.0' },
+        { version: '2.0.0', advisories: [buildSpecVersionAdvisory()] },
+        { version: '2.0.1', deprecatedFor: 'Old.' },
+        { version: '2.0.2', isYoung: true },
+      ],
+      marks: ['newer'],
       newRange: null,
     },
     {

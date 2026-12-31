@@ -6,12 +6,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { isVersionResolvable } from '@rattlebell/contract/package-document';
-import {
-  anyVersionRange,
-  compareVersions,
-  findNewestVersion,
-  isVersionSatisfying,
-} from '@rattlebell/contract/versions';
+import { compareVersions, findNewestVersion, isPrerelease } from '@rattlebell/contract/versions';
 
 import type { CandidateContext, CandidateRefusal, CombinationRefusal } from '@rattlebell/resolver/version-refusals';
 import type { Command } from '../command.ts';
@@ -68,7 +63,7 @@ const findNewestRelease = (document: PackageDocument): PackageVersion | null =>
 {
   return findNewestVersion(document.versions.filter((version) =>
   {
-    return isVersionResolvable(version) && isVersionSatisfying(version.version, anyVersionRange);
+    return isVersionResolvable(version) && !isPrerelease(version.version);
   }));
 };
 
@@ -88,8 +83,7 @@ const findNewest = (document: PackageDocument, resolved: ResolvedPackage, contex
 
   return {
     newestVersion: release.version,
-    newestRefusal: passed?.reason
-      ?? findCandidateRefusal({ context: context, name: resolved.name, version: release }),
+    newestRefusal: passed?.reason ?? findCandidateRefusal({ context: context, document: document, version: release }),
   };
 };
 

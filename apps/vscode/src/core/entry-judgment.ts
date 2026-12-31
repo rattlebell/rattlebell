@@ -1,8 +1,9 @@
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { PackageDocument, PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
+import type { PackageVersion, VersionDeprecation } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type { RangeJudgment } from '@rattlebell/resolver/range-judgment';
 import type {
+  CandidateContext,
   CandidateRefusal,
   HeldBackVersions,
   VersionRefusalNotAccepted,
@@ -184,26 +185,25 @@ export const judgeEntry = (params: {
     compiler: params.answer.compiler,
     now: params.now,
   });
-  const judge = (document: PackageDocument, range: Range): RangeJudgment =>
-  {
-    return judgeRange({ context: context, name: params.plan.lookup.name, document: document, range: range });
+  const { document } = params.answer;
+  const maintainedContext: CandidateContext = {
+    ...context,
+    isVersionHidden: (_name, version) => isDeprecated(version),
   };
-  const maintainedDocument: PackageDocument = {
-    ...params.answer.document,
-    versions: params.answer.document.versions.filter((version) => !isDeprecated(version)),
-  };
-  const rangeJudgment = judge(params.answer.document, params.plan.range);
+  const rangeJudgment = judgeRange({ context: context, document: document, range: params.plan.range });
   const taken = getTakenVersion(rangeJudgment);
-  const best = getTakenVersion(judge(maintainedDocument, anyVersionRange));
+  const best = getTakenVersion(judgeRange({ context: maintainedContext, document: document, range: anyVersionRange }));
   const isBestNewer = best !== null && (taken === null || compareVersions(best.version, taken.version) > 0);
   const newVersion = isBestNewer ? best.version : null;
   // The quick fix writes what `bell add` writes for the version in this list, whatever operator the old range has.
   const buildNewRange = params.plan.list === 'failedProofDependencies' ? buildExactRange : buildCaretRange;
   const newRange = newVersion === null ? null : buildNewRange(newVersion);
-  const takenByNewRange = newRange === null ? null : getTakenVersion(judge(params.answer.document, newRange));
+  const takenByNewRange = newRange === null
+    ? null
+    : getTakenVersion(judgeRange({ context: context, document: document, range: newRange }));
   const isNewRangeBetter = takenByNewRange !== null && !isDeprecated(takenByNewRange);
-  const described = taken ?? findNewestVersion(listPublishedVersions(params.answer.document));
-  const newest = findNewestResolvableVersion(params.answer.document.versions);
+  const described = taken ?? findNewestVersion(listPublishedVersions(document));
+  const newest = findNewestResolvableVersion(document.versions);
   const marks = listEntryMarks(rangeJudgment, newVersion);
 
   return {
@@ -213,7 +213,7 @@ export const judgeEntry = (params: {
     newest: newest === null ? null : {
       version: newest.version,
       isDeprecated: isDeprecated(newest),
-      refusal: findCandidateRefusal({ context: context, name: params.plan.lookup.name, version: newest }),
+      refusal: findCandidateRefusal({ context: context, document: document, version: newest }),
     },
     marks: marks,
     // An entry without a mark needs no fix: a range that waits for a release age would get an older version.

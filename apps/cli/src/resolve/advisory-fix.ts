@@ -812,7 +812,7 @@ const buildDocumentReason = (params: {
   });
   const heldBack = judgeHeldBackVersions(judged, (version) =>
   {
-    return findCandidateRefusal({ context: context, name: params.target.name, version: version });
+    return findCandidateRefusal({ context: context, document: params.document, version: version });
   });
 
   switch (heldBack?.kind)
@@ -832,7 +832,7 @@ const buildDocumentReason = (params: {
     {
       const candidate = judged.find((version) =>
       {
-        return findCandidateRefusal({ context: context, name: params.target.name, version: version }) === null;
+        return findCandidateRefusal({ context: context, document: params.document, version: version }) === null;
       }) ?? nearest;
       // An override holds in place of the range of a registry package.
       const keepingOut = findOwnEntry(params.fix.root.overrides, params.target.name) === null
