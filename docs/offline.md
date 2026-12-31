@@ -163,7 +163,8 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell new`, `bell init`                                                 | Take the pin from the saved list, and write the project without one where no list is saved.           |
 | `bell toolchain install`                                                | Pins a toolchain the store holds.                                                                     |
 | `bell x`, `bell add -g`, `bell update -g`                               | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
-| `bell fetch`, `bell search`, `bell login`, `bell whoami`                | End with `network-required`.                                                                          |
+| `bell search`, `bell functions`                                         | End with `network-required`.                                                                          |
+| `bell fetch`, `bell login`, `bell whoami`                               | End with `network-required`.                                                                          |
 | `bell store ls`                                                         | Reads the stored copies and the links of the recorded projects.                                       |
 | `bell store verify`                                                     | Ends with `network-required` because it compares packages with fresh copies.                          |
 | `bell doctor --project`                                                 | Lists missing offline files. With `--build-only` it skips the proof kit.                              |

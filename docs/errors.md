@@ -120,6 +120,14 @@ These codes come from the commands of [bell advisory](/docs/advisories), and `in
 - `invalid-request`: for `bell audit`, and for `bell advisory file` and `change`, among other causes the value of `--severity` is not `low`, `medium`, `high`, or `critical`. Nothing was changed. The fix is to name one of the four.
 - `not-implemented`: the registry [takes no advisories](/docs/advisories#a-registry-without-advisories). Nothing was filed, changed, or withdrawn. `bell deprecate` and `bell undeprecate` end with this code too at a registry [without deprecations](/docs/deprecating#a-registry-without-deprecations).
 
+## Function search errors
+
+These codes come from [bell functions](/docs/finding-packages#bell-functions):
+
+- `invalid-request`: the registry cannot search for what the call names. It holds neither a word nor a type, only signs in place of a word, more words or characters than a search takes, an unknown scope behind `--within`, or `--within clause` without a word. The message says which, and `bell` did not ask the registry. The fix shows how to call the command.
+- `not-implemented`: the registry has no search of functions. The fix is to try again after an update of the registry.
+- `rate-limited`: your address asked for more than 60 searches within a minute. Each page of `--all` counts as one. Wait as long as the error says, or a minute, and run the command again.
+
 ## Platform check errors
 
 This code comes from [Platform checks](/docs/platform-checks#what-an-install-takes):

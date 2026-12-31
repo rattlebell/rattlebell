@@ -8,7 +8,7 @@ This page explains how `bell mcp` lets an AI agent work on your project: how to 
 
 The registry has an MCP server of its own, `https://rattlebell.com/mcp`. The two share no tool, so an agent can have both:
 
-- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here.
+- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here. It also searches the functions of every published package by their contracts.
 - **`https://rattlebell.com/mcp`** answers for published packages: search, README, files, and score. See [For AI agents](/docs/getting-started#the-mcp-server).
 
 ## Set it up
@@ -91,6 +91,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 | `lint`                  | Contract and code lints with locations and suggestions                                                            | [bell lint](/docs/linting)                                                        |
 | `measure_strength`      | Whether a public contract determines the outcome for each input                                                   | [bell strength](/docs/contract-strength)                                          |
 | `list_mutations`        | Proposed edits for testing the contracts of the project, without trying them                                      | [bell mutate --list](/docs/mutating#preview-the-changes)                          |
+| `search_functions`      | Functions of published packages, found by their contracts, names, and types                                       | [bell functions](/docs/finding-packages#bell-functions)                           |
 | `why_package`           | The chains that bring a package into the graph                                                                    | [bell why](/docs/dependencies#why-a-package-is-in-the-graph)                      |
 | `get_capabilities`      | What the packages may do, such as any IO                                                                          | [bell capabilities](/docs/capabilities)                                           |
 | `audit`                 | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                                         |
@@ -138,6 +139,14 @@ The `counts` and `exitStatus` cover all matching functions before paging. As wit
 Call `list_mutations` with `{ "selector": "codec::encode", "kinds": ["comparison", "condition"] }` to find comparisons and conditions that a mutation run could change. This needs the compiler alone. It never writes an edit into the project or tries a proof.
 
 Each entry in `mutants` names the function, kind and place. The original source and suggested replacement are under `untrusted`. The `availableCount` covers every page. The `unmutatedFunctionCount` counts selected functions for which `bell` generated no change of any kind. Use [`bell mutate`](/docs/mutating) to find which changes survive.
+
+### Find a published function
+
+Call `search_functions` before you write a function that may exist, for example with `{ "query": "closest", "returns": "Option<usize>" }`. `query`, `takes`, `returns`, and `within` ask as the words and the options of [bell functions](/docs/finding-packages#bell-functions) do, and one of the first three has to stand there. The answer comes from the registry, so it needs a network, but no compiler.
+
+Each entry in `functions` names the function, its package, and the `standing` of its contract, `none`, `proved`, `declared`, or `on-trust`. The signature, the comment, and up to three of its `clauseCount` clauses are under `untrusted`. The tool answers the 20 closest matches, and each call is one of the 60 searches a minute the registry allows an address. Where `hasMoreFunctions` is `true`, add a word or a type, or set `within` to `clause`.
+
+The search [compares texts](/docs/finding-packages#what-the-search-cannot-do) and decides nothing about what a contract implies. Read the whole contract before you rely on it: with `bell docs`, or with `get_contracts` once the package is in the project.
 
 ### An answer has a bound
 

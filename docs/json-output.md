@@ -1228,6 +1228,68 @@ For the project itself, `projectFolder` gives the absolute folder for declaratio
 
 With `--fail-on-missing`, the result also holds `failOnMissing` set to `true`. A status of `2` or `3` keeps `ok` set to `true`.
 
+## Found functions
+
+The result of [bell functions](/docs/finding-packages#bell-functions) for `bell functions closest --returns "Option<usize>"`, with one of the seven findings:
+
+```json
+{
+  "ok": true,
+  "result": {
+    "query": "closest",
+    "takes": null,
+    "returns": "option<usize>",
+    "within": "function",
+    "functions": [
+      {
+        "compilerPath": "levenshtein::closest",
+        "path": "levenshtein::closest",
+        "name": "closest",
+        "place": { "path": "src/lib.rt", "line": 94, "column": 1 },
+        "signature": "pub fn closest(word: &str, choices: &[&str], limit: usize) -> Option<usize>",
+        "docComment": "Which of the choices is the closest to the word, if one is at most `limit` edits away. The first wins a tie.",
+        "isComplete": true,
+        "package": {
+          "name": "levenshtein",
+          "latestVersion": "0.1.1",
+          "latestVersionCheckState": "accepted",
+          "isLatestVersionDeprecated": false
+        },
+        "version": "0.1.1",
+        "contract": {
+          "standing": "proved",
+          "clauseCount": 2,
+          "clauses": [
+            {
+              "keyword": "ensures",
+              "name": null,
+              "text": "result ≡ specs.closest limit (specs.distances (specs.characters word.now) choices.now)"
+            },
+            {
+              "keyword": "ensures",
+              "name": "is_closest",
+              "text": "specs.IsClosest limit (specs.distances (specs.characters word.now) choices.now) result"
+            }
+          ]
+        },
+        "findings": [{ "claim": "result-determined", "state": "proved" }]
+      }
+    ],
+    "hasMoreFunctions": false,
+    "isPartial": false
+  }
+}
+```
+
+- `query`, `takes`, and `returns`: what you asked for, in the form the registry compares, each `null` where the call left it out. A type ends where its first `_` stood.
+- `within`: `function` or `clause`.
+- `functions`: the closest match first. `compilerPath`, `path`, `name`, `place`, `signature`, `docComment`, and `isComplete` are the fields of a function in the [contracts document](/docs/contracts-document#a-function). A long text is cut and ends in an ellipsis.
+  - `package`: the name of the package with its newest version that is published and not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, and whether its owner deprecated it. `version` is the one the function was read from, which can be older.
+  - `contract`: its `standing` is `none` for a function without a clause, and the object then holds nothing else. It is `proved` where Rattle proved every clause, `declared` for a function of a trait, whose clauses Rattle proves for each implementation, and `on-trust` where the body is of another language, so nobody proved the clauses. `clauseCount` counts all clauses, and `clauses` holds at most three of them.
+  - `findings`: what Rattle proved or refuted of the function, without a counterexample; see [the findings](/docs/contracts-document#the-findings).
+- `hasMoreFunctions`: whether more functions match than `functions` holds.
+- `isPartial`: whether something you asked for stands in more places than one search reads, so that a match can be missing.
+
 ## What a bisect finds
 
 The result of [bell bisect](/docs/finding-a-broken-update) holds:
