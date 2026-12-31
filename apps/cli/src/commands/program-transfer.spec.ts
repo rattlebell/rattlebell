@@ -19,7 +19,14 @@ import {
 import { createSpecLocalCompiler } from '../testing/local-compiler.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import { listSpecFileRequests, setUpSpecPublishedPackage, SPEC_YOUNG_FIELDS } from '../testing/published-programs.ts';
+import {
+  buildSpecYoungFixContent,
+  listSpecFileRequests,
+  setUpSpecPublishedPackage,
+  SPEC_YOUNG_FIELDS,
+  SPEC_YOUNG_FIX_LINE,
+  specYoungFix,
+} from '../testing/published-programs.ts';
 
 const http = buildSpecVersionFile('http', '1.2.0');
 const migrate = buildSpecVersionFile('migrate', '1.2.0');
@@ -188,6 +195,28 @@ describe('bell add -g --from', () =>
 
     expect(allowed.exitStatus, allowed.stderr).toBe(0);
     expect(listSpecFileRequests(registry)).toHaveLength(1);
+  });
+
+  it('takes a listed version that is a young fix without the option, and names it', async () =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      ...buildSpecYoungFixContent(migrate),
+      files: files,
+    });
+    await writeExport(context, JSON.stringify({ formatVersion: 1, packages: [exportedPackage(registry.url)] }));
+
+    const run = await runSpecBellInContext(context, [...FROM, '--yes', '--json']);
+
+    expect(getSpecRunResult(run)).toMatchObject({
+      packages: [{ outcome: 'added', version: '1.2.0', youngFixes: [specYoungFix], waitingFixes: [] }],
+    });
+    expect(run.stderr).toContain(`"Skips the minimum release age: ${SPEC_YOUNG_FIX_LINE}"`);
+
+    const again = await runSpecBellInContext(context, [...FROM, '--json']);
+
+    expect(getSpecRunResult(again)).toMatchObject({
+      packages: [{ outcome: 'unchanged', youngFixes: [], waitingFixes: [] }],
+    });
   });
 
   it('leaves other choices alone, even for an export without packages', async () =>

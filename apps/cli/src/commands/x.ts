@@ -12,7 +12,7 @@ import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { ProgramRouteKind } from '../toolchain/host.ts';
-import type { TakenYoungVersion } from './published-program.ts';
+import type { AdvisoryFixes, TakenYoungVersion } from './published-program.ts';
 
 import { refuseArguments } from '../command.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
@@ -25,6 +25,7 @@ import { buildRunDocumentLoader } from './install.ts';
 import {
   bringPublishedPrograms,
   formatProofState,
+  getAdvisoryFixes,
   listTakenYoungVersions,
   loadPublishedPackage,
   loadRunMachine,
@@ -32,7 +33,7 @@ import {
 
 const COMMAND_TEXT = 'bell x';
 
-export type XResult = {
+export type XResult = AdvisoryFixes & {
   name: PackageName;
   version: Version;
   // By name, this one and those below it that are younger than 72 hours.
@@ -203,6 +204,7 @@ export const xCommand: Command<'x', XResult> = {
           name: resolved.name,
           version: resolved.version.version,
           youngVersions: listTakenYoungVersions(resolved),
+          ...getAdvisoryFixes(resolved),
           program: program.name,
           target: program.target,
           route: route.kind,

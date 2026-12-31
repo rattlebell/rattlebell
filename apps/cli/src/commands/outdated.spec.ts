@@ -7,6 +7,7 @@ import {
   buildSpecAcceptedCheck,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
+  buildSpecVersionAdvisory,
   specAcceptedElsewhere,
   specDeprecation,
   specOtherCompiler,
@@ -29,6 +30,7 @@ import {
   buildSpecManifest,
   buildSpecOfflineCommandContext,
   buildSpecPinnedManifest,
+  publishSpecAgedPackage,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
@@ -533,6 +535,39 @@ warning  Deprecated: 1 package
         'json     indirect    1.0.0   1.0.0   1.1.0 (the platform accepted http 1.0.0 only with json 1.0.0)',
       ].join('\n'),
     );
+  });
+
+  it.each([
+    { title: 'a young fix as one that does not wait', young: [{ version: '1.0.1' }], update: '1.0.1', waits: false },
+    {
+      title: 'a second young version behind the fix as one that waits',
+      young: [{ version: '1.0.1' }, { version: '1.0.2' }],
+      update: '1.0.1',
+      waits: true,
+    },
+    {
+      title: 'a young version without a word on its advisories as one that waits',
+      young: [{ version: '1.0.1', advisories: null }],
+      update: '1.0.0',
+      waits: true,
+    },
+  ])('shows $title', async ({ young, update, waits }) =>
+  {
+    publishSpecAgedPackage('json', [
+      { version: '1.0.0', advisories: [buildSpecVersionAdvisory()] },
+      ...young.map((version) => ({ ...version, hoursAgo: 3 })),
+    ]);
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const outdated = getSpecValue(await runOutdated([]));
+
+    expect(outdated.packages).toMatchObject([{
+      updateVersion: update,
+      newestVersion: young.at(-1)?.version,
+      newestComesOfAgeAt: waits ? '2026-01-03T21:00:00.000Z' : null,
+    }]);
+    expect(drawSpecResult(outdatedCommand, outdated).plain.includes('younger than')).toBe(waits);
   });
 
   it('marks no newest version of a package the minimum release age excludes', async () =>

@@ -6,7 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { answerBytes, answerRedirect } from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecProgramCheck,
+  buildSpecVersionAdvisory,
+  buildSpecWithheldProgram,
+} from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
@@ -16,7 +20,7 @@ import type { UpdateGlobalResult } from './update-global.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { getSpecRunResult } from '../testing/bell-run.ts';
-import { buildSpecPerson } from '../testing/command-context.ts';
+import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
@@ -34,10 +38,13 @@ import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import {
   answerSpecPackage,
   buildSpecContentAboveIo,
+  buildSpecWaitingFixContent,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
+  SPEC_WAITING_FIX_LINE,
   SPEC_YANK,
   SPEC_YOUNG_FIELDS,
+  specWaitingFix,
 } from '../testing/published-programs.ts';
 import { outdatedGlobalCommand } from './outdated-global.ts';
 import { updateGlobalCommand } from './update-global.ts';
@@ -98,6 +105,8 @@ describe('bell update -g', () =>
       name: 'acme__http',
       previousVersion: '1.2.0',
       version: '1.3.0',
+      youngFixes: [],
+      waitingFixes: [],
       commands: [
         { name: 'http', path: getSpecCommandPath(context, 'http'), origin: 'proved', integrity: newHttpFile.integrity },
         {
@@ -642,6 +651,8 @@ describe('bell update -g --dry-run', () =>
         name: 'acme__http',
         previousVersion: '1.2.0',
         version: '1.3.0',
+        youngFixes: [],
+        waitingFixes: [],
         commands: [
           {
             name: 'http',
@@ -847,6 +858,77 @@ describe('bell update -g --dry-run', () =>
 
     expect(foreseen.packages).toMatchObject([{ outcome: 'failed', error: { code: 'host-unsupported' } }]);
     expect(getSpecValue(await updateSpecPrograms({ context: bareContext })).packages).toEqual(foreseen.packages);
+  });
+});
+
+describe('bell update -g of a package with a security advisory', () =>
+{
+  it('moves off an affected version that is young itself to its young fix, and names the fix', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
+    const advisory = buildSpecVersionAdvisory();
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
+    published.republish({
+      files: [httpFile, newHttpFile],
+      programs: [httpFile.program],
+      versionFields: { ...SPEC_YOUNG_FIELDS, advisories: [advisory] },
+      otherVersions: [{
+        version: '1.3.0',
+        publishedAt: '2025-12-31T22:00:00.000Z',
+        platform: buildSpecProgramPlatform([newHttpFile]),
+      }],
+    });
+
+    expect(await updateOnly(published.context)).toMatchObject({
+      outcome: 'updated',
+      previousVersion: '1.2.0',
+      version: '1.3.0',
+      youngFixes: [{ name: 'acme__http', version: '1.3.0', ageMs: 7_200_000, closedAdvisories: [advisory] }],
+      waitingFixes: [],
+    });
+    expect(listSpecNoticeTexts(published.reportedEvents)).toEqual([
+      'Skips the minimum release age: @acme/http 1.3.0, published 2 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.',
+    ]);
+  });
+
+  it.each([false, true])('names a fix that waits though it moves nothing, --dry-run %s', async (dryRun) =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile] });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    published.republish(buildSpecWaitingFixContent(httpFile));
+
+    const result = getSpecValue(await updateSpecPrograms({ context: published.context, dryRun: dryRun }));
+
+    expect(result.packages).toMatchObject([
+      { outcome: 'unchanged', version: '1.2.0', youngFixes: [], waitingFixes: [specWaitingFix] },
+    ]);
+    expect(listSpecNoticeTexts(published.reportedEvents)).toEqual([
+      `Waits for the minimum release age: ${SPEC_WAITING_FIX_LINE}`,
+    ]);
+  });
+
+  it('asks with the fix that waits where it moves to another affected version', async () =>
+  {
+    const olderFile = buildSpecVersionFile('http', '1.1.0');
+    const olderVersion = { version: '1.1.0', platform: buildSpecProgramPlatform([olderFile]) };
+    const content = buildSpecWaitingFixContent(httpFile);
+    const published = await setUpSpecPublishedPackage({
+      ...content,
+      files: [httpFile, olderFile],
+      programs: [httpFile.program],
+      otherVersions: [olderVersion, ...(content.otherVersions ?? [])],
+    });
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@1.1.0' }));
+
+    const update = await updateOnly({ ...published.context, askPerson: person.askPerson }, { yes: false });
+
+    expect(update).toMatchObject({ outcome: 'updated', version: '1.2.0', waitingFixes: [specWaitingFix] });
+    expect(person.questions).toHaveLength(1);
+    expect(person.questions[0]).toContain('Waiting fix     @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high).');
   });
 });
 

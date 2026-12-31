@@ -36,12 +36,18 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import {
   answerSpecPackage,
   buildSpecProgramFile,
+  buildSpecWaitingFixContent,
+  buildSpecYoungFixContent,
   listSpecFileRequests,
   listSpecOptionWords,
   setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
+  SPEC_WAITING_FIX_LINE,
   SPEC_YANK,
   SPEC_YOUNG_FIELDS,
+  SPEC_YOUNG_FIX_LINE,
+  specWaitingFix,
+  specYoungFix,
 } from '../testing/published-programs.ts';
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { xCommand } from './x.ts';
@@ -112,6 +118,8 @@ describe('bell x', () =>
         name: 'acme__http',
         version: '1.2.0',
         youngVersions: [],
+        youngFixes: [],
+        waitingFixes: [],
         program: 'serve',
         target: 'x86_64-linux',
         route: 'native',
@@ -683,6 +691,67 @@ describe('bell x of a young version', () =>
       },
     });
     expect(withOption).toMatchObject({ exitStatus: 0, programLines: ['http'] });
+  });
+});
+
+describe('bell x of a package with a security advisory', () =>
+{
+  it.each(['acme__http', 'acme__http@1.2.0'])('takes the young fix of %s and names it once', async (packageText) =>
+  {
+    skipWithoutPosixShell();
+
+    const published = await setUpSpecPublishedPackage(buildSpecYoungFixContent(httpFile));
+    const run = await runJsonX(published.context, ['--yes', packageText]);
+
+    expect(run.programLines).toEqual(['http']);
+    expect(run.document).toMatchObject({
+      ok: true,
+      result: {
+        version: '1.2.0',
+        youngVersions: [{ name: 'acme__http', version: '1.2.0', ...SPEC_YOUNG_FIELDS }],
+        youngFixes: [specYoungFix],
+        waitingFixes: [],
+      },
+    });
+    expect(listSpecNoticeTexts(run.events)).toEqual([`Skips the minimum release age: ${SPEC_YOUNG_FIX_LINE}`]);
+  });
+
+  it('names the young fix on stderr also where nobody agreed to the run', async () =>
+  {
+    const published = await setUpSpecPublishedPackage(buildSpecYoungFixContent(httpFile));
+    const run = await runSpecBellInContext(published.context, ['x', 'acme__http']);
+
+    expect(run.exitStatus).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(`Skips the minimum release age: ${SPEC_YOUNG_FIX_LINE}\n`);
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  it('runs the affected version while its fix waits, and names the fix and until when', async () =>
+  {
+    skipWithoutPosixShell();
+
+    const published = await setUpSpecPublishedPackage(buildSpecWaitingFixContent(httpFile));
+    const run = await runJsonX(published.context, ['--yes', 'acme__http']);
+
+    expect(run.document).toMatchObject({
+      ok: true,
+      result: { version: '1.2.0', youngVersions: [], youngFixes: [], waitingFixes: [specWaitingFix] },
+    });
+    expect(listSpecNoticeTexts(run.events)).toEqual([`Waits for the minimum release age: ${SPEC_WAITING_FIX_LINE}`]);
+  });
+
+  it('lets nothing skip the age where the registry sends no word on advisories', async () =>
+  {
+    const content = buildSpecYoungFixContent(httpFile);
+    const published = await setUpSpecPublishedPackage({
+      ...content,
+      versionFields: { ...content.versionFields, advisories: null },
+    });
+    const run = await runJsonX(published.context, ['--yes', 'acme__http@1.2.0']);
+
+    expect(run.document).toMatchObject({ ok: false, error: { code: 'release-age-unmet' } });
+    expect(listSpecNoticeTexts(run.events)).toEqual([]);
   });
 });
 

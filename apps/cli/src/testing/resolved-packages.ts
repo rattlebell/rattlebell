@@ -63,7 +63,9 @@ export const buildSpecResolvedPackage = (
     }),
     provedWith: specCompiler,
     passedOver: [],
+    youngFixes: [],
     youngVersions: [],
+    waitingFixes: [],
   };
 };
 

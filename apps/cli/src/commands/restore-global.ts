@@ -15,6 +15,7 @@ import type { ExportedPackage } from '../lib/program-transfer.ts';
 import type { Block } from '../output/blocks.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LocalBuild } from './keep-programs.ts';
+import type { AdvisoryFixes } from './published-program.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { loadProgramExport } from '../lib/program-transfer.ts';
@@ -27,8 +28,10 @@ import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, buildFailedPackageBlock, buildFolderNotOnPathBlock } from './kept-command-blocks.ts';
 import { isKeptPackageWhole, listKeptPackages } from './ls-global.ts';
+import { getAdvisoryFixes } from './published-program.ts';
 
-type RestoredPackage = LocalBuild & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
+// An unchanged package names no fix, since bell asks the registry nothing about it.
+type RestoredPackage = LocalBuild & AdvisoryFixes & Pick<KeptPackage, 'name' | 'version' | 'commands'> & {
   outcome: 'added' | 'unchanged' | 'repaired';
   dependenciesChanged: boolean;
   // Only a proved file can be compared on the two machines.
@@ -65,16 +68,17 @@ const sameNames = (names: ProgramName[], wanted: ExportedPackage): boolean =>
   return names.length === wanted.programs.length && wanted.programs.every((program) => names.includes(program.name));
 };
 
-const restored = (
-  wanted: ExportedPackage,
-  kept: KeptPackage,
-  outcome: RestoredPackage['outcome'],
-  localBuild: LocalBuild = {},
-): BellResult<RestoredPackage> =>
+const restored = (params: {
+  wanted: ExportedPackage;
+  kept: KeptPackage;
+  outcome: RestoredPackage['outcome'];
+  localBuild: LocalBuild;
+  fixes: AdvisoryFixes;
+}): BellResult<RestoredPackage> =>
 {
-  const changedProvedFiles = kept.commands.filter((command) =>
+  const changedProvedFiles = params.kept.commands.filter((command) =>
   {
-    const previous = wanted.programs.find((program) => program.name === command.name);
+    const previous = params.wanted.programs.find((program) => program.name === command.name);
 
     return command.origin === 'proved' && previous?.origin === 'proved' && previous.integrity !== command.integrity;
   });
@@ -82,12 +86,13 @@ const restored = (
   return {
     success: true,
     value: {
-      name: kept.name,
-      version: kept.version,
-      commands: kept.commands,
-      ...localBuild,
-      outcome: outcome,
-      dependenciesChanged: !isDeepStrictEqual(kept.dependencies, wanted.dependencies),
+      name: params.kept.name,
+      version: params.kept.version,
+      commands: params.kept.commands,
+      ...params.localBuild,
+      ...params.fixes,
+      outcome: params.outcome,
+      dependenciesChanged: !isDeepStrictEqual(params.kept.dependencies, params.wanted.dependencies),
       changedProvedFiles: changedProvedFiles.map((command) => command.name),
     },
   };
@@ -143,7 +148,13 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
 
     if (listed !== undefined && isKeptPackageWhole(listed))
     {
-      return restored(wanted, current, 'unchanged');
+      return restored({
+        wanted: wanted,
+        kept: current,
+        outcome: 'unchanged',
+        localBuild: {},
+        fixes: { youngFixes: [], waitingFixes: [] },
+      });
     }
   }
 
@@ -214,7 +225,13 @@ const restorePackage = async (run: RestoreRun, wanted: ExportedPackage): Promise
   });
 
   return outcome.success
-    ? restored(wanted, outcome.value.keptPackage, current === null ? 'added' : 'repaired', outcome.value.localBuild)
+    ? restored({
+      wanted: wanted,
+      kept: outcome.value.keptPackage,
+      outcome: current === null ? 'added' : 'repaired',
+      localBuild: outcome.value.localBuild,
+      fixes: getAdvisoryFixes(loaded.value.resolved),
+    })
     : outcome;
 };
 

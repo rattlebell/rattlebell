@@ -10,6 +10,7 @@ import type {
   HeldBackVersions,
   RefusedVersion,
   ReleaseAgeWait,
+  YoungFix,
   YoungVersion,
   YoungVersionRule,
   YoungVersions,
@@ -45,7 +46,7 @@ import {
 } from '@rattlebell/resolver/version-refusals';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } from './resolve.ts';
+import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved, WaitingFix } from './resolve.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
@@ -65,8 +66,13 @@ export type ResolvedPackage = {
   provedWith: CompilerIdentity;
   // Newer versions it did not take, newest first.
   passedOver: PassedOverVersion[];
-  // Its own version and those below it that are younger than the default minimum release age, by name.
+  // Its own version and those below it that skip the minimum release age because they close an advisory, by name.
+  youngFixes: YoungFix[];
+  // Its own version and those below it that are younger than the default minimum release age, by name. Without the young
+  // fixes, so only --allow-young takes one.
   youngVersions: YoungVersion[];
+  // The versions that would close an advisory of the ones it took, once waiting is enough, by name.
+  waitingFixes: WaitingFix[];
 };
 
 export type PublishedPackageRequest = {
@@ -153,7 +159,9 @@ const buildResolvedPackage = (
     programSet: check.programSets?.find((set) => isSameCombination(set.dependencies, dependencies)) ?? null,
     provedWith: check.compiler,
     passedOver: search.passedOver.find((passed) => passed.name === name)?.passedOver ?? [],
+    youngFixes: search.youngFixes,
     youngVersions: search.youngVersions,
+    waitingFixes: search.waitingFixes,
   };
 };
 
@@ -320,7 +328,7 @@ const loadHeldBackError = async (params: {
       return {
         code: 'release-age-unmet',
         message:
-          `${versionsText} is held back${reasonText}. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
+          `${versionsText} is held back${reasonText}. bell takes no version younger than the minimum release age of ${projectlessRoot.minimumReleaseAgeHours} hours, which only the fix of a security advisory skips.`,
         fix: namedVersionFix === null ? waitFix : `${waitFix} ${namedVersionFix}`,
       };
     }

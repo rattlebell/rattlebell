@@ -19,7 +19,7 @@ import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LocalBuild } from './keep-programs.ts';
-import type { TakenYoungVersion } from './published-program.ts';
+import type { AdvisoryFixes, TakenYoungVersion } from './published-program.ts';
 import type { RestoreResult } from './restore-global.ts';
 
 import { refuseArguments } from '../command.ts';
@@ -38,12 +38,12 @@ import {
   parseKeptCompilerPath,
 } from './keep-programs.ts';
 import { buildCommandTable, buildFolderNotOnPathBlock, listRemovedLines } from './kept-command-blocks.ts';
-import { listTakenYoungVersions } from './published-program.ts';
+import { getAdvisoryFixes, listTakenYoungVersions } from './published-program.ts';
 import { buildRestoreBlocks, restorePrograms } from './restore-global.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
-export type AddGlobalResult = LocalBuild & {
+export type AddGlobalResult = LocalBuild & AdvisoryFixes & {
   name: PackageName;
   version: Version;
   // By name, this one and those below it that are younger than 72 hours.
@@ -283,6 +283,7 @@ const addPackagePrograms = async (params: {
       name: params.argument.name,
       version: outcome.value.keptPackage.version,
       youngVersions: listTakenYoungVersions(loaded.value.resolved),
+      ...getAdvisoryFixes(loaded.value.resolved),
       ...outcome.value.localBuild,
       outcome: outcome.value.isChanged ? changedOutcome : 'unchanged',
       commands: outcome.value.keptPackage.commands,
