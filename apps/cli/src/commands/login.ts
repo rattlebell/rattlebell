@@ -100,6 +100,17 @@ export const loginCommand: Command<'login', LoginResult> = {
       });
     }
 
+    const readToken = context.env['RATTLEBELL_READ_TOKEN'] ?? '';
+
+    if (readToken !== '')
+    {
+      context.report({
+        kind: 'notice',
+        text:
+          'RATTLEBELL_READ_TOKEN is set, so bell reads private packages with it and not with the token this login stores for as long as it stays set.',
+      });
+    }
+
     const device = await context.registry.tokens.startDeviceLogin({});
 
     if (!device.success)

@@ -21,6 +21,10 @@ const environmentTable: Block = {
   header: null,
   rows: [
     ['RATTLEBELL_TOKEN', 'A token that stands before the stored login, for a run in CI.'],
+    [
+      'RATTLEBELL_READ_TOKEN',
+      'A token that stands before RATTLEBELL_TOKEN and the stored login for reading private packages.',
+    ],
     ['RATTLEBELL_REGISTRY', 'The registry, when --registry is left out.'],
     ['RATTLEBELL_HOME', 'The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.'],
     ['RATTLEBELL_BIN_DIR', 'The folder of the commands bell add -g keeps, by default ~/.local/bin.'],

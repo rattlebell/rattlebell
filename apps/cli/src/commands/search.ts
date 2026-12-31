@@ -1,7 +1,8 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Keyword } from '@rattlebell/contract/keywords';
-import type { PackageRanking, PackageSort } from '@rattlebell/contract/package-search';
+import type { PackageRanking, PackageSearchText, PackageSort } from '@rattlebell/contract/package-search';
+import type { MemberPackageListing } from '@rattlebell/contract/routes/members';
 import type { DatedPackageListing, PackageListing } from '@rattlebell/contract/routes/packages';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
@@ -10,6 +11,7 @@ import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
 import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
+  isMatchingSearch,
   packageSearchTextSchema,
   packageSortChoices,
   packageSortSchema,
@@ -45,7 +47,9 @@ export type SearchResult = {
   keyword: Keyword | null;
   // Only for --sort, as the call named it. Ranked listings also give the time of first publication.
   ranking?: PackageSort;
-  // The closest matches, the requested ranking, or every package by name.
+  // Every match among the private packages of the scopes the run reads, by name; empty for a ranking, which is public.
+  privatePackages: MemberPackageListing[];
+  // Public packages alone, here and in similarPackages: the closest matches, the requested ranking, or every package by name.
   packages: SearchListing[];
   // Whether more packages match than packages holds.
   hasMorePackages: boolean;
@@ -118,6 +122,39 @@ const listPackages = async (registry: RegistryClient, params: {
   };
 };
 
+// The registry searches no private package, so bell loads all the caller may read and matches them itself.
+const listPrivatePackages = async (registry: RegistryClient, params: {
+  // null takes every package.
+  query: PackageSearchText | null;
+  keyword: Keyword | null;
+}): Promise<BellResult<MemberPackageListing[]>> =>
+{
+  const { query, keyword } = params;
+  const readable = await registry.members.listMemberScopes({});
+
+  if (!readable.success)
+  {
+    return readable;
+  }
+
+  if (readable.value.scopes.length === 0)
+  {
+    return { success: true, value: [] };
+  }
+
+  return await loadEveryCursorPage({
+    loadPage: (cursor) => registry.members.listMemberPackages({ cursor: cursor }),
+    pickItems: (page) =>
+    {
+      return page.packages.filter((listing) =>
+      {
+        return (query === null || isMatchingSearch(listing, query))
+          && (keyword === null || listing.keywords.includes(keyword));
+      });
+    },
+  });
+};
+
 const toSearchListing = (listing: RegistryListing): SearchListing =>
 {
   const searchListing: SearchListing & Partial<RegistryListing> = { ...listing, bellCount: listing.starCount };
@@ -129,20 +166,31 @@ const toSearchListing = (listing: RegistryListing): SearchListing =>
 
 const formatNoMatchText = (result: SearchResult): string =>
 {
+  // The private matches stand above this text.
+  const kindText = result.privatePackages.length === 0 ? '' : 'public ';
+
   if (result.keyword === null)
   {
-    return result.query === '' ? 'The registry has no packages' : `No package matches "${result.query}"`;
+    return result.query === ''
+      ? `The registry has no ${kindText}packages`
+      : `No ${kindText}package matches "${result.query}"`;
   }
 
   if (result.query === '')
   {
-    return `No package has the keyword "${result.keyword}"`;
+    return `No ${kindText}package has the keyword "${result.keyword}"`;
   }
 
-  return `No package with the keyword "${result.keyword}" matches "${result.query}"`;
+  return `No ${kindText}package with the keyword "${result.keyword}" matches "${result.query}"`;
 };
 
-const buildVersionCell = (listing: SearchListing): RichText =>
+// A private listing holds neither downloads nor bells, and only a ranked one the time of first publication.
+type ShownListing =
+  & MemberPackageListing
+  & Partial<Pick<SearchListing, 'weeklyDownloads' | 'bellCount'>>
+  & Partial<Pick<DatedPackageListing, 'firstPublishedAt'>>;
+
+const buildVersionCell = (listing: ShownListing): RichText =>
 {
   if (listing.latestVersion === null)
   {
@@ -156,11 +204,16 @@ const buildVersionCell = (listing: SearchListing): RichText =>
     : [{ role: 'content', text: `${listing.latestVersion} ` }, refusal];
 };
 
-const buildPackageTable = (listings: SearchListing[], sort?: PackageSort): Block =>
+const formatFigure = (figure: number | null | undefined): string =>
+{
+  return typeof figure === 'number' ? formatNumber(figure) : '-';
+};
+
+const buildPackageTable = (listings: ShownListing[], sort?: PackageSort): Block =>
 {
   const ranking = sort === undefined ? null : toPackageRanking(sort);
   const scores = ranking === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
-  const bells = ranking === 'stars' || listings.some((listing) => listing.bellCount !== null);
+  const bells = ranking === 'stars' || listings.some((listing) => typeof listing.bellCount === 'number');
   const newest = ranking === 'newest';
   const downloads = ranking === 'weekly-downloads';
 
@@ -182,10 +235,10 @@ const buildPackageTable = (listings: SearchListing[], sort?: PackageSort): Block
       return [
         formatPackageDisplayName(listing.name),
         buildVersionCell(listing),
-        ...newest ? ['firstPublishedAt' in listing ? listing.firstPublishedAt.slice(0, 10) : '-'] : [],
-        ...downloads ? [formatNumber(listing.weeklyDownloads)] : [],
+        ...newest ? [listing.firstPublishedAt?.slice(0, 10) ?? '-'] : [],
+        ...downloads ? [formatFigure(listing.weeklyDownloads)] : [],
         ...scores ? [formatPackageScore(listing) ?? '-'] : [],
-        ...bells ? [listing.bellCount === null ? '-' : formatNumber(listing.bellCount)] : [],
+        ...bells ? [formatFigure(listing.bellCount)] : [],
         listing.description,
       ];
     }),
@@ -238,7 +291,9 @@ export const searchCommand: Command<'search', SearchResult> = {
     }
 
     // The query rather than the text, so the blanks typed between the words count for no limit.
-    if (query !== '' && !packageSearchTextSchema.safeParse(query).success)
+    const searchText = query === '' ? null : packageSearchTextSchema.safeParse(query);
+
+    if (searchText?.success === false)
     {
       return {
         success: false,
@@ -251,21 +306,33 @@ export const searchCommand: Command<'search', SearchResult> = {
       };
     }
 
-    const found = await listPackages(context.registry, {
-      query: query,
-      keyword: keyword,
-      ranking: sort.data === null ? null : toPackageRanking(sort.data),
-      all: input.options.all,
-    });
+    const noPrivatePackages: BellResult<MemberPackageListing[]> = { success: true, value: [] };
+    const [found, privatePackages] = await Promise.all([
+      listPackages(context.registry, {
+        query: query,
+        keyword: keyword,
+        ranking: sort.data === null ? null : toPackageRanking(sort.data),
+        all: input.options.all,
+      }),
+      sort.data === null
+        ? listPrivatePackages(context.registry, { query: searchText?.data ?? null, keyword: keyword })
+        : noPrivatePackages,
+    ]);
 
     if (!found.success)
     {
       return found;
     }
 
+    if (!privatePackages.success)
+    {
+      return privatePackages;
+    }
+
     const result: SearchResult = {
       query: query,
       keyword: keyword,
+      privatePackages: privatePackages.value,
       packages: found.value.packages.map(toSearchListing),
       hasMorePackages: found.value.nextCursor !== null,
       similarPackages: (found.value.similarPackages ?? []).map(toSearchListing),
@@ -280,11 +347,18 @@ export const searchCommand: Command<'search', SearchResult> = {
   },
   blocks: (result) =>
   {
-    const blocks: Block[] = [
+    const blocks: Block[] = [];
+
+    if (result.privatePackages.length > 0)
+    {
+      blocks.push({ kind: 'section', title: 'Private packages', body: [buildPackageTable(result.privatePackages)] });
+    }
+
+    blocks.push(
       result.packages.length === 0
         ? buildNote(formatNoMatchText(result))
         : buildPackageTable(result.packages, result.ranking),
-    ];
+    );
 
     if (result.hasMorePackages)
     {
@@ -303,7 +377,7 @@ export const searchCommand: Command<'search', SearchResult> = {
     }
 
     if (
-      [...result.packages, ...result.similarPackages].some((listing) =>
+      [...result.privatePackages, ...result.packages, ...result.similarPackages].some((listing) =>
       {
         return formatPackageScore(listing) !== null && listing.latestVersionCheckState !== 'accepted';
       })

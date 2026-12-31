@@ -432,6 +432,28 @@ describe('the question before the first download', () =>
 Allow it to run? [y/N]`);
   });
 
+  it('names no address of the license texts of a private program, which opens only with a signature', async () =>
+  {
+    const published = await setUpHttp();
+    const person = buildSpecPerson('y');
+
+    getSpecValue(
+      await bring({
+        ...published.context,
+        registryReading: { ...published.context.registryReading, findVisibility: () => 'private' },
+        askPerson: person.askPerson,
+      }),
+    );
+
+    const question = readQuestion(person, published);
+
+    expect(question).toContain(`
+    License     MIT
+    Source      http://registry/packages/acme__http/versions/1.2.0/files
+`);
+    expect(question).not.toContain('/licenses');
+  });
+
   it('shows the age of a young version and of the young ones below it', async () =>
   {
     const ioVersion = { version: '1.0.0', publishedAt: '2025-12-31T22:00:00.000Z' };
