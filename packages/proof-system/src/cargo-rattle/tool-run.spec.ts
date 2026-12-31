@@ -113,6 +113,36 @@ describe('runTool', () =>
     }]);
   });
 
+  it('starts the command that stands in for the tool, with the arguments of the tool behind it', async () =>
+  {
+    const commands: string[][] = [];
+
+    await runTool({
+      ...buildSpecParams((params) =>
+      {
+        commands.push(params.command);
+
+        return Promise.resolve({ kind: 'exited', exitCode: 0 });
+      }),
+      toolCommand: ['/opt/take-crates.py', '/work/built/orders.json'],
+    });
+
+    expect(commands).toEqual([[
+      '/usr/bin/python3',
+      '-I',
+      '/opt/take-crates.py',
+      '/work/built/orders.json',
+      'check',
+      '--warnings',
+      'allow',
+      '--offline',
+      '--compiler',
+      '/toolchain',
+      '--target-dir',
+      '/work/target',
+    ]]);
+  });
+
   it('hands on what stands behind its own options at the end of the command', async () =>
   {
     const commands: string[][] = [];
