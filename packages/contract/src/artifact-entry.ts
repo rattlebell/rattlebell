@@ -48,8 +48,9 @@ export const artifactKinds = [
 
 export type ArtifactKind = (typeof artifactKinds)[number];
 
-// What an entry has to hold of each crate; any other kind may be absent. No part of the format, so a change here takes no
-// new number: a reader then finds an entry written before it incomplete, never malformed.
+// What an entry has to hold of each crate. The proof tool builds rtb again and can do without contracts.records, so both
+// may be absent. No part of the format, so a change here takes no new number: a reader then finds an entry written before
+// it incomplete, never malformed.
 export const requiredArtifactKinds: Record<ArtifactEntryKind, ArtifactKind[]> = {
   proof: ['rti', 'rtc', 'contracts', 'contracts.below', 'contracts.layouts', 'typing'],
 };
@@ -70,6 +71,7 @@ export type ArtifactEntryKey = z.infer<typeof artifactEntryKeySchema>;
 export const artifactEntryInputsSchema = checkIdentitySchema.extend({
   // Of the tarball.
   integrity: integritySchema,
+  // Without the version of bell, since most releases change no artifact. The generation covers one that does.
   provenance: checkProvenanceSchema.pick({
     proofSystem: true,
     compilerIntegrity: true,
@@ -152,6 +154,8 @@ const sumSizeBytes = (artifacts: Artifact[], form: 'plain' | 'packed'): number =
 const artifactEntrySchema = z.object({
   formatVersion: z.literal(ARTIFACT_ENTRY_FORMAT_VERSION),
   kind: z.enum(artifactEntryKinds),
+  // As the writer states it. The parse does not compare it with the inputs, whose key computeArtifactEntryKey of the
+  // proof system answers.
   key: artifactEntryKeySchema,
   // In plain form, so a person can tell what an entry stands for.
   inputs: artifactEntryInputsSchema,
