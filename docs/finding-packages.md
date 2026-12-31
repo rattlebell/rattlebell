@@ -25,7 +25,7 @@ bell search --sort newest
 bell search --sort weekly-downloads --keyword parser --all
 ```
 
-`bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
+`bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every public package of the registry in the order of their names.
 
 Use `bell search <word>... --all` to follow every page the registry offers, in the same order. It also works with `--keyword`. Each further page takes another request. A word search can reach at most 220 matches, so add another word to narrow a wider search. If a page fails, the command reports the error and gives no partial list.
 
@@ -53,6 +53,10 @@ A package whose every version was unpublished or [yanked](/docs/unpublishing#yan
 
 With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [bells](#the-bells-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
+### Private packages in a search
+
+When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without stars and downloads. It matches them on your machine. When a word is the full name of a private package, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
+
 ## bell functions
 
 ```sh
@@ -64,7 +68,7 @@ bell functions length secret --within clause
 bell functions --takes "&str" --returns "Option<_>"
 ```
 
-`bell functions` finds functions of the published packages by what their contracts promise. Ask it before you write a function yourself: a proved one may exist. The page [/functions](/functions) answers the same search in the browser.
+`bell functions` finds functions of the public packages by what their contracts promise. Ask it before you write a function yourself: a proved one may exist. The page [/functions](/functions) answers the same search in the browser.
 
 Ask for words, for types, or for both. A function matches when it holds everything you ask for:
 
@@ -111,6 +115,7 @@ The registry answers 60 of these searches a minute for one address, and each pag
 
 The search compares texts. It decides nothing about what a contract implies:
 
+- It reads public packages alone. For a [private package](/docs/publishing#private-packages) you may read, `bell docs` shows the contracts. When something you ask for is the full name of one, `bell` sends no search to the registry and finds nothing.
 - It finds the words an author chose. A function that sorts, but whose contract says so in other words, stays hidden.
 - It does not weigh what a match means. A word can stand in a `requires`, which asks something of you, or in a clause that promises less than you need.
 - It does not mark a clause on [raw memory](/docs/contracts-document#the-clauses), which states no fact about the arguments.
@@ -155,7 +160,9 @@ Version  State        Published                 Publisher             Platform c
 1.3.0    published    2026-11-02T08:30:00.000Z  GitHub Actions        accepted        acme/file_path, publish.yml, environment production
 ```
 
-The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.
+The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`, and so does a private package you may not read.
+
+For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no stars.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 

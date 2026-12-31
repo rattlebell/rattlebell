@@ -1,6 +1,6 @@
 # Installing
 
-This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, how `bell audit` finds the locked packages known to be bad and moves off those a security advisory reaches, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
+This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, how `bell audit` finds the locked packages known to be bad and moves off those a security advisory reaches, how you install private packages, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
 
 ## bell install
 
@@ -41,6 +41,43 @@ The platform checks a version with one release of the Rattle compiler or with se
 So a version the platform accepted only with another compiler than the pinned one is passed over, and the install takes the newest version of the range that is proved with the pinned one. Every place that names the version says why, as `1.3.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3)`. When no version of the range is left, the install fails with `version-not-accepted`, which gives the same reason and names the command that takes the package anyway, `bell add <name> --unsafe`; see [Unsafe dependencies](/docs/platform-checks#unsafe-dependencies). For a version the platform refused, see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed).
 
 A change of the pin can hold back a version the lockfile holds. The next install that is not frozen moves it, while a frozen one, as in CI, fails. Run `bell install --no-frozen-lockfile` after you change the pin, and commit `rattlebell.lock` with it.
+
+### Private packages
+
+A [private package](/docs/publishing#private-packages) installs like any other once you may read it. Have an owner of the scope add you as a reader, then log in:
+
+```sh
+bell login
+bell add @acme/billing
+```
+
+`bell update`, `bell audit`, `bell docs`, `bell x`, and the other commands that read packages find it the same way. A machine without a person takes a read token in `RATTLEBELL_READ_TOKEN` instead; [CI](/docs/ci#private-packages) shows a job. [Logging in](/docs/logging-in#tokens-that-read-private-packages) says which token counts when there are several.
+
+If you may not read the package, the command fails with `not-found`, as for a name that does not exist. Check the name first, then the account of [bell whoami](/docs/logging-in#bell-whoami) or the scope of the read token.
+
+#### In a Docker build
+
+Hand the read token to the build as a secret, and install and run as one user:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:24
+RUN npm install --global rattlebell
+WORKDIR /app
+RUN chown node:node /app
+USER node
+COPY --chown=node:node . .
+RUN --mount=type=secret,id=rattlebell_read_token,env=RATTLEBELL_READ_TOKEN \
+    bell install --frozen-lockfile
+```
+
+```sh
+docker build --secret id=rattlebell_read_token,env=RATTLEBELL_READ_TOKEN .
+```
+
+- **Never pass the token through `ARG` or `ENV`.** Both can leave it in the image or its history. A secret is there for the one `RUN` alone.
+- **Install as the user that runs the image.** The install closes [the store](#the-store) to other users, so a package that `root` installed is out of reach for `node`.
+- **The image holds the private packages.** Whoever can pull it can read them.
 
 ## bell update
 
@@ -295,6 +332,8 @@ After a step that changes a range or an entry, run `bell audit --fix` again. It 
 Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project. A backup can [leave the store out](/docs/toolchains#leave-it-out-of-backups).
 
 The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it. Beside a package version it keeps [what the compiler read of its capabilities](/docs/capabilities#what-bell-keeps), which goes when the version is removed.
+
+Once `bell` writes something of a [private package](#private-packages) into the store, it closes the folder `store` to every other user of the machine. The folder of [the programs](#the-program-store) closes in the same way. A run that cannot tell whether a scoped package is private, such as one offline, closes the folder too. It stays closed, so users who share a store of public packages need another `RATTLEBELL_HOME` for the private ones. Where `bell` cannot close the folder, it stores nothing of the package and ends with `file-system-failed`. On Windows `bell` changes no rights, since the access list of your user folder keeps others out.
 
 `bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command that keeps a [work folder](/docs/building#where-it-keeps-its-files) for the project in the store, such as `bell build`. So does `bell check`, which keeps [its answers](/docs/testing#read-the-output) there and works in a folder of the store that is new on each run and removed after it.
 

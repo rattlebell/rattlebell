@@ -8,8 +8,8 @@ This page explains how `bell mcp` lets an AI agent work on your project: how to 
 
 The registry has an MCP server of its own, `https://rattlebell.com/mcp`. The two share no tool, so an agent can have both:
 
-- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here. It also searches the functions of every published package by their contracts.
-- **`https://rattlebell.com/mcp`** answers for published packages: search, README, files, and score. See [For AI agents](/docs/getting-started#the-mcp-server).
+- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here. It also searches the functions of every public package by their contracts.
+- **`https://rattlebell.com/mcp`** answers for public packages: search, README, files, and score. See [For AI agents](/docs/getting-started#the-mcp-server).
 
 ## Set it up
 
@@ -76,7 +76,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 
 - **The folder.** Where the client starts a server in another folder than the project, add `--folder` and the absolute path of the project.
 - **The time limit of a call.** A proof takes from seconds to minutes, and the first one also downloads the toolchain. Allow 30 minutes where the client has a limit.
-- **The variables.** Some clients hand a server few variables of your shell. Name each one it needs in the `env` of the server: one that [`bell` reads](/docs/environment-variables), such as `RATTLEBELL_HOME`, or one your network needs, such as `HTTPS_PROXY`.
+- **The variables.** Some clients hand a server few variables of your shell. Name each one it needs in the `env` of the server: one that [`bell` reads](/docs/environment-variables), such as `RATTLEBELL_HOME`, or one your network needs, such as `HTTPS_PROXY`. Write no token into a file you commit, such as `.mcp.json`; to read private packages, a `bell login` on the machine is enough.
 
 ## The tools
 
@@ -243,7 +243,9 @@ The fix of such an error can name a command with an option such as `--allow-youn
 
 ## What it never does
 
-No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`. No call of a tool gets your token: its requests to the registry go out without one, so nothing a tool does can write to your account.
+No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`.
+
+The tools read the [private packages](/docs/publishing#private-packages) you may read, with [the token that reads for you](/docs/logging-in#tokens-that-read-private-packages). They use it to read alone, so nothing a tool does can write to your account. What a tool answers about a private package goes to your agent, and so to the model behind it.
 
 An agent that also has a shell can run any command there. What it may run is up to the permissions of its client.
 

@@ -5,6 +5,7 @@ This page lists the environment variables `bell` reads, including the ones you s
 | Variable                   | What it sets                                                                              |
 | -------------------------- | ----------------------------------------------------------------------------------------- |
 | `RATTLEBELL_TOKEN`         | A token that stands before the stored login, for a run in CI.                             |
+| `RATTLEBELL_READ_TOKEN`    | A read token, with which `bell` reads the private packages of one scope.                  |
 | `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                              |
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
 | `RATTLEBELL_BIN_DIR`       | The folder of the commands `bell add -g` keeps, by default `~/.local/bin`.                |
@@ -16,6 +17,10 @@ This page lists the environment variables `bell` reads, including the ones you s
 ## RATTLEBELL_TOKEN
 
 A token that stands before the stored login, for a run in CI. Set it to a CI token created on the page `/account` of the website; see [Logging in](/docs/logging-in). An empty value counts as not set. How a job of GitHub Actions publishes without it is explained in [CI](/docs/ci#publishing-without-a-stored-token).
+
+## RATTLEBELL_READ_TOKEN
+
+A read token of a scope, with which `bell` reads the [private packages](/docs/publishing#private-packages) of that scope, such as in CI. For reading it stands before `RATTLEBELL_TOKEN` and the stored login; [Logging in](/docs/logging-in#tokens-that-read-private-packages) says what that hides. It publishes nothing. An empty value counts as not set.
 
 ## RATTLEBELL_REGISTRY
 

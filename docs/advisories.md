@@ -106,11 +106,15 @@ bell advisory ls @acme/file_path
 bell advisory info RATTLEBELL-2026-0001
 ```
 
-`bell advisory ls <name>` lists every advisory of a package, the withdrawn ones included. `bell advisory info <id>` shows one advisory with its details. Both need no login. An id the registry does not hold fails with `advisory-not-found`.
+`bell advisory ls <name>` lists every advisory of a package, the withdrawn ones included. `bell advisory info <id>` shows one advisory with its details. Both need no login. A [private package](#private-packages) has none. An id the registry does not hold fails with `advisory-not-found`.
 
 The document of the package at the registry holds on each version the `advisories` that reach it, and `bell info --json` shows them. For the versions a project locks, [bell audit](/docs/installing#bell-audit) lists them, and [each install](/docs/installing#what-an-install-reports) warns of them.
 
 [JSON output](/docs/json-output#security-advisories) names the fields of each result with `--json`.
+
+## Private packages
+
+A [private package](/docs/publishing#private-packages) has no advisories, because everyone can read an advisory. `bell advisory file` and `bell advisory ls` say so and end with `invalid-request`. To warn the readers of a weak version, [yank](/docs/unpublishing#bell-yank) it with a message that names the fixed one: their installs and their `bell audit` report the yank.
 
 ## The OSV form
 

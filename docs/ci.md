@@ -1,6 +1,6 @@
 # CI
 
-This page explains how to run `bell` in a CI system: the CI token, publishing through a trusted publisher, the frozen lockfile, the cache of the store, and complete workflows of GitHub Actions.
+This page explains how to run `bell` in a CI system: the CI token, publishing through a trusted publisher, private packages, the frozen lockfile, the cache of the store, and complete workflows of GitHub Actions.
 
 The CI system runs the same `bell` as your machine. It differs in three things: it cannot approve a device code, so it takes a CI token, or in GitHub Actions publishes through a trusted publisher; it should install exactly what the lockfile pins; and it starts each run with an empty store.
 
@@ -14,7 +14,7 @@ A CI token may publish, and nothing else of an account:
 - `bell unpublish` refuses it with `token-kind-refused`; unpublish with the login of a person instead.
 - `bell whoami` refuses it with `token-kind-refused` too, so it is no way to test a CI token.
 
-`bell install`, `bell search`, and `bell info` read the registry without any token.
+`bell install`, `bell search`, and `bell info` read public packages without any token. A CI token reads no private package; a job takes a [read token](#private-packages) for that.
 
 The page `/account` lists every token of the account with the time it expires, and revokes one. A token that expired or was revoked fails with `unauthenticated`; create a new one. How `bell login` gets the token of a person is explained in [Logging in](/docs/logging-in).
 
@@ -82,6 +82,39 @@ jobs:
         run: bell publish
 ```
 
+## Private packages
+
+A job that installs [private packages](/docs/publishing#private-packages) needs a read token of their scope. An owner of the scope creates it on the website. Store it as the secret `RATTLEBELL_READ_TOKEN` of the repository, and give it to the steps that read packages alone:
+
+```yaml
+- name: Install dependencies
+  run: bell install
+  env:
+    RATTLEBELL_READ_TOKEN: ${{ secrets.RATTLEBELL_READ_TOKEN }}
+```
+
+Besides `bell install`, a step with `bell audit`, `bell fetch`, or `bell diff` needs it too. `bell build`, `bell test`, and `bell check` work with what is installed, so leave it out there: they run or compile code of others.
+
+A job that also publishes sets both variables. The CI token publishes and reads nothing private, and the read token reads and publishes nothing:
+
+```yaml
+- name: Publish
+  run: bell publish --private --wait
+  env:
+    RATTLEBELL_TOKEN: ${{ secrets.RATTLEBELL_TOKEN }}
+    RATTLEBELL_READ_TOKEN: ${{ secrets.RATTLEBELL_READ_TOKEN }}
+```
+
+- `--private` is needed for [the first version](/docs/publishing#publish-a-private-package) alone. Left in, it makes sure that no later one is published for everybody.
+- Only `--wait` needs the read token here. Without the option, the CI token is enough.
+- With a [trusted publisher](#publishing-without-a-stored-token), leave out `RATTLEBELL_TOKEN`. The token of the job reads nothing private either, so the read token stays.
+
+A read token reads one scope, and `bell` reads with one token per run, so one install cannot read the private packages of two scopes through read tokens.
+
+**Pull requests from forks.** GitHub gives them no secret, so an install of a private package fails there with `not-found`. Do not work around that with `pull_request_target`: the code of the fork could then read the token and the packages.
+
+**The cache of a public repository.** A pull request from a fork can restore the caches of the branch it targets. A cached store then shows your private packages to whoever opens one. So in a public repository, leave [the cache of the store](#caching-the-store) out of every job that installs private packages.
+
 ## The frozen lockfile
 
 In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry. For a job without a network, see [Offline](/docs/offline#in-ci).
@@ -127,7 +160,7 @@ An owner can yank a version or file an advisory at any time, so run the step on 
 
 The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it. And it holds the last answers of the registry, which only a run with [--offline](/docs/offline) reads.
 
-Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also holds `credentials.json`, the token of a `bell login`. `RATTLEBELL_TOKEN` writes nothing there.
+Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also holds `credentials.json`, the token of a `bell login`. `RATTLEBELL_TOKEN` and `RATTLEBELL_READ_TOKEN` write nothing there. In a public repository, cache no store that holds [private packages](#private-packages).
 
 `bell` checks each tarball against the integrity of the lockfile when it adds the package to the store, and takes a package that is already in the store as it stands. A restored cache is therefore trusted as it is. Key it by the hash of `rattlebell.lock`, as the example below does.
 

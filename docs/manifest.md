@@ -138,6 +138,8 @@ The packages the minimum release age does not hold back. Each entry is a package
 
 With `false` the package publishes as usual. A published `rattlebell.json` never carries the key: `bell publish` and `bell pack` leave `"private": false` out of the `rattlebell.json` they pack, while the file in the project keeps it.
 
+The key does not make a [private package](/docs/publishing#private-packages), which is published, but only for the members of its scope. For that, leave the key out and run `bell publish --private`.
+
 ### rattle
 
 The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`. The distribution `rattle-foundation` is the [Rattle Foundation](https://github.com/rattle-foundation/rattle), the only one a project can pin. Defaults to `null`.
