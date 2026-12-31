@@ -1,4 +1,5 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { CheckResultDocument, PlatformCheckTask } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 
@@ -17,6 +18,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { artifactKinds, buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import {
   buildPlatformCheckObjectKey,
   checkResultDocumentSchema,
@@ -26,8 +28,10 @@ import {
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { crateNameSchema } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { getBuiltCrateFolderPath } from '@rattlebell/proof-system/cargo-rattle';
 
 import { createCheckLog } from './check/command.ts';
 import {
@@ -41,7 +45,7 @@ import {
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
 import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
-import { proverJobSchema } from './prover-job.ts';
+import { buildProofFolderPath, proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
 
@@ -53,20 +57,23 @@ const specTask: PlatformCheckTask = {
   callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f1c2b7e'),
 };
 
-// Stands for this program under its command prove: it keeps its ids, its env, its stdin, and its arguments. What the
-// spec left for it, it puts in its place: the line on stderr, the programs in the work folder, and the output. It exits
-// with the code the spec left, or waits for its timeout where that is null.
-const FAKE_PROGRAM_SCRIPT = `spec_folder="$1"
+// The commands this program starts itself again with, each with a folder of its own below that of the fake program.
+type SpecCommandName = 'list-crates' | 'prove';
+
+// Stands for this program under one of its commands: in the folder of the command, it keeps its ids, its env, its stdin,
+// and its arguments. What the spec left for it there, it puts in its place: the line on stderr, the files of the work
+// folder, and the output. It exits with the code the spec left, or waits for its timeout where that is null.
+const FAKE_PROGRAM_SCRIPT = `command_folder="$1/$2"
 shift
-id -u > "$spec_folder/uid"
-id -g > "$spec_folder/gid"
-env > "$spec_folder/env"
-cat > "$spec_folder/stdin"
-printf '%s\\n' "$@" > "$spec_folder/arguments"
-cat "$spec_folder/stderr" >&2
-cp -R "$spec_folder/programs" "$HOME/work/programs"
-cat "$spec_folder/output"
-exit_code="$(cat "$spec_folder/exit")"
+id -u > "$command_folder/uid"
+id -g > "$command_folder/gid"
+env > "$command_folder/env"
+cat > "$command_folder/stdin"
+printf '%s\\n' "$@" > "$command_folder/arguments"
+cat "$command_folder/stderr" >&2
+cp -R "$command_folder/work/." "$HOME/work"
+cat "$command_folder/output"
+exit_code="$(cat "$command_folder/exit")"
 [ "$exit_code" != null ] || exec sleep 60
 exit "$exit_code"
 `;
@@ -93,7 +100,8 @@ type SpecLogEntry = {
 
 type UserIds = Pick<CheckerUser, 'uid' | 'gid'>;
 
-type SpecProver = UserIds & {
+// A command that ran as the checker user.
+type SpecConfinedCommand = UserIds & {
   argumentsText: string;
   stdinText: string;
   // The file its arguments name, and what the schema read from it.
@@ -112,13 +120,18 @@ type SpecProcessesOfImage = {
   user: CheckerUser;
 };
 
-// It runs as the own user, whose processes live on, and the run takes the end as that of their end.
+// It runs as the own user, whose processes live on, and the run takes each end as that of their end.
 type SpecProcessesOwn = {
   kind: 'own';
+  // After the prover process.
   end: ChildProcessOutcome;
+  // After the crate list; left out, a clean one.
+  endAfterCrateList?: ChildProcessOutcome;
 };
 
 type SpecProcesses = SpecProcessesOfImage | SpecProcessesOwn;
+
+const cleanEnd: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
 
 export type SpecCheckEnd = {
   end: PlatformCheckRunEnd;
@@ -127,8 +140,10 @@ export type SpecCheckEnd = {
   // The result documents among them.
   savedDocuments: CheckResultDocument[];
   // null where the prover process was not started.
-  prover: SpecProver | null;
-  // What stood when the processes of the user were ended; null when they were not.
+  prover: SpecConfinedCommand | null;
+  // null where the crate list was not started.
+  crateList: SpecConfinedCommand | null;
+  // What stood when the processes of the user were ended the last time; null when they never were.
   atProcessesEnd: { hasProverRun: boolean; hasSavedObject: boolean; } | null;
   // What the home folder of the user held after the run, and each file below it.
   homeFileNames: string[];
@@ -149,7 +164,39 @@ type SpecSavedObject = {
   bytes: Buffer;
 };
 
-// What the fake prover process and the end of a check do, whatever registry the check reads.
+type SpecArtifactTexts = Record<string, Partial<Record<ArtifactKind, string>>>;
+
+// The files an entry has to hold of each crate, each with a text of its own.
+export const buildSpecArtifactTexts = (...crateNames: string[]): SpecArtifactTexts =>
+{
+  return Object.fromEntries(crateNames.map((crateName) =>
+  {
+    const texts = requiredArtifactKinds.proof.map((kind) => [kind, `the ${kind} of ${crateName}`] as const);
+
+    return [crateName, Object.fromEntries(texts)];
+  }));
+};
+
+// A package of the crate list by its name, with the names each of its crates depends on.
+export type SpecPackageCrates = [name: string, crates: Record<string, string[]>];
+
+// The one line the crate list prints.
+export const buildCrateListLine = (...packages: SpecPackageCrates[]): string =>
+{
+  return JSON.stringify({
+    packages: packages.map(([name, crates]) =>
+    {
+      const entries = Object.entries(crates).map(([crateName, dependencyNames]) =>
+      {
+        return { name: crateName, dependencyNames: dependencyNames };
+      });
+
+      return { name: name, crates: entries };
+    }),
+  });
+};
+
+// What the fake program and the end of a check do, whatever registry the check reads.
 export type SpecCheckParams = {
   // Left out, those of the own user with a clean end.
   processes?: SpecProcesses;
@@ -163,13 +210,22 @@ export type SpecCheckParams = {
   programTexts?: Record<string, string>;
   // null for a prover process that runs until its timeout.
   exitCode?: number | null;
+  // Whether the check asks for an artifact entry; left out, it does not.
+  savesArtifacts?: boolean;
+  // The lines the crate list prints; left out, one with the main crate of each package of the check.
+  crateListLines?: string[];
+  // null for a crate list that runs until its timeout.
+  crateListExitCode?: number | null;
+  // The files the prover process leaves in the folder of each built crate, each text by its kind and the name of its
+  // crate; left out, those of the main crate of each package for a check that asks for an entry.
+  artifactTexts?: SpecArtifactTexts;
   timeoutSeconds?: number;
   // Stands before the bucket of the registry; null for an object the bucket answers.
   loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   // Answers why the storage does not take the object of a path; null for one it takes.
   refuseSave?: (path: string) => string | null;
-  // Runs at the moment the processes of the user end, with the folder the prover process left its programs in and what
-  // takes a line the end writes to stderr.
+  // Runs at the moment the processes of the user end after the prover process, with the folder that process left its
+  // programs in and what takes a line the end writes to stderr.
   onProcessesEnd?: (programsFolderPath: string, onStderrLine: (line: string) => void) => Promise<void>;
 };
 
@@ -182,6 +238,7 @@ const buildSpecEnvironment = (params: {
   registryUrl: string;
   readToken: string | null;
   timeoutSeconds: number;
+  savesArtifacts: boolean;
 }): CheckerEnvironment =>
 {
   const environment = parseCheckerEnvironment({
@@ -189,6 +246,7 @@ const buildSpecEnvironment = (params: {
     PLATFORM_CHECK_REGISTRY_URL: params.registryUrl,
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(params.timeoutSeconds),
     PLATFORM_CHECK_READ_TOKEN: params.readToken ?? undefined,
+    PLATFORM_CHECK_SAVE_ARTIFACTS: params.savesArtifacts ? 'true' : undefined,
   });
 
   if (!environment.success)
@@ -231,9 +289,70 @@ const buildOwnUser = (home: string): CheckerUser =>
   };
 };
 
-const hasProverRun = async (programFolderPath: string): Promise<boolean> =>
+const getCommandFolderPath = (programFolderPath: string, commandName: SpecCommandName): string =>
 {
-  return (await readdir(programFolderPath)).includes('arguments');
+  return join(programFolderPath, commandName);
+};
+
+const hasCommandRun = async (programFolderPath: string, commandName: SpecCommandName): Promise<boolean> =>
+{
+  return (await readdir(getCommandFolderPath(programFolderPath, commandName))).includes('arguments');
+};
+
+// Leaves in the folder of a command what the fake program puts in its place, and answers its folder work.
+const createCommandFolder = async (params: {
+  programFolderPath: string;
+  commandName: SpecCommandName;
+  user: CheckerUser;
+  outputLines: string[];
+  stderrLine: string;
+  exitCode: number | null;
+}): Promise<string> =>
+{
+  const folderPath = getCommandFolderPath(params.programFolderPath, params.commandName);
+  const workFolderPath = join(folderPath, 'work');
+
+  await mkdir(workFolderPath, { recursive: true });
+  await chown(folderPath, params.user.uid, params.user.gid);
+  await writeFile(join(folderPath, 'output'), params.outputLines.map((line) => `${line}\n`).join(''));
+  await writeFile(join(folderPath, 'stderr'), `${params.stderrLine}\n`);
+  await writeFile(join(folderPath, 'exit'), String(params.exitCode));
+
+  return workFolderPath;
+};
+
+const createProverWork = async (params: {
+  workFolderPath: string;
+  programTexts: Record<string, string>;
+  artifactTexts: SpecArtifactTexts;
+}): Promise<void> =>
+{
+  await mkdir(join(params.workFolderPath, 'programs'));
+
+  for (const [name, text] of Object.entries(params.programTexts))
+  {
+    await writeFile(join(params.workFolderPath, 'programs', name), text);
+  }
+
+  const proofFolderPath = buildProofFolderPath(params);
+
+  for (const [name, texts] of Object.entries(params.artifactTexts))
+  {
+    const crateName = crateNameSchema.parse(name);
+    const crateFolderPath = getBuiltCrateFolderPath(proofFolderPath, crateName);
+
+    await mkdir(crateFolderPath, { recursive: true });
+
+    for (const kind of artifactKinds)
+    {
+      const text = texts[kind];
+
+      if (text !== undefined)
+      {
+        await writeFile(join(crateFolderPath, buildArtifactFileName(crateName, kind)), text);
+      }
+    }
+  }
 };
 
 const buildBucketObjectLoad = (objects: Map<string, Buffer>, key: string): RegistryObjectLoad =>
@@ -267,33 +386,47 @@ const listVariableNames = (environmentText: string): string[] =>
     .toSorted();
 };
 
-const loadProver = async (programFolderPath: string): Promise<SpecProver | null> =>
+const loadConfinedCommand = async (
+  programFolderPath: string,
+  commandName: SpecCommandName,
+): Promise<SpecConfinedCommand | null> =>
 {
-  if (!await hasProverRun(programFolderPath))
+  if (!await hasCommandRun(programFolderPath, commandName))
   {
     return null;
   }
 
-  const argumentsText = await readFile(join(programFolderPath, 'arguments'), 'utf8');
-  const [commandName, jobFilePath] = argumentsText.split('\n');
+  const folderPath = getCommandFolderPath(programFolderPath, commandName);
+  const argumentsText = await readFile(join(folderPath, 'arguments'), 'utf8');
+  const [firstArgument, jobFilePath] = argumentsText.split('\n');
 
-  assert.equal(commandName, 'prove');
+  assert.equal(firstArgument, commandName);
 
   const jobText = await readFile(jobFilePath ?? '', 'utf8');
   const job = proverJobSchema.parse(JSON.parse(jobText));
-  const environmentText = await readFile(join(programFolderPath, 'env'), 'utf8');
+  const environmentText = await readFile(join(folderPath, 'env'), 'utf8');
 
   return {
-    uid: Number(await readFile(join(programFolderPath, 'uid'), 'utf8')),
-    gid: Number(await readFile(join(programFolderPath, 'gid'), 'utf8')),
+    uid: Number(await readFile(join(folderPath, 'uid'), 'utf8')),
+    gid: Number(await readFile(join(folderPath, 'gid'), 'utf8')),
     argumentsText: argumentsText,
-    stdinText: await readFile(join(programFolderPath, 'stdin'), 'utf8'),
+    stdinText: await readFile(join(folderPath, 'stdin'), 'utf8'),
     jobText: jobText,
     job: job,
     environmentText: environmentText,
     variableNames: listVariableNames(environmentText),
     toolchainVersionText: await readFile(join(job.toolchain.folderPath, 'VERSION'), 'utf8'),
   };
+};
+
+const buildMainCrateListLine = (checkedPackages: CheckedPackage[]): string =>
+{
+  const packages = checkedPackages.toReversed().map((entry): SpecPackageCrates =>
+  {
+    return [entry.name, { [entry.name]: Object.keys(entry.dependencies) }];
+  });
+
+  return buildCrateListLine(...packages);
 };
 
 // Each object a run saved before its result document, with its text.
@@ -306,15 +439,16 @@ export const listSavedTexts = (run: SpecCheckEnd): { path: string; text: string;
     .map((object) => ({ path: object.path, text: object.bytes.toString('utf8') }));
 };
 
-// Runs a check whose prover process is a script, against the registry the spec names. It loads without vitest, since the
-// image runs it too, so its folders go with the run and not with a test.
+// Runs a check whose confined commands are a script, against the registry the spec names. It loads without vitest, since
+// the image runs it too, so its folders go with the run and not with a test.
 export const runSpecCheckAgainst = async (
   params: SpecCheckParams & {
     registryUrl: string;
     fetch: typeof fetch;
     // null for a check of a public package.
     readToken: string | null;
-    // Those whose tarballs the bucket of the registry holds.
+    // Those whose tarballs the bucket of the registry holds, the one under check first, and each before those it depends
+    // on.
     packages: CheckedPackage[];
   },
 ): Promise<SpecCheckEnd> =>
@@ -324,7 +458,7 @@ export const runSpecCheckAgainst = async (
   await using homeFolder = await mkdtempDisposable(folderPathPrefix);
   await using toolchainsFolder = await mkdtempDisposable(folderPathPrefix);
   const programPath = join(programFolder.path, 'program.sh');
-  const processes: SpecProcesses = params.processes ?? { kind: 'own', end: { kind: 'exited', exitCode: 0 } };
+  const processes: SpecProcesses = params.processes ?? { kind: 'own', end: cleanEnd };
   const checkerUser: CheckerUser = processes.kind === 'of-the-image'
     ? { ...processes.user, home: homeFolder.path }
     : buildOwnUser(homeFolder.path);
@@ -335,18 +469,32 @@ export const runSpecCheckAgainst = async (
   }
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
+
+  const savesArtifacts = params.savesArtifacts ?? false;
   const output = { answer: params.answer ?? acceptedAnswer, programs: [], takenCrates: [], ...params.outputFields };
+  const proverWorkFolderPath = await createCommandFolder({
+    programFolderPath: programFolder.path,
+    commandName: 'prove',
+    user: checkerUser,
+    outputLines: [JSON.stringify(output)],
+    stderrLine: params.stderrLine ?? 'a line of the tool',
+    exitCode: params.exitCode === undefined ? 0 : params.exitCode,
+  });
 
-  await writeFile(join(programFolder.path, 'output'), `${JSON.stringify(output)}\n`);
-  await writeFile(join(programFolder.path, 'stderr'), `${params.stderrLine ?? 'a line of the tool'}\n`);
-  await mkdir(join(programFolder.path, 'programs'));
-
-  for (const [name, text] of Object.entries(params.programTexts ?? {}))
-  {
-    await writeFile(join(programFolder.path, 'programs', name), text);
-  }
-
-  await writeFile(join(programFolder.path, 'exit'), String(params.exitCode === undefined ? 0 : params.exitCode));
+  await createProverWork({
+    workFolderPath: proverWorkFolderPath,
+    programTexts: params.programTexts ?? {},
+    artifactTexts: params.artifactTexts
+      ?? (savesArtifacts ? buildSpecArtifactTexts(...params.packages.map((entry) => entry.name)) : {}),
+  });
+  await createCommandFolder({
+    programFolderPath: programFolder.path,
+    commandName: 'list-crates',
+    user: checkerUser,
+    outputLines: params.crateListLines ?? [buildMainCrateListLine(params.packages)],
+    stderrLine: 'a line of the crate list',
+    exitCode: params.crateListExitCode === undefined ? 0 : params.crateListExitCode,
+  });
 
   const savedObjects: SpecSavedObject[] = [];
   let atProcessesEnd: SpecCheckEnd['atProcessesEnd'] = null;
@@ -362,6 +510,7 @@ export const runSpecCheckAgainst = async (
     registryUrl: params.registryUrl,
     readToken: params.readToken,
     timeoutSeconds: params.timeoutSeconds ?? 3600,
+    savesArtifacts: savesArtifacts,
   });
 
   const end = await runPlatformCheck({
@@ -400,18 +549,24 @@ export const runSpecCheckAgainst = async (
     bellVersion: versionSchema.parse('0.9.0'),
     endCheckerProcesses: async (onStderrLine) =>
     {
-      atProcessesEnd = {
-        hasProverRun: await hasProverRun(programFolder.path),
-        hasSavedObject: savedObjects.length > 0,
-      };
-      await params.onProcessesEnd?.(
-        join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'),
-        onStderrLine,
-      );
+      const hasProverRun = await hasCommandRun(programFolder.path, 'prove');
 
-      return processes.kind === 'of-the-image'
-        ? endCheckerUserProcesses(checkerUser, onStderrLine)
-        : processes.end;
+      atProcessesEnd = { hasProverRun: hasProverRun, hasSavedObject: savedObjects.length > 0 };
+
+      if (hasProverRun)
+      {
+        await params.onProcessesEnd?.(
+          join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'),
+          onStderrLine,
+        );
+      }
+
+      if (processes.kind === 'of-the-image')
+      {
+        return endCheckerUserProcesses(checkerUser, onStderrLine);
+      }
+
+      return hasProverRun ? processes.end : processes.endAfterCrateList ?? cleanEnd;
     },
     now: () => STARTED_AT_MS,
     log: createCheckLog(environment.memberAccess, recordLogEntry),
@@ -423,7 +578,8 @@ export const runSpecCheckAgainst = async (
     savedDocuments: savedObjects
       .filter((object) => object.path === 'result.json')
       .map((object) => checkResultDocumentSchema.parse(JSON.parse(object.bytes.toString('utf8')))),
-    prover: await loadProver(programFolder.path),
+    prover: await loadConfinedCommand(programFolder.path, 'prove'),
+    crateList: await loadConfinedCommand(programFolder.path, 'list-crates'),
     atProcessesEnd: atProcessesEnd,
     homeFileNames: await readdir(homeFolder.path),
     homeFiles: await loadFilesBelow(homeFolder.path),

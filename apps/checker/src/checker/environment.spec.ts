@@ -28,8 +28,16 @@ describe('parseCheckerEnvironment', () =>
         resultFolder: 'runs/2026-12-21',
         awsRegion: 'eu-central-1',
         memberAccess: null,
+        savesArtifacts: false,
       },
     });
+  });
+
+  it('asks for the artifacts of the proof by true', () =>
+  {
+    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_SAVE_ARTIFACTS: 'true' };
+
+    expect(parseCheckerEnvironment(env)).toMatchObject({ success: true, value: { savesArtifacts: true } });
   });
 
   it.each(['made-up-read-token', 'Made.Up_~+/Token9=='])('takes the read token %s for the scope of the name', (token) =>
@@ -84,6 +92,10 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: 'made up' },
     { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: 'made-up\n' },
     { variableName: 'PLATFORM_CHECK_READ_TOKEN', value: '=made-up' },
+    { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: '' },
+    { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: 'false' },
+    { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: 'TRUE' },
+    { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: '1' },
   ])('names $variableName for the malformed value "$value"', (testCase) =>
   {
     const env = { ...checkerEnvironmentVariables, [testCase.variableName]: testCase.value };

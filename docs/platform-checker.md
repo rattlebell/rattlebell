@@ -18,6 +18,27 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 8. Where that line accepts the version, it stores the file the proof left of each program. It takes a regular file of the user `checker` alone, of at most 50 MB, and only one whose SHA-256 is that of the proof.
 9. It stores one answer for the check, which lists the stored programs and names each one it could not store. Such a program changes no answer.
 
+A check that is asked for it also stores [the files the proof built](#the-files-of-a-proof), which takes one more step before the proof and one more before the answer.
+
+## The files of a proof
+
+A proof builds files for each crate, such as its compiled interface and its contracts. With the variable `PLATFORM_CHECK_SAVE_ARTIFACTS` set to `true`, the checker stores those of the version under check, together with a document that lists them, the artifact entry. Without the variable, a check does none of what follows. Any other value ends the check before it starts, with the name of the variable in the log.
+
+**Before the proof.** The checker starts itself as `checker` with the command `list-crates <job file>`, below the same network filter and with the same few variables as the proof, for at most 10 seconds. This process unpacks the tarballs into a temporary folder, which it removes at its end, and prints one line: the crates of every package, each internal crate included, with what each depends on. Then the checker kills every process of `checker`. Where that fails, it starts no proof, and the check ends as `undecided`.
+
+As root, it computes the key of the entry from that list and from what it knows itself: the version and the integrity of every package, the compiler, the integrities of the toolchain, and the proof system. The list has to name each package of the check exactly once, with the version under check last. The key stands before the proof starts, so nothing the process of the proof prints or writes reaches it.
+
+**After the proof.** Where the version is accepted, the checker packs the files of its main crate and of each internal crate, one after the other, and stores them. It takes a regular file of the user `checker` alone. The files of a package below belong to the check of that package, so it stores none of them. All of this has 5 minutes at most, and does not start with less than 60 seconds to the end of the check.
+
+**What a check stores, in this order.** Each object stands in the folder of the check:
+
+1. `programs/<program>`, the file of each proved program.
+2. `artifacts/<crate>.<kind>.zst`, each file of the entry, packed with zstd.
+3. `artifacts/entry.json`, the entry: its key, all the key was computed from, and each file with its size and its SHA-256, plain and packed.
+4. `result.json`, the answer. Its field `artifactEntry` names the SHA-256 and the size of `entry.json`.
+
+**Where an entry fails.** An entry never changes an answer. Where the list of the crates fails or does not fit the check, a file is missing or cannot be taken, a store fails, or the time runs out, the checker stores the answer without `artifactEntry` and logs why. Files it stored before the fault stay in the folder, and no answer names them.
+
 ## The answers
 
 The checker reads the verdict of the tool, its exit status, and the record of what it proved. An output it does not know is never taken for an acceptance.
@@ -40,11 +61,12 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
-- `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`.
-- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
+- `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`. A check that is asked for [the files of its proof](#the-files-of-a-proof) has two more: `crates` before `proof`, and, for an accepted version whose entry has a key, `artifacts` after `programs`.
+- `prover-stderr` carries each line a process of `checker` printed to stderr, that of the proof or that of the crate list. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
+- `artifact-entry-not-saved` says why an accepted version that was to store the files of its proof has no entry. It stands once at most, and never for a version that is not accepted.
 
 ```json
 {
@@ -70,6 +92,7 @@ The registry offers [private packages](/docs/publishing#private-packages) as a b
 - `step-ended` names the step and its `durationMs`, as for a public package.
 - `check-answered` and `result-saved` name the state alone.
 - `toolchain-not-listed`, `result-not-saved`, `checker-user-invalid`, and `storage-unavailable` keep their reason, since such a check stores no answer that could say it.
+- `artifact-entry-not-saved` stands without its reason, which could name a package.
 - `prover-stderr`, `check-undecided`, and `program-not-saved` are left out.
 
 **What it records nowhere.** The reason of an answer without a verdict stands in the answer. These causes stand neither there nor in the log:
@@ -78,15 +101,16 @@ The registry offers [private packages](/docs/publishing#private-packages) as a b
 - What was under way when the time ran out. The answer says that it ran out, and the log shows the steps that ended.
 - The cause and the reason of a check whose answer could not be stored. The log says why the answer was not stored.
 - Why the file of a proved program was not stored. The answer names the program.
+- Why the files of a proof were not stored. The log says that they were not.
 
-**What the proof never sees.** The process that reads the packages gets neither the token nor a signed URL: not in its environment, its arguments, its input, or a file of its home.
+**What the proof never sees.** A process that reads the packages gets neither the token nor a signed URL: not in its environment, its arguments, its input, or a file of its home.
 
 ## The isolation
 
 Two boundaries stand between the checker and the package: the user ID and a network filter. The checker runs as root and reaches the network; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001, and reach none. The user ID holds four things:
 
 - **The credentials of the task.** They live in the environment of the checker alone, and so does the read token of a [private package](#private-packages). The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
-- **The place of the answer and of the programs.** Only root writes them, and only after every process of `checker` is dead.
+- **The place of the answer, of the programs, and of the files of the proof.** Only root writes them, and only after every process of `checker` is dead.
 - **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it. In the image, `checker` can write to its home and the folders for temporary files alone.
 - **The other checks.** Each check has a container of its own, so nothing one check leaves behind reaches another.
 
@@ -100,7 +124,7 @@ The proof needs none of what is refused. Where the filter cannot be set, the com
 
 The filter does not cover these:
 
-- **What the proof prints.** The log and the answer carry text a package can decide, such as that of a goal or an error, and they leave the container. So does the file of a proved program. All of them can hold only what `checker` can read, and no credential is among that.
+- **What the proof prints.** The log and the answer carry text a package can decide, such as that of a goal or an error, and they leave the container. So do the file of a proved program and the files of the proof. All of them can hold only what `checker` can read, and no credential is among that.
 - **Local sockets.** A process of `checker` can connect to one that another process of the container opened. The checker opens none.
 - **What the kernel tells of the network.** `checker` can read the addresses and the open connections of the container in `/proc/net`.
 
@@ -119,7 +143,7 @@ It takes crates with the release of `cargo-rattle` it was written for alone, whi
 
 ## What the container cannot rely on
 
-A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer and the programs of that one check, but not the credentials of the task, the place of the answer, the toolchain, or the network. It rests on the Linux kernel, so a fault of the kernel can open it.
+A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer, the programs, and the files of the proof of that one check, but not the credentials of the task, the place of the answer, the toolchain, or the network. It rests on the Linux kernel, so a fault of the kernel can open it.
 
 An accepted version proves what its contracts say, and says nothing on whether they say enough. Read the contracts of a package before you rely on them.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getCheckDeadlines, getProverTimeout } from './deadline.ts';
+import { getArtifactEntryMs, getCheckDeadlines, getCrateListTimeout, getProverTimeout } from './deadline.ts';
 
 const STARTED_AT_MS = 1_800_000_000_000;
 
@@ -36,5 +36,35 @@ describe('getProverTimeout', () =>
       afterMs: 1,
       graceMs: 2000,
     });
+  });
+});
+
+describe('getCrateListTimeout', () =>
+{
+  it.each([
+    { msLeft: 3_570_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
+    { msLeft: 12_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
+    { msLeft: 11_999, timeout: { afterMs: 9999, graceMs: 2000 } },
+    { msLeft: 2001, timeout: { afterMs: 1, graceMs: 2000 } },
+    { msLeft: 2000, timeout: null },
+    { msLeft: -1, timeout: null },
+  ])('answers $timeout for $msLeft ms left before the hard stop', ({ msLeft, timeout }) =>
+  {
+    expect(getCrateListTimeout({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toEqual(timeout);
+  });
+});
+
+describe('getArtifactEntryMs', () =>
+{
+  it.each([
+    { msLeft: 3_570_000, entryMs: 300_000 },
+    { msLeft: 300_000, entryMs: 300_000 },
+    { msLeft: 299_999, entryMs: 299_999 },
+    { msLeft: 60_000, entryMs: 60_000 },
+    { msLeft: 59_999, entryMs: null },
+    { msLeft: -1, entryMs: null },
+  ])('answers $entryMs for $msLeft ms left before the hard stop', ({ msLeft, entryMs }) =>
+  {
+    expect(getArtifactEntryMs({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toBe(entryMs);
   });
 });

@@ -5,12 +5,22 @@ import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures
 import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { describe, expect, it } from 'vitest';
 
-import type { ProverReport } from './prover-job.ts';
+import type { ConfinedRunFault, ProverReport } from './prover-job.ts';
 
 import { acceptedAnswer } from './checked-packages.fixtures.ts';
-import { decideProverReport, parseProverReport } from './prover-job.ts';
+import { decideProverReport, parseCrateList, readCrateListLine } from './prover-job.ts';
+
+const succeeded: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
+const failed: ChildProcessOutcome = { kind: 'exited', exitCode: 1 };
+const timedOut: ChildProcessOutcome = { kind: 'timed-out', exitCode: null };
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } };
+
+// Of a prover process that ended well.
+const readPrintedReport = (stdoutLines: string[] | null): ProverReport =>
+{
+  return decideProverReport({ end: succeeded, stdoutLines: stdoutLines, processesEnd: succeeded }, 3600);
+};
 
 const buildReportLine = (report: { answer: unknown; programs?: unknown; takenCrates?: unknown; }): string =>
 {
@@ -22,11 +32,11 @@ const buildReportedPrograms = (...names: string[]): unknown[] =>
   return names.map((name) => ({ name: name, integrity: specIntegrities.compilerIntegrity }));
 };
 
-describe('parseProverReport', () =>
+describe('decideProverReport', () =>
 {
   it.each<CheckAnswer>([acceptedAnswer, timedOutAnswer])('reads the one line of an answer that is $state', (answer) =>
   {
-    expect(parseProverReport([buildReportLine({ answer: answer })])).toEqual({
+    expect(readPrintedReport([buildReportLine({ answer: answer })])).toEqual({
       answer: answer,
       programs: [],
       takenCrates: [],
@@ -37,7 +47,7 @@ describe('parseProverReport', () =>
   {
     const programs = buildReportedPrograms('2048', 'serve');
 
-    expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, programs: programs })])).toEqual({
+    expect(readPrintedReport([buildReportLine({ answer: acceptedAnswer, programs: programs })])).toEqual({
       answer: acceptedAnswer,
       programs: programs,
       takenCrates: [],
@@ -48,7 +58,7 @@ describe('parseProverReport', () =>
   {
     const takenCrates = [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text___table', version: '2.0.1' }];
 
-    expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, takenCrates: takenCrates })])).toEqual({
+    expect(readPrintedReport([buildReportLine({ answer: acceptedAnswer, takenCrates: takenCrates })])).toEqual({
       answer: acceptedAnswer,
       programs: [],
       takenCrates: takenCrates,
@@ -65,7 +75,7 @@ describe('parseProverReport', () =>
       provenance: provenance,
     });
 
-    expect(parseProverReport([line])).toEqual({ answer: acceptedAnswer, programs: [], takenCrates: [] });
+    expect(readPrintedReport([line])).toEqual({ answer: acceptedAnswer, programs: [], takenCrates: [] });
   });
 
   it.each([
@@ -147,15 +157,8 @@ describe('parseProverReport', () =>
       takenCrates: [],
     };
 
-    expect(parseProverReport(testCase.stdoutLines)).toEqual(expected);
+    expect(readPrintedReport(testCase.stdoutLines)).toEqual(expected);
   });
-});
-
-describe('decideProverReport', () =>
-{
-  const succeeded: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
-  const failed: ChildProcessOutcome = { kind: 'exited', exitCode: 1 };
-  const timedOut: ChildProcessOutcome = { kind: 'timed-out', exitCode: null };
 
   it.each<{
     title: string;
@@ -204,12 +207,109 @@ describe('decideProverReport', () =>
   ])('answers $title', (testCase) =>
   {
     const report = decideProverReport({
-      proverEnd: testCase.proverEnd,
+      end: testCase.proverEnd,
       stdoutLines: [buildReportLine({ answer: acceptedAnswer })],
       processesEnd: testCase.processesEnd,
-      timeoutSeconds: 3600,
-    });
+    }, 3600);
 
     expect(report).toEqual({ answer: testCase.answer, programs: [], takenCrates: [] });
+  });
+});
+
+describe('readCrateListLine', () =>
+{
+  it('answers the one line of a command that ended with all its processes', () =>
+  {
+    expect(readCrateListLine({ end: succeeded, stdoutLines: ['a line'], processesEnd: succeeded })).toEqual({
+      success: true,
+      value: 'a line',
+    });
+  });
+
+  it.each<{ end: ChildProcessOutcome; processesEnd: ChildProcessOutcome; error: ConfinedRunFault; }>([
+    {
+      end: failed,
+      processesEnd: succeeded,
+      error: { kind: 'failed', reason: 'the process of the crate list exited with the code 1' },
+    },
+    {
+      end: timedOut,
+      processesEnd: succeeded,
+      error: { kind: 'timed-out', reason: 'the process of the crate list was stopped by its timeout' },
+    },
+    {
+      end: succeeded,
+      processesEnd: failed,
+      error: {
+        kind: 'processes-live-on',
+        reason: 'the end of the processes of the checker user exited with the code 1',
+      },
+    },
+    {
+      end: failed,
+      processesEnd: timedOut,
+      error: {
+        kind: 'processes-live-on',
+        reason:
+          'the process of the crate list exited with the code 1, and the end of the processes of the checker user was stopped by its timeout',
+      },
+    },
+  ])('answers $error.kind for the ends $end and $processesEnd', ({ end, processesEnd, error }) =>
+  {
+    expect(readCrateListLine({ end: end, stdoutLines: ['a line'], processesEnd: processesEnd })).toEqual({
+      success: false,
+      error: error,
+    });
+  });
+});
+
+describe('parseCrateList', () =>
+{
+  const crates = [{ name: 'core_text', dependencyNames: [] }];
+  const noCrateList = { success: false, error: 'the process of the crate list printed no crate list' };
+
+  it('reads the names and the crates of the packages, and drops what else stands there', () =>
+  {
+    const line = JSON.stringify({
+      packages: [{ name: 'core_text', crates: crates, version: '9.9.9', integrity: 'sha256-x' }],
+      provenance: {},
+    });
+
+    expect(parseCrateList(line)).toEqual({
+      success: true,
+      value: { packages: [{ name: 'core_text', crates: crates }] },
+    });
+  });
+
+  // An entry names at most 4000 packages below its own.
+  it('reads 4001 packages and no more', () =>
+  {
+    const packages = Array.from({ length: 4001 }, (_, i) => ({ name: `package_${i}`, crates: [] }));
+
+    expect(parseCrateList(JSON.stringify({ packages: packages })).success).toBe(true);
+    expect(parseCrateList(JSON.stringify({ packages: [...packages, { name: 'one_more', crates: [] }] })).success)
+      .toBe(false);
+  });
+
+  it.each([
+    { title: 'no JSON', line: 'crates' },
+    { title: 'a report of the prover process', line: buildReportLine({ answer: acceptedAnswer }) },
+    { title: 'a package without crates', line: JSON.stringify({ packages: [{ name: 'core_text' }] }) },
+    {
+      title: 'a name that is none of a crate',
+      line: JSON.stringify({ packages: [{ name: 'core_text', crates: [{ name: '../x', dependencyNames: [] }] }] }),
+    },
+  ])('refuses $title', ({ line }) =>
+  {
+    expect(parseCrateList(line)).toEqual(noCrateList);
+  });
+
+  it('stops at the first fault of a line that holds millions, well within the timeout of a test', () =>
+  {
+    const crate = { name: '', dependencyNames: Array<number>(20).fill(0) };
+    const faultyPackage = { name: '', crates: Array<typeof crate>(33).fill(crate) };
+    const packages = Array<typeof faultyPackage>(4001).fill(faultyPackage);
+
+    expect(parseCrateList(JSON.stringify({ packages: packages }))).toEqual(noCrateList);
   });
 });

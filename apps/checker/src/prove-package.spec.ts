@@ -1,6 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
 import type {
   CheckProofRun,
   CrateAnswer,
@@ -15,28 +14,23 @@ import type { ProverJob, ProverReport } from './prover-job.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
-import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
-import { buildSpecInternalCrate, buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
-import { describe, expect, it, vi } from 'vitest';
+import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
+import { describe, expect, it } from 'vitest';
 
 import {
   acceptedAnswer,
   buildCheckedPackage,
   buildParserPackages,
-  checkIdentity,
   parserName,
   parserVersion,
   textName,
   textVersion,
 } from './checked-packages.fixtures.ts';
 import { proveJob } from './prove-package.ts';
-import { createSpecProverJob } from './prover-job.fixtures.ts';
+import { createParserProverJob } from './prover-job.fixtures.ts';
 import { buildProvedProgramPath } from './prover-job.ts';
-
-vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 
 const NOW_MS = Date.UTC(2026, 11, 21, 9, 0);
 
@@ -58,17 +52,9 @@ const proveSpecPackages = async (params: {
   msLeft?: number;
 }): Promise<SpecProof> =>
 {
-  const job = await createSpecProverJob({
-    folderPath: await createTemporaryFolder(),
-    rootName: parserName,
-    packages: params.packages,
-    toolchain: {
-      compiler: checkIdentity.compiler,
-      integrities: specIntegrities,
-      folderPath: '/opt/toolchain',
-    },
-    builtCrates: params.builtCrates ?? [],
+  const job = await createParserProverJob(params.packages, {
     proofDeadlineMs: NOW_MS + (params.msLeft ?? 599_900),
+    builtCrates: params.builtCrates ?? [],
   });
   const crates: CrateAnswer[] = [
     { name: textName, version: textVersion, answer: params.dependencyAnswer ?? acceptedAnswer },
@@ -199,89 +185,6 @@ describe('proveJob', () =>
     expect(proof.reportedLines).toEqual(['the file of the program gone could not be moved: ENOENT']);
   });
 
-  it('hands over the internal crates of each package, and which ones its crates and programs use', async () =>
-  {
-    const dependency = buildCheckedPackage({
-      name: textName,
-      version: textVersion,
-      dependencies: {},
-      extraFiles: { 'src/trim.rt': 'use core_text___table::rows;\n', 'crates/table/src/lib.rt': '' },
-    });
-    const parser = buildCheckedPackage({
-      name: parserName,
-      version: parserVersion,
-      dependencies: { [textName]: '^2.0.0' },
-      extraFiles: {
-        'crates/codec/src/lib.rt': '',
-        'bins/serve/src/main.rt': 'use acme__parser___codec::decode;\n',
-      },
-    });
-    const proof = await proveSpecPackages({ packages: [parser, dependency] });
-
-    expect(proof.runs[0]?.project).toMatchObject({
-      crates: [
-        {
-          name: textName,
-          usedCrateNames: ['core_text___table'],
-          internalCrates: { found: [buildSpecInternalCrate('core_text___table')], faults: [] },
-        },
-        {
-          name: parserName,
-          usedCrateNames: [],
-          internalCrates: { found: [buildSpecInternalCrate('acme__parser___codec')], faults: [] },
-        },
-      ],
-      programs: { found: [buildSpecProgram('serve', ['acme__parser___codec'])], faults: [] },
-    });
-  });
-
-  it('hands over a package inside the version under check as a fault, since it would read as proved', async () =>
-  {
-    const parser = buildCheckedPackage({
-      name: parserName,
-      version: parserVersion,
-      dependencies: {},
-      extraFiles: {
-        'crates/codec/rattlebell.json': '{}',
-        'crates/codec/src/lib.rt': '',
-        'bins/serve/rattlebell.json': '{}',
-        'bins/serve/src/main.rt': 'fn main() {}\n',
-      },
-    });
-    const proof = await proveSpecPackages({ packages: [parser] });
-    const project = proof.runs[0]?.project;
-
-    expect(project?.crates[0]?.internalCrates).toEqual({
-      found: [],
-      faults: [expect.stringMatching(/^the folder "crates\/codec" holds a rattlebell\.json/u)],
-    });
-    expect(project?.programs).toEqual({
-      found: [],
-      faults: [expect.stringMatching(/^the folder "bins\/serve" holds a rattlebell\.json/u)],
-    });
-  });
-
-  it.each<{ part: ProofProjectUnread['part']; reason: string; }>([
-    {
-      part: 'internal-crates',
-      reason: 'the internal crates of the tarball of acme__parser 1.4.0 could not be read: EIO',
-    },
-    { part: 'programs', reason: 'the programs of acme__parser 1.4.0 could not be read: EIO' },
-  ])('answers no verdict where the system does not let it read the $part, and starts no proof', async (testCase) =>
-  {
-    const parser = buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
-
-    vi.mocked(loadProofProject).mockImplementationOnce((params) =>
-    {
-      return Promise.resolve({ kind: 'unread', source: params.root, part: testCase.part, code: 'EIO' });
-    });
-
-    const proof = await proveSpecPackages({ packages: [parser] });
-
-    expect(proof.answer).toEqual(buildExpectedNoVerdict(testCase.reason));
-    expect(proof.runs).toEqual([]);
-  });
-
   it('names the timeout of the check for a proof that ran out of its own', async () =>
   {
     const { parser, text } = buildParserPackages();
@@ -359,7 +262,7 @@ describe('proveJob', () =>
     expect(proof.answer).toEqual(buildExpectedNoVerdict('the disk is full'));
   });
 
-  it('answers no verdict for a dependency the check does not name', async () =>
+  it('answers no verdict for packages that make no project, and starts no proof', async () =>
   {
     const { parser } = buildParserPackages();
     const proof = await proveSpecPackages({ packages: [parser] });
@@ -367,51 +270,6 @@ describe('proveJob', () =>
     expect(proof.answer).toEqual(
       buildExpectedNoVerdict('acme__parser depends on core_text, which the check does not name'),
     );
-  });
-
-  it('answers no verdict for a package of the check that nothing depends on', async () =>
-  {
-    const parser = buildCheckedPackage({ name: parserName, version: parserVersion, dependencies: {} });
-    const { text } = buildParserPackages();
-    const proof = await proveSpecPackages({ packages: [parser, text] });
-
-    expect(proof.answer).toEqual(
-      buildExpectedNoVerdict('the check names core_text, which no package of it depends on'),
-    );
-  });
-
-  it.each([
-    {
-      title: 'another version',
-      manifestChanges: { version: '1.5.0' },
-      reason: 'the tarball of acme__parser 1.4.0 holds acme__parser 1.5.0',
-    },
-    {
-      title: 'an invalid manifest',
-      manifestChanges: { version: 'latest' },
-      reason: 'the tarball of acme__parser 1.4.0 holds no valid rattlebell.json',
-    },
-  ])('answers no verdict for a tarball with $title, and starts no proof', async (testCase) =>
-  {
-    const parser = buildCheckedPackage({
-      name: parserName,
-      version: parserVersion,
-      dependencies: {},
-      manifestChanges: testCase.manifestChanges,
-    });
-    const proof = await proveSpecPackages({ packages: [parser] });
-
-    expect(proof.answer).toEqual(buildExpectedNoVerdict(testCase.reason));
     expect(proof.runs).toEqual([]);
-  });
-
-  it('answers no verdict for a tarball of another integrity', async () =>
-  {
-    const { parser, text } = buildParserPackages();
-    const proof = await proveSpecPackages({ packages: [{ ...parser, tarball: text.tarball }, text] });
-
-    expect(proof.answer).toEqual(
-      buildExpectedNoVerdict(expect.stringMatching(/^the tarball of acme__parser 1\.4\.0 was not unpacked: .+/u)),
-    );
   });
 });
