@@ -1,7 +1,13 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
-import type { CrateAnswer, ProofOutcome, ProofRun, ProvedProgram } from '@rattlebell/proof-system/proof-system';
+import type {
+  CheckProofRun,
+  CrateAnswer,
+  ProofOutcome,
+  ProvedProgram,
+  TakenCrate,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { ProverJob, ProverReport } from './prover-job.ts';
@@ -35,7 +41,7 @@ vi.mock('@rattlebell/proof-system/proof-crate', { spy: true });
 const NOW_MS = Date.UTC(2026, 11, 21, 9, 0);
 
 type SpecProof = ProverReport & {
-  runs: ProofRun[];
+  runs: CheckProofRun[];
   job: ProverJob;
   reportedLines: string[];
 };
@@ -45,8 +51,10 @@ const proveSpecPackages = async (params: {
   dependencyAnswer?: CheckAnswer;
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
+  builtCrates?: ProverJob['builtCrates'];
+  takenCrates?: TakenCrate[];
   // The proof system leaves its programs below the work folder of a run.
-  proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
+  proveSpecPrograms?: (run: CheckProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
 }): Promise<SpecProof> =>
 {
@@ -59,13 +67,14 @@ const proveSpecPackages = async (params: {
       integrities: specIntegrities,
       folderPath: '/opt/toolchain',
     },
+    builtCrates: params.builtCrates ?? [],
     proofDeadlineMs: NOW_MS + (params.msLeft ?? 599_900),
   });
   const crates: CrateAnswer[] = [
     { name: textName, version: textVersion, answer: params.dependencyAnswer ?? acceptedAnswer },
     { name: parserName, version: parserVersion, answer: params.rootAnswer ?? acceptedAnswer },
   ];
-  const runs: ProofRun[] = [];
+  const runs: CheckProofRun[] = [];
   const reportedLines: string[] = [];
   const report = await proveJob({
     job: job,
@@ -83,6 +92,7 @@ const proveSpecPackages = async (params: {
             programs: programs,
             findings: { entries: [], isComplete: true },
             proofInputDigest: null,
+            takenCrates: params.takenCrates ?? [],
           },
         };
       },
@@ -122,6 +132,26 @@ describe('proveJob', () =>
     expect(await readFile(join(run?.project.crates[0]?.folderPath ?? '', 'src', 'lib.rt'), 'utf8')).toBe(
       '// The root of core_text.\n',
     );
+  });
+
+  it('hands over the built crates of the job, and reports the taken ones', async () =>
+  {
+    const { parser, text } = buildParserPackages();
+    const builtCrate = {
+      name: textName,
+      version: textVersion,
+      folderPath: '/given/core_text',
+      fileIntegrities: { 'core_text.rti': specIntegrities.compilerIntegrity },
+    };
+    const takenCrates = [{ name: textName, version: textVersion }];
+    const proof = await proveSpecPackages({
+      packages: [parser, text],
+      builtCrates: [builtCrate],
+      takenCrates: takenCrates,
+    });
+
+    expect(proof.runs[0]?.builtCrates).toEqual([builtCrate]);
+    expect(proof.takenCrates).toEqual(takenCrates);
   });
 
   it('proves the programs of the version under check with it, leaves their files where the runner looks, and names one whose file is gone', async () =>

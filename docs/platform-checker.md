@@ -104,6 +104,19 @@ The filter does not cover these:
 - **Local sockets.** A process of `checker` can connect to one that another process of the container opened. The checker opens none.
 - **What the kernel tells of the network.** `checker` can read the addresses and the open connections of the container in `/proc/net`.
 
+## Crates from an earlier proof
+
+The process of the proof can be handed crates of the packages below the version as files an earlier accepted proof built, and takes those in place of proving them again. No check hands it any yet, so each one proves every crate itself.
+
+A proof that is handed crates holds to these rules:
+
+- **It takes the files it was promised, or none.** The job names each crate with its version and the SHA-256 of each file. A crate the project does not have, another version, one of the version under check itself, and a file that is missing, unknown, no regular file, or another one each end the check as `undecided`, with the cause. No such crate is proved in silence instead.
+- **It changes none of them.** The files belong to root and stand below no folder `checker` can write to, so what one proof was handed stays as it is for the next. The proof works on copies, and compares each with its SHA-256 once more where `cargo-rattle` takes it.
+- **It ends in the same verdict of the whole program.** That verdict alone accepts the version. Where `cargo-rattle` refuses the program, the check ends as `undecided` and names the crates it was handed, since one of them can be the cause. Sources that are refused before `cargo-rattle` starts are `refused` as in any other check.
+- **It claims no complete list.** The answer says that the proof may take more functions on trust than it names, since it did not list those of the crates it took.
+
+It takes crates with the release of `cargo-rattle` it was written for alone, which it tells by its SHA-256. With any other one it proves every crate itself.
+
 ## What the container cannot rely on
 
 A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer and the programs of that one check, but not the credentials of the task, the place of the answer, the toolchain, or the network. It rests on the Linux kernel, so a fault of the kernel can open it.
@@ -116,7 +129,8 @@ The image builds from `apps/checker/Dockerfile`, on Debian 13 pinned by digest, 
 
 - the checker at `/opt/rattlebell/checker.mjs`, which the image starts through `tini` as root, and the executable of Node.js 24 that runs it;
 - the program `/opt/rattlebell/start-confined.py`, which starts a command as `checker` below the network filter;
-- Python 3.13, which runs that program and `cargo-rattle`, which needs Python 3.11 or later;
+- the program `/opt/rattlebell/take-crates.py`, which starts `cargo-rattle` for a proof that takes [crates from an earlier one](#crates-from-an-earlier-proof);
+- Python 3.13, which runs both programs and `cargo-rattle`, which needs Python 3.11 or later;
 - the user `checker`, with the user ID and group ID 10001 and the home `/home/checker`;
 - `LICENSE` and `NOTICE` of rattlebell, the licence of Node.js as `LICENSE-node`, and the notices of the packages bundled into the checker as `THIRD-PARTY-NOTICES`, all in `/opt/rattlebell/`.
 

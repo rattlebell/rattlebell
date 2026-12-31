@@ -18,6 +18,7 @@ const buildFindings = (entries: CrateFinding[], goalCount: number): ProveFinding
   return {
     findingsByPackage: new Map([[baseName, { entries: entries, goalCount: goalCount }]]),
     errorLineCount: 0,
+    takenCrateNames: [],
   };
 };
 

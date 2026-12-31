@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { endCheckerUserProcesses } from '../src/checker/user.ts';
+import { CRATE_TAKER_PATH } from '../src/prove-package.ts';
 import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 import { getReadyFolderPath, prepareSpecToolchain } from '../src/spec-toolchain.fixtures.ts';
 import { TOOLCHAINS_FOLDER_PATH } from '../src/toolchain-folder.ts';
@@ -138,7 +139,12 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 
   try
   {
-    await loadCommandLines(user, ['/bin/cat', join(toolchainFolderPath, 'VERSION'), CHECKER_BUNDLE_PATH]);
+    await loadCommandLines(user, [
+      '/bin/cat',
+      join(toolchainFolderPath, 'VERSION'),
+      CHECKER_BUNDLE_PATH,
+      CRATE_TAKER_PATH,
+    ]);
 
     // The owner of a file can give itself the write bit, so the search has to name this one too.
     await writeFile(ownedFilePath, '', { mode: 0o444 });

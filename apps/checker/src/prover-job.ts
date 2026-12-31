@@ -8,7 +8,7 @@ import { checkAnswerSchema, checkedProgramSchema, checkProvenanceSchema } from '
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { crateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { hasUniqueNames } from '@rattlebell/contract/unique-texts';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
@@ -34,6 +34,14 @@ export const proverJobSchema = z.object({
     }),
     folderPath: z.string(),
   }),
+  // The BuiltCrates the proof takes. Each folder and its files belong to root and stand below no folder the checker user
+  // can write to, so that user reads them and can change none.
+  builtCrates: z.array(z.object({
+    name: crateNameSchema,
+    version: versionSchema,
+    folderPath: z.string(),
+    fileIntegrities: z.record(z.string(), integritySchema),
+  })),
   // An empty folder that belongs to the checker user.
   workFolderPath: z.string(),
   proofDeadlineMs: z.number(),
@@ -51,6 +59,8 @@ export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, p
   return `${job.workFolderPath}/programs/${programName}`;
 };
 
+const TAKEN_CRATE_MAX_COUNT = 4096;
+
 const proverReportSchema = z.object({
   answer: checkAnswerSchema,
   // The proved programs of an accepted version, with the integrity the proof says of each.
@@ -58,6 +68,11 @@ const proverReportSchema = z.object({
     PACKAGE_PROGRAM_MAX_COUNT,
     z.array(checkedProgramSchema.pick({ name: true, integrity: true })),
   ).refine(hasUniqueNames, 'two programs have one name'),
+  // The crates of the dependencies the proof took from built files.
+  takenCrates: buildBoundedListSchema(
+    TAKEN_CRATE_MAX_COUNT,
+    z.array(z.object({ name: crateNameSchema, version: versionSchema })),
+  ).refine(hasUniqueNames, 'two taken crates have one name'),
 }).refine(
   (report) => report.programs.length === 0 || report.answer.state === 'accepted',
   'programs stand beside an answer that is not accepted',
@@ -65,10 +80,10 @@ const proverReportSchema = z.object({
 
 export type ProverReport = z.infer<typeof proverReportSchema>;
 
-// The report of a check that ends without a program.
+// The report of a check that ends without a proof.
 export const buildAnswerReport = (answer: CheckAnswer): ProverReport =>
 {
-  return { answer: answer, programs: [] };
+  return { answer: answer, programs: [], takenCrates: [] };
 };
 
 export const buildNoVerdictReport = (reason: string): ProverReport =>

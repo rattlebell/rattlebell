@@ -8,7 +8,7 @@ import type { SpecLine } from './spec-project.fixtures.ts';
 import type { UnsupportedSettingName } from './tool-project.ts';
 
 import { SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { crateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
@@ -70,6 +70,8 @@ const buildSpecRun = (params: {
   check?: CheckRun;
   record?: FinishedProof['record'];
   unreadableCause?: string;
+  handedCrateNames?: string[];
+  takenCrateNames?: string[];
 }): FinishedProof =>
 {
   const foundPackages = Object.entries(params.findings ?? {}).map(([name, findings]) =>
@@ -88,6 +90,7 @@ const buildSpecRun = (params: {
       findings: {
         findingsByPackage: new Map(foundPackages),
         errorLineCount: 0,
+        takenCrateNames: params.takenCrateNames ?? [],
       },
       end: end,
       unreadableCause: params.unreadableCause ?? null,
@@ -95,6 +98,7 @@ const buildSpecRun = (params: {
     },
     check: params.check ?? null,
     record: params.record ?? wholeRecord,
+    handedCrateNames: (params.handedCrateNames ?? []).map((name) => crateNameSchema.parse(name)),
     lastErrorLine: 'the last line',
   };
 };
@@ -299,11 +303,58 @@ describe('readProofAnswers', () =>
       },
       message: 'cargo-rattle says proved, but the record of the proof holds other, none of the project',
     },
+    {
+      title: 'the tool refuses a project whose proof was handed built crates',
+      run: {
+        end: refusedEnd,
+        findings: { acme__top: { entries: [buildRejection('it does not parse')] } },
+        handedCrateNames: ['acme__base', 'acme__middle'],
+        takenCrateNames: ['acme__base', 'acme__middle'],
+      },
+      message:
+        'cargo-rattle exited with the code 101 with the verdict refused: the last line, and it was handed the built crates acme__base, acme__middle',
+    },
+    {
+      title: 'the proof did not take a crate it was handed',
+      run: { handedCrateNames: ['acme__base', 'acme__middle'], takenCrateNames: ['acme__base'] },
+      message: 'cargo-rattle says proved, but it did not take the built crates acme__middle',
+    },
+    {
+      title: 'the proof took a crate nobody handed over',
+      run: { handedCrateNames: ['acme__base'], takenCrateNames: ['acme__base', 'acme__middle'] },
+      message: 'cargo-rattle says proved, but it took acme__middle, which nobody handed it as built',
+    },
   ])('leaves each crate undecided where $title', (testCase) =>
   {
     const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: testCase.message } };
 
     expect(readSpecAnswers(buildSpecRun(testCase.run))).toEqual([answer, answer, answer]);
+  });
+
+  it('accepts each crate of a proof that took the crates it was handed, and says that its assumed functions may lack some', () =>
+  {
+    const answer: CheckAnswer = {
+      state: 'accepted',
+      cause: { kind: 'proved', assumed: { functionNames: [], isComplete: false } },
+    };
+
+    expect(readSpecAnswers(buildSpecRun({
+      end: { assumed_may_lack: true },
+      handedCrateNames: ['acme__base', 'acme__middle'],
+      takenCrateNames: ['acme__middle', 'acme__base'],
+    }))).toEqual([answer, answer, answer]);
+  });
+
+  it('answers the timeout of a proof that was handed built crates as one', () =>
+  {
+    const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
+
+    expect(readSpecAnswers(buildSpecRun({
+      processEnd: { kind: 'timed-out', timeoutSeconds: 60 },
+      end: null,
+      handedCrateNames: ['acme__base'],
+      takenCrateNames: ['acme__base'],
+    }))).toEqual([answer, answer, answer]);
   });
 
   it('names the bound of the tool where a step of it ran out of time', () =>

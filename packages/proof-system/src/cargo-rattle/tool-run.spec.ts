@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildLineReader } from './diagnostic-lines.ts';
-import { buildSampleToolchain, specContainerFolders } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, buildSpecHost, specContainerFolders } from './sample-runs.fixtures.ts';
 import { runCompiler, runTool, startRunBound } from './tool-run.ts';
 
 const buildSpecParams = (
@@ -19,12 +19,10 @@ const buildSpecParams = (
 ): Parameters<typeof runTool>[0] =>
 {
   return {
-    host: {
-      pythonPath: '/usr/bin/python3',
-      pathVariable: '/usr/bin:/bin',
+    host: buildSpecHost({
       containerFolders: containerFolders,
       startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
-    },
+    }),
     run: { toolchain: buildSampleToolchain('/toolchain'), workFolderPath: '/work' },
     toolArguments: ['check', '--warnings', 'allow'],
     bound: startRunBound(60),
@@ -110,6 +108,36 @@ describe('runTool', () =>
       toolchainFolderPath: '/toolchain',
       workFolderPath: '/work',
     }]);
+  });
+
+  it('starts the command that stands in for the tool, with the arguments of the tool behind it', async () =>
+  {
+    const commands: string[][] = [];
+
+    await runTool({
+      ...buildSpecParams((params) =>
+      {
+        commands.push(params.command);
+
+        return Promise.resolve({ kind: 'exited', exitCode: 0 });
+      }),
+      toolCommand: ['/opt/take-crates.py', '/work/built/orders.json'],
+    });
+
+    expect(commands).toEqual([[
+      '/usr/bin/python3',
+      '-I',
+      '/opt/take-crates.py',
+      '/work/built/orders.json',
+      'check',
+      '--warnings',
+      'allow',
+      '--offline',
+      '--compiler',
+      '/toolchain',
+      '--target-dir',
+      '/work/target',
+    ]]);
   });
 
   it('hands on what stands behind its own options at the end of the command', async () =>

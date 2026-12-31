@@ -5,6 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { gatherChildProcess } from '@rattlebell/child-process/child-process';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
@@ -14,6 +15,7 @@ import { drainServedFile, spoolVerifiedFile } from './served-file.ts';
 
 const FILE_BYTES = Buffer.from('the bytes of a program');
 const FILE_TEXT = 'the program serve';
+const SERVED_FILE_URL = new URL('./served-file.ts', import.meta.url).href;
 
 const spoolFile = (stream: Readable, filePath: string): Promise<BellResult<null>> =>
 {
@@ -24,6 +26,25 @@ const spoolFile = (stream: Readable, filePath: string): Promise<BellResult<null>
     expectedSizeBytes: FILE_BYTES.length,
     fileText: FILE_TEXT,
   });
+};
+
+// A stream that fails at once raises its error before the file opens, and no process survives an error that nobody
+// listens to, so the spool runs in a process of its own.
+const buildFailingSpoolScript = (filePath: string): string =>
+{
+  return `const { Readable } = await import('node:stream');
+const { spoolVerifiedFile } = await import(${JSON.stringify(SERVED_FILE_URL)});
+const source = new Readable({ read() { this.push(null); } });
+source.destroy(new Error('permission denied'));
+const spooled = await spoolVerifiedFile({
+  stream: source,
+  filePath: ${JSON.stringify(filePath)},
+  expectedIntegrity: ${JSON.stringify(computeIntegrity(FILE_BYTES))},
+  expectedSizeBytes: ${FILE_BYTES.length},
+  fileText: ${JSON.stringify(FILE_TEXT)},
+});
+console.log(JSON.stringify(spooled));
+`;
 };
 
 describe('spoolVerifiedFile', () =>
@@ -80,6 +101,46 @@ describe('spoolVerifiedFile', () =>
     expect(counting.getPulledByteCount()).toBeLessThan(1024 * 1024);
   });
 
+  it.each([0, 1, 200_000])('takes a file of %i bytes where nothing names its size', async (sizeBytes) =>
+  {
+    const filePath = path.join(await createTemporaryFolder(), 'program');
+    const bytes = Buffer.alloc(sizeBytes, 'x');
+
+    const spooled = await spoolVerifiedFile({
+      stream: Readable.from([bytes]),
+      filePath: filePath,
+      expectedIntegrity: computeIntegrity(bytes),
+      expectedSizeBytes: null,
+      fileText: FILE_TEXT,
+    });
+
+    expect(spooled).toEqual({ success: true, value: null });
+    expect(await fs.readFile(filePath)).toEqual(bytes);
+  });
+
+  it('refuses a file with another integrity where nothing names its size', async () =>
+  {
+    const bytes = Buffer.from('other bytes');
+
+    const spooled = await spoolVerifiedFile({
+      stream: Readable.from([bytes]),
+      filePath: path.join(await createTemporaryFolder(), 'program'),
+      expectedIntegrity: computeIntegrity(FILE_BYTES),
+      expectedSizeBytes: null,
+      fileText: FILE_TEXT,
+    });
+
+    expect(spooled).toMatchObject({
+      success: false,
+      error: {
+        code: 'integrity-mismatch',
+        message: `rattlebell got ${FILE_TEXT} with the integrity ${computeIntegrity(bytes)}, but ${
+          computeIntegrity(FILE_BYTES)
+        } was expected.`,
+      },
+    });
+  });
+
   it.each([
     { case: 'breaks off with an error', failure: new Error('connection reset'), cause: 'connection reset' },
     { case: 'closes before its end', failure: null, cause: 'Premature close' },
@@ -98,6 +159,33 @@ describe('spoolVerifiedFile', () =>
       },
     });
     expect(source.destroyed).toBe(true);
+  });
+
+  it('answers the failure of a stream that fails before the file opens, and the process goes on', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    const gathered = await gatherChildProcess({
+      command: [
+        process.execPath,
+        '--input-type=module',
+        '-e',
+        buildFailingSpoolScript(path.join(folderPath, 'program')),
+      ],
+      folderPath: folderPath,
+      env: {},
+      timeout: null,
+    });
+
+    expect(gathered.outcome).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(JSON.parse(gathered.outputText)).toEqual({
+      success: false,
+      error: {
+        code: 'internal',
+        message: `Reading ${FILE_TEXT} failed: permission denied.`,
+        fix: expect.stringContaining('Run the same command again') as unknown,
+      },
+    });
   });
 
   it('keeps a file that stood at the path before, and frees the stream', async () =>

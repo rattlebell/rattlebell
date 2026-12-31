@@ -100,6 +100,7 @@ describe('buildProveReportReader', () =>
     { title: 'JSON that is no object with a reason', line: '[]' },
     { title: 'a version of the form it does not know', line: { ...finishedLine, version: 2 } },
     { title: 'a known reason in a form it does not know', line: { ...goalLine, declaration: null } },
+    { title: 'a taken crate whose name is no text', line: { reason: 'crate-taken', crate: null } },
     { title: 'a goal of a crate the project does not hold', line: { ...goalLine, crate: 'std' } },
     { title: 'a goal outside the sources of its crate', line: { ...goalLine, file: 'acme__top/src/lib.rt' } },
     { title: 'an error of a crate the project does not hold', line: { ...errorLine, crate: 'std' } },
@@ -298,7 +299,22 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
 
-    expect(report.findings).toEqual({ findingsByPackage: new Map(), errorLineCount: 1 });
+    expect(report.findings).toEqual({ findingsByPackage: new Map(), errorLineCount: 1, takenCrateNames: [] });
+  });
+
+  it('collects the crates the proof took from built files in the order the tool names them', () =>
+  {
+    const report = readSpecReport([
+      { reason: 'crate-taken', crate: 'acme__middle' },
+      { reason: 'crate-taken', crate: 'acme__base' },
+      finishedLine,
+    ]);
+
+    expect(report).toMatchObject({
+      findings: { takenCrateNames: ['acme__middle', 'acme__base'], errorLineCount: 0 },
+      unreadableCause: null,
+      end: { verdict: 'proved' },
+    });
   });
 
   it('keeps each error of a crate in the order the tool names them', () =>

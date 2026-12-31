@@ -98,6 +98,12 @@ export const spoolServedFile = async (params: {
   findMismatch: (actual: SizedIntegrity) => BellError | null;
 }): Promise<BellResult<null>> =>
 {
+  // The stream may fail while the target opens, before the drain listens to it, and an error with no listener ends the
+  // process. The drain still reports that error.
+  params.stream.on('error', () =>
+  {
+  });
+
   const opened = await attemptFileWrite(params.fileText, () => open(params.filePath, 'wx', SPOOL_FILE_MODE));
 
   if (!opened.success)
@@ -146,11 +152,11 @@ const buildMismatchError = (message: string): BellError =>
 const findMismatch = (params: {
   actual: SizedIntegrity;
   expectedIntegrity: Integrity;
-  expectedSizeBytes: number;
+  expectedSizeBytes: number | null;
   fileText: string;
 }): BellError | null =>
 {
-  if (params.actual.sizeBytes !== params.expectedSizeBytes)
+  if (params.expectedSizeBytes !== null && params.actual.sizeBytes !== params.expectedSizeBytes)
   {
     return buildMismatchError(
       `rattlebell got ${params.actual.sizeBytes} bytes of ${params.fileText}, but ${params.expectedSizeBytes} were expected.`,
@@ -172,7 +178,8 @@ export const spoolVerifiedFile = (params: {
   stream: Readable;
   filePath: string;
   expectedIntegrity: Integrity;
-  expectedSizeBytes: number;
+  // null where nothing names the size, for a stream that cannot run on without end.
+  expectedSizeBytes: number | null;
   // What an error calls the file, such as `the program serve`.
   fileText: string;
 }): Promise<BellResult<null>> =>
@@ -188,7 +195,7 @@ export const spoolVerifiedFile = (params: {
         fileText: params.fileText,
         findSizeFault: (sizeBytes) =>
         {
-          return sizeBytes > params.expectedSizeBytes
+          return params.expectedSizeBytes !== null && sizeBytes > params.expectedSizeBytes
             ? buildMismatchError(
               `rattlebell got more than the ${params.expectedSizeBytes} bytes expected of ${params.fileText}.`,
             )

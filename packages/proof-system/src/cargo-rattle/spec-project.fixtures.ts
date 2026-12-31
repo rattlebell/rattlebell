@@ -1,10 +1,19 @@
-import type { ProofProject } from '../proof-system.ts';
+import type { BuiltCrate, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 import type { ProveEnd } from './prove-report.ts';
 
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { crateNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+
 import { noPackagePrograms } from '../package/programs.ts';
 import { buildSpecCrate, buildSpecInternalCrate, buildSpecProgram } from '../proof-crate.fixtures.ts';
+import { listBuiltFileNames } from './built-crates.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';
 
@@ -77,6 +86,42 @@ export const specProgramProjectWithInternalCrates: ProofProject = {
     }),
   ],
   programs: noPackagePrograms,
+};
+
+export const getSpecBuiltFileText = (fileName: string): string =>
+{
+  return `the content of ${fileName}`;
+};
+
+// With the integrity of each file a proof takes, whose folder stands nowhere.
+export const buildSpecBuiltCrate = (name: string, versionText = '1.0.0'): BuiltCrate =>
+{
+  const crateName = crateNameSchema.parse(name);
+  const integrities = listBuiltFileNames(crateName).map((fileName) =>
+  {
+    return [fileName, computeIntegrity(Buffer.from(getSpecBuiltFileText(fileName)))] as const;
+  });
+
+  return {
+    name: crateName,
+    version: versionSchema.parse(versionText),
+    folderPath: `/built/${name}`,
+    fileIntegrities: Object.fromEntries(integrities),
+  };
+};
+
+// The same crate with its files in a new folder.
+export const createSpecBuiltCrate = async (name: string, versionText?: string): Promise<BuiltCrate> =>
+{
+  const builtCrate = buildSpecBuiltCrate(name, versionText);
+  const folderPath = await createTemporaryFolder();
+
+  for (const fileName of Object.keys(builtCrate.fileIntegrities))
+  {
+    await writeFile(join(folderPath, fileName), getSpecBuiltFileText(fileName));
+  }
+
+  return { ...builtCrate, folderPath: folderPath };
 };
 
 // A line of the tool as it writes it, or the fields of its JSON.

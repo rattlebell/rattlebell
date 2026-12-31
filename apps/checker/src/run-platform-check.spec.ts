@@ -66,6 +66,7 @@ describe('runPlatformCheck', () =>
       'acme__parser 1.4.0',
     ]);
     expect(job?.toolchain.integrities).toEqual(integrities);
+    expect(job?.builtCrates).toEqual([]);
     expect(run.prover?.toolchainVersionText).toBe('version 0.1.0-preview.3\n');
     expect(job?.proofDeadlineMs).toBe(STARTED_AT_MS + 3_560_000);
     expect(job?.timeoutSeconds).toBe(3600);

@@ -14,38 +14,15 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
+import { loadReleaseToolchain, releaseFolderPath, releasePythonPath } from '../release.fixtures.ts';
 import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
-import {
-  createRunRecorder,
-  recordedCompilerIntegrities,
-  recordedVersions,
-  replayRecordedRun,
-} from './recorded-runs.fixtures.ts';
-import { buildSampleToolchain, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { createRunRecorder, replayRecordedRun } from './recorded-runs.fixtures.ts';
+import { buildSpecHost, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
-// Holds the adapter, and each recorded output, against a release the recordings were made with. It takes minutes and
-// 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names an unpacked release; CONTRIBUTING.md says how.
-const releaseFolderPath = process.env['RATTLE_RELEASE_PATH'];
-const pythonPath = process.env['RATTLE_PYTHON_PATH'] ?? '/usr/bin/python3';
+// Holds the adapter, and each recorded output, against a release the recordings were made with.
 const shouldRecord = process.env['RATTLE_RECORD_OUTPUT'] === '1';
 
 const SAMPLE_RUN_TIMEOUT_MS = 10 * 60 * 1000;
-
-// By its compiler, so no recording lands in the folder of another release.
-const loadReleaseVersion = async (folderPath: string): Promise<RecordedVersion> =>
-{
-  const compilerIntegrity = computeIntegrity(await readFile(join(folderPath, 'rattle')));
-  const version = recordedVersions.find((name) => recordedCompilerIntegrities[name] === compilerIntegrity);
-
-  if (version === undefined)
-  {
-    throw new Error(
-      `No recorded release has the compiler ${compilerIntegrity}. Add it to recordedCompilerIntegrities in recorded-runs.fixtures.ts first.`,
-    );
-  }
-
-  return version;
-};
 
 const listProvedPrograms = (result: BellResult<SampleOutcome>): ProvedProgram[] =>
 {
@@ -64,10 +41,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
   beforeAll(async () =>
   {
-    const folderPath = releaseFolderPath ?? '';
-
-    version = await loadReleaseVersion(folderPath);
-    toolchain = buildSampleToolchain(folderPath, version);
+    ({ version, toolchain } = await loadReleaseToolchain());
   });
 
   for (const sampleRun of sampleRuns)
@@ -80,7 +54,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       const { result, expected } = await runSample({
         sampleRun: sampleRun,
         toolchain: toolchain,
-        pythonPath: pythonPath,
+        pythonPath: releasePythonPath,
         tool: recorder,
       });
 
@@ -111,7 +85,7 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
       await expectRecordedDocument({
         sample: sample,
         toolchain: toolchain,
-        pythonPath: pythonPath,
+        pythonPath: releasePythonPath,
         startTool: recorder.startTool,
       });
 
@@ -126,12 +100,11 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
   {
     const folderPath = await createTemporaryFolder();
     const reportedLines: [string, boolean][] = [];
-    const cargoRattle = createCargoRattle({
-      pythonPath: pythonPath,
+    const cargoRattle = createCargoRattle(buildSpecHost({
+      pythonPath: releasePythonPath,
       pathVariable: join(folderPath, 'no-programs'),
-      containerFolders: null,
       startTool: startNativeTool,
-    });
+    }));
     const sources: [SourceLanguage, string][] = [
       ['antt', 'from RattleGenerated.Prelude use ◌++◌\n\nx   : A\nx = a  ++ b\n'],
       ['rattle', '// a\r\nfn main( ){}\r\n'],

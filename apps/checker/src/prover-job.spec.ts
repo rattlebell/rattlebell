@@ -12,9 +12,9 @@ import { decideProverReport, parseProverReport } from './prover-job.ts';
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } };
 
-const buildReportLine = (report: { answer: unknown; programs?: unknown; }): string =>
+const buildReportLine = (report: { answer: unknown; programs?: unknown; takenCrates?: unknown; }): string =>
 {
-  return JSON.stringify({ programs: [], ...report });
+  return JSON.stringify({ programs: [], takenCrates: [], ...report });
 };
 
 const buildReportedPrograms = (...names: string[]): unknown[] =>
@@ -26,7 +26,11 @@ describe('parseProverReport', () =>
 {
   it.each<CheckAnswer>([acceptedAnswer, timedOutAnswer])('reads the one line of an answer that is $state', (answer) =>
   {
-    expect(parseProverReport([buildReportLine({ answer: answer })])).toEqual({ answer: answer, programs: [] });
+    expect(parseProverReport([buildReportLine({ answer: answer })])).toEqual({
+      answer: answer,
+      programs: [],
+      takenCrates: [],
+    });
   });
 
   it('reads the proved programs beside an accepted answer', () =>
@@ -36,6 +40,18 @@ describe('parseProverReport', () =>
     expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, programs: programs })])).toEqual({
       answer: acceptedAnswer,
       programs: programs,
+      takenCrates: [],
+    });
+  });
+
+  it('reads the taken crates with their versions', () =>
+  {
+    const takenCrates = [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text___table', version: '2.0.1' }];
+
+    expect(parseProverReport([buildReportLine({ answer: acceptedAnswer, takenCrates: takenCrates })])).toEqual({
+      answer: acceptedAnswer,
+      programs: [],
+      takenCrates: takenCrates,
     });
   });
 
@@ -45,10 +61,11 @@ describe('parseProverReport', () =>
     const line = JSON.stringify({
       answer: { ...acceptedAnswer, provenance: provenance },
       programs: [],
+      takenCrates: [],
       provenance: provenance,
     });
 
-    expect(parseProverReport([line])).toEqual({ answer: acceptedAnswer, programs: [] });
+    expect(parseProverReport([line])).toEqual({ answer: acceptedAnswer, programs: [], takenCrates: [] });
   });
 
   it.each([
@@ -96,6 +113,29 @@ describe('parseProverReport', () =>
       })],
       reason: 'printed no answer',
     },
+    {
+      title: 'two taken crates of one name',
+      stdoutLines: [buildReportLine({
+        answer: acceptedAnswer,
+        takenCrates: [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text', version: '2.0.2' }],
+      })],
+      reason: 'printed no answer',
+    },
+    {
+      title: 'a taken crate whose name no crate has',
+      stdoutLines: [
+        buildReportLine({ answer: acceptedAnswer, takenCrates: [{ name: '../core_text', version: '2.0.1' }] }),
+      ],
+      reason: 'printed no answer',
+    },
+    {
+      title: 'more taken crates than the runner reads',
+      stdoutLines: [buildReportLine({
+        answer: acceptedAnswer,
+        takenCrates: Array.from({ length: 4097 }, (_, i) => ({ name: `core_text_${i}`, version: '2.0.1' })),
+      })],
+      reason: 'printed no answer',
+    },
   ])('answers no verdict for $title', (testCase) =>
   {
     const expected: ProverReport = {
@@ -104,6 +144,7 @@ describe('parseProverReport', () =>
         cause: { kind: 'no-verdict', message: `the prover process ${testCase.reason}` },
       },
       programs: [],
+      takenCrates: [],
     };
 
     expect(parseProverReport(testCase.stdoutLines)).toEqual(expected);
@@ -169,6 +210,6 @@ describe('decideProverReport', () =>
       timeoutSeconds: 3600,
     });
 
-    expect(report).toEqual({ answer: testCase.answer, programs: [] });
+    expect(report).toEqual({ answer: testCase.answer, programs: [], takenCrates: [] });
   });
 });
