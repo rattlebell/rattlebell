@@ -20,6 +20,7 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectResults } from '@rattlebell/contract/errors';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { hasUniqueTexts } from '@rattlebell/contract/unique-texts';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -583,7 +584,7 @@ const hasSharedDocTest = (blocks: DocTestAnswers[]): boolean =>
 {
   const names = blocks.flatMap((block) => [...new Set(block.docTests.map((docTest) => docTest.name))]);
 
-  return new Set(names).size < names.length;
+  return !hasUniqueTexts(names);
 };
 
 // How the first line of the tool below the name of a failed example starts.

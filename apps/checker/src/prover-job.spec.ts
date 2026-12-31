@@ -1,12 +1,13 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 
+import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { describe, expect, it } from 'vitest';
 
 import type { ProverReport } from './prover-job.ts';
 
-import { acceptedAnswer, specIntegrities } from './checked-packages.fixtures.ts';
+import { acceptedAnswer } from './checked-packages.fixtures.ts';
 import { decideProverReport, parseProverReport } from './prover-job.ts';
 
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } };

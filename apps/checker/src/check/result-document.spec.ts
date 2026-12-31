@@ -1,11 +1,12 @@
 import type { CheckAnswer, CheckProvenance, UnprovedGoal } from '@rattlebell/contract/checks';
 
 import { checkResultDocumentSchema, unprovedGoalSchema } from '@rattlebell/contract/checks';
+import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { acceptedAnswer, checkIdentity, specIntegrities } from '../checked-packages.fixtures.ts';
+import { acceptedAnswer, checkIdentity } from '../checked-packages.fixtures.ts';
 import { buildResultDocument } from './result-document.ts';
 
 const provenance: CheckProvenance = {

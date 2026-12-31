@@ -166,8 +166,9 @@ export const artifactEntrySchema = z.object({
   artifacts: z.array(z.looseObject({ kind: valueNameSchema }))
     .max(ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT)
     .pipe(buildKnownListSchema({ entry: artifactSchema, marker: artifactSchema.pick({ kind: true }) })),
-}).superRefine((entry, context) =>
+}).transform((entry, context) =>
 {
+  // No refinement, since zod runs one over a document with a malformed field too, whose artifacts are not parsed yet.
   const crateNames = new Set(entry.inputs.crates.map((crate) => crate.name));
 
   if (!entry.artifacts.every((artifact) => crateNames.has(artifact.crateName)))
@@ -189,6 +190,8 @@ export const artifactEntrySchema = z.object({
   {
     context.addIssue('the packed artifacts are too large');
   }
+
+  return entry;
 });
 
 export type ArtifactEntry = z.infer<typeof artifactEntrySchema>;

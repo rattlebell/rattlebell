@@ -11,7 +11,7 @@ import type { ToolCrate, ToolProject } from './tool-project.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeIntegrity, computeJsonIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
@@ -123,8 +123,7 @@ type ProofBasis = {
   proofSystem: ProofSystemIdentity;
 };
 
-// The same for each layout of one project, so it names no folder of the tool and no generated program. Each entry of the
-// text is JSON, so no two inputs share one.
+// The same for each layout of one project, so it names no folder of the tool and no generated program.
 const computeProofInputDigest = (
   toolProject: ToolProject,
   inputFiles: ProofInputFile[],
@@ -153,7 +152,8 @@ const computeProofInputDigest = (
       return compareCodeUnits(left.crateName, right.crateName) || compareCodeUnits(left.path, right.path);
     })
     .map((file) => [file.crateName, file.path, file.integrity]);
-  const inputText = JSON.stringify({
+
+  return computeJsonIntegrity({
     proofSystem: [basis.proofSystem.name, basis.proofSystem.methodVersion],
     compilerIntegrity: basis.compilerIntegrity,
     rootName: toolProject.rootPackage.name,
@@ -162,8 +162,6 @@ const computeProofInputDigest = (
     packageFaults: toolProject.packageErrors.map((error) => [error.crateName, error.message]),
     files: fileEntries,
   });
-
-  return computeIntegrity(new TextEncoder().encode(inputText));
 };
 
 export type WrittenProject = {

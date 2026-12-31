@@ -16,6 +16,7 @@ import {
 } from './limits.ts';
 import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
+import { hasUniqueTexts } from './unique-texts.ts';
 import { versionIdentitySchema } from './version-identity.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
@@ -259,7 +260,7 @@ export type CheckedProgram = z.infer<typeof checkedProgramSchema>;
 
 export const hasUniqueProgramNames = (programs: Pick<CheckedProgram, 'name'>[]): boolean =>
 {
-  return new Set(programs.map((program) => program.name)).size === programs.length;
+  return hasUniqueTexts(programs.map((program) => program.name));
 };
 
 // The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most

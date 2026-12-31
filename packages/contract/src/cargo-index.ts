@@ -19,6 +19,7 @@ import {
 } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
 import { buildArchivePath } from './registry-layout.ts';
+import { hasUniqueTexts } from './unique-texts.ts';
 import { compareVersions, integrityToHexDigest, versionSchema } from './versions.ts';
 
 // The package index that cargo-rattle of the Rattle Foundation reads, by rfcs/0000-package-index.md of its repository at
@@ -64,7 +65,7 @@ export const cargoArchiveSchema = listedArchiveSchema.extend({
   requires: z.record(indexedNameSchema, indexedVersionSchema),
   // The crates of the ZIP beside the one of the package; empty for a ZIP stored without the field.
   internalCrateNames: z.array(indexedInternalCrateNameSchema)
-    .refine((names) => new Set(names).size === names.length, 'names a crate twice')
+    .refine(hasUniqueTexts, 'names a crate twice')
     .default([]),
 });
 
