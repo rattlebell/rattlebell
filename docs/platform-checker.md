@@ -37,7 +37,7 @@ As root, it computes the key of the entry from that list and from what it knows 
 3. `artifacts/entry.json`, the entry: its key, all the key was computed from, and each file with its size and its SHA-256, plain and packed.
 4. `result.json`, the answer. Its field `artifactEntry` names the SHA-256 and the size of `entry.json`.
 
-**Where an entry fails.** An entry never changes an answer. Where the list of the crates fails or does not fit the check, what it left cannot be cleared, a file is missing or cannot be taken, a store fails, or the time runs out, the checker stores the answer without `artifactEntry` and logs why. Files it stored before the fault stay in the folder, and no answer names them.
+**Where an entry fails.** A failed entry changes no answer. The one exception stands above: a process of `checker` that lives on after the list of the crates ends the check as `undecided`. Where the list of the crates fails or does not fit the check, what it left cannot be cleared, a file is missing or cannot be taken, a store fails, or the time runs out, the checker stores the answer without `artifactEntry` and logs why. Files it stored before the fault stay in the folder, and no answer names them.
 
 ## The answers
 
