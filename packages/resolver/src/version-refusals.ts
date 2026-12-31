@@ -704,6 +704,7 @@ const listAffectedVersionsBelow = (params: VersionToJudge): PackageVersion[] =>
   const affectedVersions = params.document.versions.filter((other) =>
   {
     const judged: VersionToJudge = { ...params, version: other };
+    // One that came of age in a search for a later install counts here too, as the candidate it is by then.
     const isHeld = isLockedVersion(judged) || isAgeMet(judged);
 
     // findCandidateRefusal asks findYoungFix, which called this. That ends there, since an affected version that no lock
