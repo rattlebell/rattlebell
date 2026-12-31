@@ -13,22 +13,15 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createCargoRattle, getMadeCratesFolderPath, startNativeTool } from '../cargo-rattle.ts';
+import { proveSamplePackages } from '../built-crates.fixtures.ts';
+import { createCargoRattle, startNativeTool } from '../cargo-rattle.ts';
 import { listPackageCrates } from '../proof-project.ts';
 import { loadReleaseToolchain, releaseFolderPath, releasePythonPath } from '../release.fixtures.ts';
 import { listBuiltFileNames } from './built-crates.ts';
 import { contractsSamples, expectRecordedDocument } from './contracts-samples.fixtures.ts';
 import { createRunRecorder, replayRecordedRun } from './recorded-runs.fixtures.ts';
 import { greetingPackage, shoutWithInternalCratesPackage } from './sample-packages.fixtures.ts';
-import {
-  buildSpecHost,
-  createSampleProofSystem,
-  createSampleRun,
-  isSampleRunOfVersion,
-  RUN_TIMEOUT_SECONDS,
-  runSample,
-  sampleRuns,
-} from './sample-runs.fixtures.ts';
+import { buildSpecHost, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with.
 const shouldRecord = process.env['RATTLE_RECORD_OUTPUT'] === '1';
@@ -109,26 +102,17 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
   it('leaves the required artifacts of every library crate', { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
   {
-    const run = await createSampleRun({
+    const sampleProof = await proveSamplePackages({
+      folderPath: join(await createTemporaryFolder(), 'artifacts'),
       packages: [greetingPackage, shoutWithInternalCratesPackage],
       toolchain: toolchain,
-      buildMode: 'development',
-      timeoutSeconds: RUN_TIMEOUT_SECONDS,
     });
-    const proofSystem = createSampleProofSystem({
-      workFolderPath: run.workFolderPath,
-      pythonPath: releasePythonPath,
-      startTool: startNativeTool,
-    });
-
-    await proofSystem.proveProject(run);
-
-    const crateNames = run.project.crates.flatMap(listPackageCrates).map((crate) => crate.name);
+    const crateNames = sampleProof.project.crates.flatMap(listPackageCrates).map((crate) => crate.name);
     const missingFilePaths: string[] = [];
 
     for (const crateName of crateNames)
     {
-      const fileNames = await readdir(join(getMadeCratesFolderPath(run.workFolderPath), crateName));
+      const fileNames = await readdir(join(sampleProof.madeCratesFolderPath, crateName));
 
       missingFilePaths.push(...listBuiltFileNames(crateName).filter((fileName) => !fileNames.includes(fileName)));
     }

@@ -1,6 +1,6 @@
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { BuiltCrate, InstalledProofToolchain, ProofOutcome } from './proof-system.ts';
+import type { BuiltCrate, InstalledProofToolchain, ProofOutcome, ProofProject } from './proof-system.ts';
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -97,6 +97,7 @@ const startWithoutModule: StartTool = (tool) =>
 export type SampleProof = {
   outcome: ProofOutcome;
   madeCratesFolderPath: string;
+  project: ProofProject;
 };
 
 // Proves the packages with the plain tool, which leaves the files of each crate it reached, whatever it answers.
@@ -128,7 +129,11 @@ export const proveSamplePackages = async (params: {
     throw new Error(`The sample packages could not be proved: ${result.error.message}`);
   }
 
-  return { outcome: result.value, madeCratesFolderPath: getMadeCratesFolderPath(run.workFolderPath) };
+  return {
+    outcome: result.value,
+    madeCratesFolderPath: getMadeCratesFolderPath(run.workFolderPath),
+    project: run.project,
+  };
 };
 
 // A proof of each sample project, the honest one below the calling program acme__app.
