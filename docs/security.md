@@ -6,7 +6,7 @@ The safe choice is the default. Many package managers leave it to you to know th
 
 An agent that installs unattended takes the defaults as they are, so they must be the safe ones. It can read these docs as `/llms.txt` or as an agent skill, and each error of `bell` carries a `fix`, a ready prompt for it. See [For AI agents](/docs/getting-started#for-ai-agents).
 
-rattlebell is in beta and may be broken: nothing on this page is audited or proven in the field yet. What the page describes is the design.
+rattlebell is in beta, and no outside party has audited it yet. This page describes how each protection works and where it ends.
 
 ## The integrity of a tarball
 
