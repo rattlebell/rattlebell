@@ -1,11 +1,11 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type {
+  BuiltCrate,
   CheckProofRun,
   CrateAnswer,
   ProofOutcome,
   ProvedProgram,
-  TakenCrate,
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { programNameSchema } from '@rattlebell/contract/names';
+import { cutMessage } from '@rattlebell/contract/reported-text';
 import { buildSpecProgram } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { describe, expect, it } from 'vitest';
 
@@ -46,7 +47,6 @@ const proveSpecPackages = async (params: {
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
   builtCrates?: ProverJob['builtCrates'];
-  takenCrates?: TakenCrate[];
   // The proof system leaves its programs below the work folder of a run.
   proveSpecPrograms?: (run: CheckProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
@@ -78,7 +78,6 @@ const proveSpecPackages = async (params: {
             programs: programs,
             findings: { entries: [], isComplete: true },
             proofInputDigest: null,
-            takenCrates: params.takenCrates ?? [],
           },
         };
       },
@@ -120,24 +119,56 @@ describe('proveJob', () =>
     );
   });
 
-  it('hands over the built crates of the job, and reports the taken ones', async () =>
+  const textBuiltCrate: BuiltCrate = {
+    name: textName,
+    version: textVersion,
+    folderPath: '/given/core_text',
+    files: { 'core_text.rti': { integrity: specIntegrities.compilerIntegrity, sizeBytes: 12 } },
+    assumed: { functionNames: ['core_text::getpid'], isComplete: true },
+  };
+
+  it('hands over the built crates of the job, and answers what the proof system does', async () =>
   {
     const { parser, text } = buildParserPackages();
-    const builtCrate = {
-      name: textName,
-      version: textVersion,
-      folderPath: '/given/core_text',
-      fileIntegrities: { 'core_text.rti': specIntegrities.compilerIntegrity },
-    };
-    const takenCrates = [{ name: textName, version: textVersion }];
+    const proof = await proveSpecPackages({ packages: [parser, text], builtCrates: [textBuiltCrate] });
+
+    expect(proof.runs[0]?.builtCrates).toEqual([textBuiltCrate]);
+    expect(proof.answer).toEqual(acceptedAnswer);
+    expect(proof.builtCrateMismatch).toBeNull();
+  });
+
+  const longMismatchText = `rattlebell got the file core_text.rti with another integrity ${'x'.repeat(5000)}`;
+
+  it.each<{ title: string; code: BellErrorCode; builtCrates: BuiltCrate[]; mismatch: string | null; }>([
+    {
+      title: 'names the mismatch of a file of a built crate, within its bound',
+      code: 'integrity-mismatch',
+      builtCrates: [textBuiltCrate],
+      mismatch: cutMessage(longMismatchText),
+    },
+    {
+      title: 'names no mismatch for another fault of a run that was handed built crates',
+      code: 'build-failed',
+      builtCrates: [textBuiltCrate],
+      mismatch: null,
+    },
+    {
+      title: 'names no mismatch for a run that was handed no built crate',
+      code: 'integrity-mismatch',
+      builtCrates: [],
+      mismatch: null,
+    },
+  ])('$title', async ({ code, builtCrates, mismatch }) =>
+  {
+    const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({
       packages: [parser, text],
-      builtCrates: [builtCrate],
-      takenCrates: takenCrates,
+      builtCrates: builtCrates,
+      outcome: { success: false, error: { code: code, message: longMismatchText, fix: 'Run it again.' } },
     });
 
-    expect(proof.runs[0]?.builtCrates).toEqual([builtCrate]);
-    expect(proof.takenCrates).toEqual(takenCrates);
+    expect(proof.answer).toEqual(buildExpectedNoVerdict(cutMessage(longMismatchText)));
+    expect(proof.builtCrateMismatch).toBe(mismatch);
   });
 
   it('proves the programs of the version under check with it, leaves their files where the runner looks, and names one whose file is gone', async () =>

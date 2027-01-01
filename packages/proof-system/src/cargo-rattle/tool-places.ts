@@ -27,7 +27,7 @@ export type ToolFolders<TPath extends string = string> = {
   // Where the tool keeps its cache and its seal of the proof kit, which make a later run faster.
   homeFolderPath: TPath;
   temporaryFolderPath: TPath;
-  // The copies of the built crates a proof takes, with its orders.
+  // The unpacked files of the built crates a proof takes, with its orders.
   builtCratesFolderPath: TPath;
 };
 

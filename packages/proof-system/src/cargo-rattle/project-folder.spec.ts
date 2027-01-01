@@ -4,8 +4,9 @@ import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { ToolFolders } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 
 import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
@@ -29,7 +30,12 @@ import {
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
-import { buildSpecBuiltCrate, createSpecBuiltCrate, getSpecBuiltFileText } from './spec-project.fixtures.ts';
+import {
+  buildSpecBuiltCrate,
+  createSpecBuiltCrate,
+  getSpecBuiltFileText,
+  specProjectWithInternalCrates,
+} from './spec-project.fixtures.ts';
 import { getToolFolders, toolPathSchema } from './tool-places.ts';
 import { buildProofToolProject, buildTestToolProject, buildToolProject } from './tool-project.ts';
 
@@ -446,6 +452,7 @@ describe('writeBuiltCrates', () =>
   {
     const folders = getToolFolders(join(await createTemporaryFolder(), 'work'), join);
     const orders = buildTakeOrders({
+      toolProject: buildProofToolProject(specProjectWithInternalCrates),
       toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
       builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
       builtCrates: builtCrates,
@@ -455,46 +462,48 @@ describe('writeBuiltCrates', () =>
     return { written: written, orders: orders, folders: folders };
   };
 
+  // The bytes of each file as latin1, so a packed one loses none.
   const loadFolderTexts = async (folderPath: string): Promise<Record<string, string>> =>
   {
     const texts: Record<string, string> = {};
 
     for (const filePath of await listFolderFilePaths(folderPath))
     {
-      texts[filePath] = await readFile(join(folderPath, filePath), 'utf8');
+      texts[filePath] = await readFile(join(folderPath, filePath), 'latin1');
     }
 
     return texts;
   };
 
-  it('lays a copy of each crate and the orders where the tool looks, and leaves the given files as they were', async () =>
+  it('unpacks each crate beside the orders where the tool looks, and leaves the given files as they were', async () =>
   {
-    const builtCrates = [await createSpecBuiltCrate('acme__base'), await createSpecBuiltCrate('acme__base___table')];
+    // More than are unpacked at once.
+    const names = ['acme__base', 'acme__base___table', 'acme__a', 'acme__b', 'acme__c', 'acme__d'];
+    const builtCrates = await Promise.all(names.map((name) => createSpecBuiltCrate(name)));
+    const givenTexts = await Promise.all(builtCrates.map((builtCrate) => loadFolderTexts(builtCrate.folderPath)));
     const { written, orders, folders } = await writeSpecCrates(builtCrates);
     const expectedTexts: Record<string, string> = { 'orders.json': JSON.stringify(orders) };
 
     for (const builtCrate of builtCrates)
     {
-      const fileNames = listBuiltFileNames(builtCrate.name);
-      const givenTexts = fileNames.map((fileName) => [fileName, getSpecBuiltFileText(fileName)] as const);
-
-      expect(await loadFolderTexts(builtCrate.folderPath)).toEqual(Object.fromEntries(givenTexts));
-
-      for (const [fileName, text] of givenTexts)
+      for (const fileName of listBuiltFileNames(builtCrate.name))
       {
-        expectedTexts[`${builtCrate.name}/${fileName}`] = text;
+        expectedTexts[`${builtCrate.name}/${fileName}`] = getSpecBuiltFileText(fileName);
       }
     }
 
     expect(written).toEqual({ success: true, value: null });
     expect(await loadFolderTexts(folders.builtCratesFolderPath)).toEqual(expectedTexts);
+    expect(await Promise.all(builtCrates.map((builtCrate) => loadFolderTexts(builtCrate.folderPath)))).toEqual(
+      givenTexts,
+    );
   });
 
   it('refuses a link in the folder, also one to a file of the right bytes', async () =>
   {
     const builtCrate = await createSpecBuiltCrate('acme__base');
-    const linkPath = join(builtCrate.folderPath, 'acme__base.rtc');
-    const targetPath = join(await createTemporaryFolder(), 'acme__base.rtc');
+    const linkPath = join(builtCrate.folderPath, 'acme__base.rtc.zst');
+    const targetPath = join(await createTemporaryFolder(), 'acme__base.rtc.zst');
 
     await rename(linkPath, targetPath);
     await symlink(targetPath, linkPath);
@@ -504,25 +513,98 @@ describe('writeBuiltCrates', () =>
       error: {
         code: 'build-failed',
         message:
-          'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__base has acme__base.rtc, which is no regular file',
+          'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__base has acme__base.rtc.zst, which is no regular file',
       },
     });
   });
 
-  it('refuses a file of other bytes than its integrity names, and writes no orders', async () =>
+  const packedText = zstdCompressSync(getSpecBuiltFileText('acme__base.rtc'));
+  const changedText = getSpecBuiltFileText('acme__base.rtc').replace('content', 'Content');
+  const sizeBytes = getSpecBuiltFileText('acme__base.rtc').length;
+
+  it.each([
+    {
+      title: 'unpacks to other bytes than its integrity names',
+      packedBytes: zstdCompressSync(changedText),
+      code: 'integrity-mismatch',
+      message: 'rattlebell got the file acme__base.rtc of the built crate acme__base with the integrity',
+    },
+    {
+      title: 'unpacks to fewer bytes than its size',
+      packedBytes: zstdCompressSync('other bytes'),
+      code: 'integrity-mismatch',
+      message:
+        `rattlebell got 11 bytes of the file acme__base.rtc of the built crate acme__base, but ${sizeBytes} were`,
+    },
+    {
+      title: 'is not packed',
+      packedBytes: Buffer.from(getSpecBuiltFileText('acme__base.rtc')),
+      code: 'internal',
+      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: Unknown frame descriptor.',
+    },
+    {
+      title: 'ends before its frame does',
+      packedBytes: packedText.subarray(0, -4),
+      code: 'internal',
+      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: unexpected end of file.',
+    },
+  ])('refuses a file that $title, and writes no orders', async ({ packedBytes, code, message }) =>
   {
     const builtCrate = await createSpecBuiltCrate('acme__base');
 
-    await writeFile(join(builtCrate.folderPath, 'acme__base.rtc'), 'other bytes');
+    await writeFile(join(builtCrate.folderPath, 'acme__base.rtc.zst'), packedBytes);
 
     const { written, folders } = await writeSpecCrates([builtCrate]);
 
-    expect(written).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
-    expect(written.success ? null : written.error.message).toContain(
-      'the file acme__base.rtc of the built crate acme__base',
-    );
+    expect(written).toMatchObject({
+      success: false,
+      error: { code: code, message: expect.stringContaining(message) as unknown },
+    });
     expect(await readdir(folders.builtCratesFolderPath)).toEqual(['acme__base']);
   });
+
+  it('stops a file that unpacks to more than its size there, and writes none of what follows', async () =>
+  {
+    const builtCrate = await createSpecBuiltCrate('acme__base');
+    const unpackedSizeBytes = 64 * 1024 * 1024;
+
+    await writeFile(
+      join(builtCrate.folderPath, 'acme__base.rtc.zst'),
+      zstdCompressSync(Buffer.alloc(unpackedSizeBytes)),
+    );
+
+    const { written, folders } = await writeSpecCrates([builtCrate]);
+    const { size } = await stat(join(folders.builtCratesFolderPath, 'acme__base', 'acme__base.rtc'));
+
+    expect(written).toMatchObject({
+      success: false,
+      error: {
+        code: 'integrity-mismatch',
+        message:
+          `rattlebell got more than the ${sizeBytes} bytes expected of the file acme__base.rtc of the built crate acme__base.`,
+      },
+    });
+    expect(size).toBeLessThanOrEqual(sizeBytes);
+  });
+
+  // The rights of a file stop neither root nor a user of Windows.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'says that a file cannot be read, and waits for no end of it',
+    async () =>
+    {
+      const builtCrate = await createSpecBuiltCrate('acme__base');
+
+      await chmod(join(builtCrate.folderPath, 'acme__base.rtc.zst'), 0o000);
+
+      expect((await writeSpecCrates([builtCrate])).written).toMatchObject({
+        success: false,
+        error: {
+          code: 'internal',
+          message: expect.stringContaining('Reading the file acme__base.rtc of the built crate acme__base') as unknown,
+        },
+      });
+    },
+  );
 
   it('says that the folder of a crate cannot be read, with its path and the system code', async () =>
   {

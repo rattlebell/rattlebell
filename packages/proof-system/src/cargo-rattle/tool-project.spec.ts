@@ -24,6 +24,7 @@ import {
   findAnsweringPackageName,
   findAnsweringPackageNameOfFile,
   findSourcePlace,
+  getDeclaringCrateName,
   isProofSourcePath,
   listPackagePrograms,
   listProjectErrors,
@@ -615,6 +616,19 @@ describe('findAnsweringPackageName', () =>
     const toolProject = buildProofToolProject(specProjectWithInternalCrates);
 
     expect(findAnsweringPackageName(toolProject, toolCrateName)).toBe(packageName);
+  });
+});
+
+describe('getDeclaringCrateName', () =>
+{
+  it.each([
+    { functionName: 'acme__base::getpid', crateName: 'acme__base' },
+    { functionName: 'acme__base___table::signals::kill', crateName: 'acme__base___table' },
+    { functionName: 'std::exit', crateName: 'std' },
+    { functionName: 'getpid', crateName: 'getpid' },
+  ])('answers $crateName for $functionName', ({ functionName, crateName }) =>
+  {
+    expect(getDeclaringCrateName(functionName)).toBe(crateName);
   });
 });
 
