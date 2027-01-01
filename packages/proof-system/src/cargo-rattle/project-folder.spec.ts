@@ -515,6 +515,16 @@ describe('writeBuiltCrates', () =>
   const packedText = zstdCompressSync(getSpecBuiltFileText('acme__base.rtc'));
   const changedText = getSpecBuiltFileText('acme__base.rtc').replace('content', 'Content');
   const sizeBytes = getSpecBuiltFileText('acme__base.rtc').length;
+  // Node.js 22 ends the stream of a frame that breaks off without an error, so there the missing bytes alone tell.
+  const brokenFrameError = process.versions.node.startsWith('22.')
+    ? {
+      code: 'integrity-mismatch',
+      message: `rattlebell got ${sizeBytes - 4} bytes of the file acme__base.rtc of the built crate acme__base, but`,
+    }
+    : {
+      code: 'internal',
+      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: unexpected end of file.',
+    };
 
   it.each([
     {
@@ -539,8 +549,8 @@ describe('writeBuiltCrates', () =>
     {
       title: 'ends before its frame does',
       packedBytes: packedText.subarray(0, -4),
-      code: 'internal',
-      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: unexpected end of file.',
+      code: brokenFrameError.code,
+      message: brokenFrameError.message,
     },
   ])('refuses a file that $title, and writes no orders', async ({ packedBytes, code, message }) =>
   {
