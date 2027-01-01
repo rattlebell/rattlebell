@@ -2,7 +2,7 @@ import { chmod, mkdir, readdir, readlink, rename, rm, symlink, writeFile } from 
 import { basename, delimiter, dirname, join } from 'node:path';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import type { CommandContext } from '../command.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
@@ -10,6 +10,7 @@ import type { DoctorResult } from './doctor.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
+  buildRecordingSpecContext,
   buildSpecPerson,
   SPEC_CONTAINER_HOST,
   SPEC_MAC_HOST,
@@ -27,7 +28,7 @@ import {
   getSpecRecordPath,
 } from '../testing/kept-programs.ts';
 import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
-import { setUpSpecPublishedPackage } from '../testing/published-programs.ts';
+import { createSpecProgramHome, setUpSpecPublishedPackage } from '../testing/published-programs.ts';
 import { buildDoctorCommand } from './doctor.ts';
 
 const MACOS_15_RELEASE = '24.0.0';
@@ -77,9 +78,15 @@ const setUpKeptPrograms = async (): Promise<SpecPublishedPackage> =>
 
 const setUpHost = async (host: Partial<CommandContext['host']>, pathFolder: string): Promise<CommandContext> =>
 {
-  const { context } = await setUpSpecPublishedPackage({ files: [], host: { ...SPEC_SUPPORTED_HOST, ...host } });
+  const home = await createSpecProgramHome();
+  const { context, requestedUrls } = buildRecordingSpecContext({ cwd: home.options.cwd, answers: [] });
 
-  return withPath(context, pathFolder);
+  onTestFinished(() =>
+  {
+    expect(requestedUrls).toEqual([]);
+  });
+
+  return withPath({ ...context, ...home.options, host: { ...SPEC_SUPPORTED_HOST, ...host } }, pathFolder);
 };
 
 describe('bell doctor', () =>
@@ -116,12 +123,12 @@ describe('bell doctor', () =>
 
   it('leaves an empty home empty', async () =>
   {
-    const { context, programsFolderPath } = await setUpSpecPublishedPackage({ files: [] });
+    const context = await setUpHost(SPEC_SUPPORTED_HOST, '/nowhere');
     const { result, plain } = await examine(context);
 
     expect(result.isHealthy).toBe(true);
     expect(plain).toContain('No programs are kept');
-    expect(await readdir(dirname(programsFolderPath))).toEqual(['work']);
+    expect(await readdir(dirname(context.cwd))).toEqual(['work']);
   });
 
   it('prints the whole result as JSON and exits with 1 for a problem', async () =>
