@@ -107,7 +107,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
         "latestVersionCheckState": "accepted",
         "score": 87,
         "scoreTenths": 874,
-        "bellCount": 12,
+        "likeCount": 12,
         "starCount": 12,
         "updatedAt": "2026-11-02T09:14:00.000Z",
         "weeklyDownloads": 214
@@ -119,11 +119,11 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
 }
 ```
 
-The number of [bells](/docs/finding-packages#the-bells-of-a-package) of a package stands in `bellCount`. The field `starCount` is its older name and stays, with the same value.
+The number of [likes](/docs/finding-packages#the-likes-of-a-package) of a package stands in `likeCount`. The field `starCount` is its older name and stays, with the same value.
 
 With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking`, the value you gave the option, and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
 
-`privatePackages` lists the [private packages](/docs/finding-packages#private-packages-in-a-search) you may read that match. It is empty with `--sort`, and when you may read none. Its entries have no `bellCount`, no `starCount`, and no `weeklyDownloads`.
+`privatePackages` lists the [private packages](/docs/finding-packages#private-packages-in-a-search) you may read that match. It is empty with `--sort`, and when you may read none. Its entries have no `likeCount`, no `starCount`, and no `weeklyDownloads`.
 
 A command that fails prints `ok: false` and its `error`, with a stable `code`, a `message`, and a `fix`, the ready prompt that names the fix:
 
@@ -299,9 +299,9 @@ The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell ou
 
 In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
 
-The `visibility` in the result of `bell info` is `public` or `private`, and `null` offline. A [private package](/docs/publishing#private-packages) has no downloads and no bells.
+The `visibility` in the result of `bell info` is `public` or `private`, and `null` offline. A [private package](/docs/publishing#private-packages) has no downloads and no likes.
 
-Only [bell info --stats](/docs/finding-packages#score-and-bells) adds `stats` with `score`, `bellCount`, and `starCount`, the older name of `bellCount`. Each field is `null` if its request failed. All of them are `null` offline. The `state` of a score is `scored`, `no-public-functions` or `not-scored`. The first two name the `version` the platform measured, which may differ from the version you asked for. A `scored` reading also gives the whole part in `score`, the score in tenths in `scoreTenths`, the time in `measuredAt`, the `dimensions` and the [levels of the four metrics](/docs/package-scores).
+Only [bell info --stats](/docs/finding-packages#score-and-likes) adds `stats` with `score`, `likeCount`, and `starCount`, the older name of `likeCount`. Each field is `null` if its request failed. All of them are `null` offline. The `state` of a score is `scored`, `no-public-functions` or `not-scored`. The first two name the `version` the platform measured, which may differ from the version you asked for. A `scored` reading also gives the whole part in `score`, the score in tenths in `scoreTenths`, the time in `measuredAt`, the `dimensions` and the [levels of the four metrics](/docs/package-scores).
 
 With an [exact version](/docs/finding-packages#the-check-of-one-version), `bell info` limits `document.versions` and `tooYoung` to that version. It adds `versionDetail` with the requested `version` and the `latestCheck`. Its `progress` is `queued`, `running` or `finished`. Only a finished run holds an `answer` with the state and cause. The field `latestCheck` is `null` if the version has no matching check, the run is unavailable or the command is offline. The count in `weeklyDownloads` is for the whole package.
 
