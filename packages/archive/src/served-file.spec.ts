@@ -10,13 +10,38 @@ import { specSourceCommand } from '@rattlebell/child-process/source-command.fixt
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import type { ServedFileBytes } from './served-file.ts';
+
 import { buildBrokenSource, buildCountingSource } from './archive.fixtures.ts';
 import { computeIntegrity } from './integrity.ts';
-import { drainServedFile, spoolVerifiedFile } from './served-file.ts';
+import { drainServedFile, gatherServedFile, gatherVerifiedFile, spoolVerifiedFile } from './served-file.ts';
 
 const FILE_BYTES = Buffer.from('the bytes of a program');
 const FILE_TEXT = 'the program serve';
 const SERVED_FILE_URL = new URL('./served-file.ts', import.meta.url).href;
+
+const SIZE_FAULT: BellError = { code: 'integrity-mismatch', message: 'Too long.', fix: 'Run it again.' };
+
+// Each differs in one way from FILE_BYTES, which the caller expects.
+const refusedFiles = [
+  {
+    case: 'one byte too long',
+    bytes: Buffer.concat([FILE_BYTES, Buffer.from('x')]),
+    message: `rattlebell got more than the ${FILE_BYTES.length} bytes expected of ${FILE_TEXT}.`,
+  },
+  {
+    case: 'one byte too short',
+    bytes: FILE_BYTES.subarray(1),
+    message: `rattlebell got ${FILE_BYTES.length - 1} bytes of ${FILE_TEXT}, but ${FILE_BYTES.length} were expected.`,
+  },
+  {
+    case: 'of other bytes',
+    bytes: Buffer.alloc(FILE_BYTES.length),
+    message: `rattlebell got ${FILE_TEXT} with the integrity ${
+      computeIntegrity(Buffer.alloc(FILE_BYTES.length))
+    }, but ${computeIntegrity(FILE_BYTES)} was expected.`,
+  },
+];
 
 const spoolFile = (stream: Readable, filePath: string): Promise<BellResult<null>> =>
 {
@@ -61,25 +86,7 @@ describe('spoolVerifiedFile', () =>
     expect((await fs.stat(filePath)).mode & 0o111).toBe(0);
   });
 
-  it.each([
-    {
-      case: 'one byte too long',
-      bytes: Buffer.concat([FILE_BYTES, Buffer.from('x')]),
-      message: `rattlebell got more than the ${FILE_BYTES.length} bytes expected of ${FILE_TEXT}.`,
-    },
-    {
-      case: 'one byte too short',
-      bytes: FILE_BYTES.subarray(1),
-      message: `rattlebell got ${FILE_BYTES.length - 1} bytes of ${FILE_TEXT}, but ${FILE_BYTES.length} were expected.`,
-    },
-    {
-      case: 'of other bytes',
-      bytes: Buffer.alloc(FILE_BYTES.length),
-      message: `rattlebell got ${FILE_TEXT} with the integrity ${
-        computeIntegrity(Buffer.alloc(FILE_BYTES.length))
-      }, but ${computeIntegrity(FILE_BYTES)} was expected.`,
-    },
-  ])('refuses a file $case, and frees the stream', async (testCase) =>
+  it.each(refusedFiles)('refuses a file $case, and frees the stream', async (testCase) =>
   {
     const source = Readable.from([testCase.bytes]);
 
@@ -203,14 +210,106 @@ describe('spoolVerifiedFile', () =>
   });
 });
 
+describe('gatherServedFile', () =>
+{
+  const gatherFile = (stream: Readable, maxSizeBytes: number): Promise<BellResult<ServedFileBytes>> =>
+  {
+    return gatherServedFile((writeChunk) =>
+    {
+      return drainServedFile({
+        stream: stream,
+        fileText: FILE_TEXT,
+        findSizeFault: (sizeBytes) => sizeBytes > maxSizeBytes ? SIZE_FAULT : null,
+        writeChunk: writeChunk,
+      });
+    });
+  };
+
+  it.each([
+    { case: 'of several chunks', chunks: [FILE_BYTES.subarray(0, 5), FILE_BYTES.subarray(5)], bytes: FILE_BYTES },
+    { case: 'without a byte', chunks: [], bytes: Buffer.alloc(0) },
+  ])('gives the bytes of a file $case with their size and hash', async (testCase) =>
+  {
+    expect(await gatherFile(Readable.from(testCase.chunks), FILE_BYTES.length)).toEqual({
+      success: true,
+      value: {
+        bytes: testCase.bytes,
+        sizeBytes: testCase.bytes.length,
+        integrity: computeIntegrity(testCase.bytes),
+      },
+    });
+  });
+
+  it('answers the fault of the drain, and no byte', async () =>
+  {
+    expect(await gatherFile(Readable.from([FILE_BYTES]), FILE_BYTES.length - 1))
+      .toEqual({ success: false, error: SIZE_FAULT });
+  });
+});
+
+describe('gatherVerifiedFile', () =>
+{
+  const gatherFile = (stream: Readable): Promise<BellResult<Buffer>> =>
+  {
+    return gatherVerifiedFile({
+      stream: stream,
+      expectedIntegrity: computeIntegrity(FILE_BYTES),
+      expectedSizeBytes: FILE_BYTES.length,
+      fileText: FILE_TEXT,
+    });
+  };
+
+  it('gives the very bytes expected', async () =>
+  {
+    expect(await gatherFile(Readable.from([FILE_BYTES.subarray(0, 5), FILE_BYTES.subarray(5)])))
+      .toEqual({ success: true, value: FILE_BYTES });
+  });
+
+  it.each(refusedFiles)('refuses a file $case, and frees the stream', async (testCase) =>
+  {
+    const source = Readable.from([testCase.bytes]);
+
+    expect(await gatherFile(source)).toMatchObject({
+      success: false,
+      error: { code: 'integrity-mismatch', message: testCase.message },
+    });
+    expect(source.destroyed).toBe(true);
+  });
+
+  it('stops a stream past the expected size before it ends', async () =>
+  {
+    const counting = buildCountingSource(Buffer.alloc(16 * 1024 * 1024), 64 * 1024);
+
+    expect(await gatherFile(counting.source)).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
+    expect(counting.source.destroyed).toBe(true);
+    expect(counting.getPulledByteCount()).toBeLessThan(1024 * 1024);
+  });
+
+  it('answers the failure of a stream that breaks off, and frees it', async () =>
+  {
+    const source = buildBrokenSource(FILE_BYTES.subarray(0, 5), new Error('connection reset'));
+
+    expect(await gatherFile(source)).toMatchObject({
+      success: false,
+      error: { code: 'internal', message: `Reading ${FILE_TEXT} failed: connection reset.` },
+    });
+    expect(source.destroyed).toBe(true);
+  });
+});
+
 describe('drainServedFile', () =>
 {
   const CHUNK = Buffer.alloc(4, 1);
-  const sizeFault: BellError = { code: 'integrity-mismatch', message: 'Too long.', fix: 'Run it again.' };
   const writeFault: BellError = { code: 'internal', message: 'The disk is full.', fix: 'Free some space.' };
 
   it.each([
-    { case: 'past the size, which it never writes', maxSizeBytes: 10, writeMaxCount: 10, fault: sizeFault, written: 2 },
+    {
+      case: 'past the size, which it never writes',
+      maxSizeBytes: 10,
+      writeMaxCount: 10,
+      fault: SIZE_FAULT,
+      written: 2,
+    },
     { case: 'after a failed write', maxSizeBytes: 100, writeMaxCount: 1, fault: writeFault, written: 1 },
   ])('stops $case, and leaves no error of the stream to anybody', async (testCase) =>
   {
@@ -245,7 +344,7 @@ describe('drainServedFile', () =>
     const drained = await drainServedFile({
       stream: source,
       fileText: FILE_TEXT,
-      findSizeFault: (sizeBytes) => sizeBytes > testCase.maxSizeBytes ? sizeFault : null,
+      findSizeFault: (sizeBytes) => sizeBytes > testCase.maxSizeBytes ? SIZE_FAULT : null,
       writeChunk: (chunk) =>
       {
         if (written.length === testCase.writeMaxCount)

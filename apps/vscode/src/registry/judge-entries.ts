@@ -1,3 +1,7 @@
+import type { Result } from '@rattlebell/contract/errors';
+
+import { collectEachResultConcurrently } from '@rattlebell/contract/errors';
+
 import type { JudgedEntry } from '../core/entry-judgment.ts';
 import type { ManifestEntry, ManifestReading } from '../core/manifest-text.ts';
 import type { RegistryLookups } from './package-lookup.ts';
@@ -33,24 +37,23 @@ export const judgeEntries = async (params: {
   isCanceled: () => boolean;
 }): Promise<JudgedEntry[] | null> =>
 {
-  const judged: JudgedEntry[] = [];
-
-  for (let i = 0; i < params.entries.length; i += LOOKUP_CONCURRENCY)
-  {
-    if (params.isCanceled())
+  const judged = await collectEachResultConcurrently({
+    items: params.entries,
+    concurrency: LOOKUP_CONCURRENCY,
+    loadResult: async (entry): Promise<Result<JudgedEntry, 'canceled'>> =>
     {
-      return null;
-    }
-
-    const entries = params.entries.slice(i, i + LOOKUP_CONCURRENCY);
-
-    judged.push(
-      ...await Promise.all(entries.map((entry) =>
+      if (params.isCanceled())
       {
-        return judgeOneEntry({ lookups: params.lookups, reading: params.reading, entry: entry });
-      })),
-    );
-  }
+        return { success: false, error: 'canceled' };
+      }
 
-  return params.isCanceled() ? null : judged;
+      return {
+        success: true,
+        value: await judgeOneEntry({ lookups: params.lookups, reading: params.reading, entry: entry }),
+      };
+    },
+  });
+
+  // The caller can cancel while the last entries run, after which no entry starts that would find it.
+  return judged.success && !params.isCanceled() ? judged.value : null;
 };

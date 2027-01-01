@@ -98,7 +98,7 @@ describe('judgeEntries', () =>
     vi.useRealTimers();
   });
 
-  it('gives the judgments in the order of the entries, with one batch of lookups open at a time', async () =>
+  it('gives the judgments in the order of the entries, with a bounded number of lookups open at once', async () =>
   {
     const names = buildNames(2 * LOOKUP_CONCURRENCY + 1);
     const spec = startJudgingNames(names);
@@ -121,7 +121,7 @@ describe('judgeEntries', () =>
     expect(judged?.map(({ judgment }) => judgment)).toEqual(names.map(buildUnjudged));
   });
 
-  it('answers null and asks nothing more once canceled between two batches', async () =>
+  it('answers null and asks nothing more once canceled while entries wait for a lookup', async () =>
   {
     const spec = startJudgingNames(buildNames(LOOKUP_CONCURRENCY + 1));
 
@@ -132,7 +132,7 @@ describe('judgeEntries', () =>
     expect(await spec.judged).toBeNull();
   });
 
-  it('answers null once canceled during the last batch', async () =>
+  it('answers null once canceled during the last lookup', async () =>
   {
     const spec = startJudgingNames(buildNames(LOOKUP_CONCURRENCY + 1));
 
