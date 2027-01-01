@@ -63,6 +63,7 @@ describe('createPrivateCheckLog', () =>
     { event: 'entry-left-out', facts: { name: 'acme__grammar', version: '0.3.0', reason: 'no room' }, kept: {} },
     { event: 'entry-hash-mismatch', facts: { name: 'acme__grammar', reason: 'acme__grammar.rti' }, kept: {} },
     { event: 'entries-taken', facts: { packages: ['acme__grammar'], count: 1 }, kept: { count: 1 } },
+    { event: 'built-crate-mismatch-reported', facts: { reason: 'acme__grammar.rti' }, kept: {} },
     {
       event: 'proof-discarded',
       facts: { state: 'refused', cause: 'source-rejected', reason: 'a line of source' },

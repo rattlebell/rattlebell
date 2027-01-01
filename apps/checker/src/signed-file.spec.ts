@@ -1,6 +1,7 @@
 import type { RequestListener } from 'node:http';
 
 import { buffer } from 'node:stream/consumers';
+import { gzipSync } from 'node:zlib';
 
 import { answerBytes, answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { describe, expect, it } from 'vitest';
@@ -45,16 +46,63 @@ describe('loadSignedFile', () =>
     expect(message).toBe('the download was refused with the status 403');
   });
 
-  it('names nothing of the error of a fetch, which can quote the address', async () =>
+  it.each<{ title: string; cause: unknown; }>([
+    { title: 'without a cause', cause: undefined },
+    {
+      title: 'of a host name nobody knows',
+      cause: Object.assign(new Error('getaddrinfo ENOTFOUND files.example.com'), { code: 'ENOTFOUND' }),
+    },
+    {
+      title: 'of a refused connection',
+      cause: Object.assign(new Error('connect ECONNREFUSED files.example.com:443'), { code: 'ECONNREFUSED' }),
+    },
+    {
+      title: 'of a certificate',
+      cause: Object.assign(new Error('certificate of files.example.com'), { code: 'CERT_HAS_EXPIRED' }),
+    },
+  ])('names nothing of the error of a fetch $title, which can quote the address', async ({ cause }) =>
   {
     const loaded = await loadSignedFile({
-      fetch: (input) => Promise.reject(new TypeError(`Failed to fetch ${JSON.stringify(input)}`)),
+      fetch: (input) => Promise.reject(new TypeError(`Failed to fetch ${JSON.stringify(input)}`, { cause: cause })),
       signedUrl: `https://files.example.com${SIGNED_PATH}`,
       fileText: 'the file',
     });
 
     expect(loaded).toMatchObject({ success: false, error: { message: UNANSWERED_MESSAGE } });
     expect(JSON.stringify(loaded)).not.toMatch(/made-up|example\.com/u);
+  });
+
+  it('asks for the bytes as they are stored', async () =>
+  {
+    const encodings: unknown[] = [];
+
+    await loadSpecFile((request, response) =>
+    {
+      encodings.push(request.headers['accept-encoding']);
+      response.end('a file');
+    });
+
+    expect(encodings).toEqual(['identity']);
+  });
+
+  it('takes an answer that names the encoding identity', async () =>
+  {
+    const loaded = await loadSpecFile((_request, response) =>
+    {
+      response.writeHead(200, { 'content-encoding': 'Identity' }).end('a file');
+    });
+
+    expect(loaded).toEqual(Buffer.from('a file'));
+  });
+
+  it('refuses an encoded answer, and names no address', async () =>
+  {
+    const loaded = await loadSpecFile((_request, response) =>
+    {
+      response.writeHead(200, { 'content-encoding': 'gzip' }).end(gzipSync('a file'));
+    });
+
+    expect(loaded).toBe('the download came encoded, not with the bytes of the file as they are stored');
   });
 });
 

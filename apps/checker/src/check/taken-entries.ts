@@ -13,7 +13,7 @@ import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { entryLeftOutTexts } from '../artifact-entry/handed-artifacts.ts';
-import { loadHandedEntries } from '../artifact-entry/load-handed-entries.ts';
+import { leaveAllOut, loadHandedEntries } from '../artifact-entry/load-handed-entries.ts';
 import { buildCheckerHomePaths } from '../checker/user.ts';
 import { decideBuiltCratesReport } from '../prover-job.ts';
 import { getHandedEntriesMs } from './deadline.ts';
@@ -49,16 +49,15 @@ export const listTakeableEntries = async (params: {
   toolchainFolderPath: string;
 }): Promise<PackageHandedEntry[]> =>
 {
-  const { assignment, check } = params;
-
-  if (assignment === null)
+  if (params.assignment === null)
   {
     return [];
   }
 
-  const entries = listPackageEntries(assignment.entries).map(([name, handed]): PackageHandedEntry =>
+  const { dependencies } = params.assignment.run;
+  const entries = listPackageEntries(params.assignment.entries).map(([name, handed]): PackageHandedEntry =>
   {
-    return { name: name, version: findOwnEntry(assignment.run.dependencies, name), handed: handed };
+    return { name: name, version: findOwnEntry(dependencies, name), handed: handed };
   });
 
   if (entries.length === 0)
@@ -66,7 +65,7 @@ export const listTakeableEntries = async (params: {
     return [];
   }
 
-  const isTaking = await check.run.canTakeBuiltCrates(params.toolchainFolderPath);
+  const isTaking = await params.check.run.canTakeBuiltCrates(params.toolchainFolderPath);
 
   if (isTaking.success && isTaking.value)
   {
@@ -75,7 +74,7 @@ export const listTakeableEntries = async (params: {
 
   for (const entry of entries)
   {
-    logLeftOutEntry(check, entry, 'tool-takes-none');
+    logLeftOutEntry(params.check, entry, 'tool-takes-none');
   }
 
   return [];
@@ -88,22 +87,18 @@ const loadEntriesInBounds = async (params: {
 }): Promise<HandedEntryLoad[]> =>
 {
   const { run, signal: hardStopSignal } = params.check;
-  const leaveAllOut = (reason: EntryLeftOutReason): HandedEntryLoad[] =>
-  {
-    return params.entries.map((entry) => ({ entry: entry, outcome: { success: false, error: reason } }));
-  };
   const entriesMs = getHandedEntriesMs(getHardStopDistance(params.check));
 
   if (entriesMs === null)
   {
-    return leaveAllOut('out-of-time');
+    return leaveAllOut(params.entries, 'out-of-time');
   }
 
   const freeBytes = await attemptSystemCall(() => loadFreeBytesOfDisk(run.checkerUser.home));
 
   if (!freeBytes.success)
   {
-    return leaveAllOut('no-room');
+    return leaveAllOut(params.entries, 'no-room');
   }
 
   const signal = AbortSignal.any([hardStopSignal, AbortSignal.timeout(entriesMs)]);
@@ -122,7 +117,7 @@ const loadEntriesInBounds = async (params: {
     return { success: true, value: handedLoads };
   });
 
-  return loads.success ? loads.value : leaveAllOut('not-loaded');
+  return loads.success ? loads.value : leaveAllOut(params.entries, 'not-loaded');
 };
 
 // A handed entry whose crates the proof takes.
@@ -139,27 +134,19 @@ export const takeHandedEntries = async (params: {
   plansBelow: ArtifactEntryPlan[] | null;
 }): Promise<TakenEntry[]> =>
 {
-  const { check, entries, plansBelow } = params;
-
-  if (entries.length === 0)
+  if (params.entries.length === 0)
   {
     return [];
   }
 
-  if (plansBelow === null)
-  {
-    for (const entry of entries)
+  // The callback needs the narrowed field.
+  const { plansBelow } = params;
+  const loads = plansBelow === null
+    ? leaveAllOut(params.entries, 'no-crate-list')
+    : await measureStep(params.check.run, 'entries', () =>
     {
-      logLeftOutEntry(check, entry, 'no-crate-list');
-    }
-
-    return [];
-  }
-
-  const loads = await measureStep(check.run, 'entries', () =>
-  {
-    return loadEntriesInBounds({ check: check, entries: entries, plansBelow: plansBelow });
-  });
+      return loadEntriesInBounds({ check: params.check, entries: params.entries, plansBelow: plansBelow });
+    });
   const takenEntries: TakenEntry[] = [];
 
   for (const { entry, outcome } of loads)
@@ -170,39 +157,21 @@ export const takeHandedEntries = async (params: {
     }
     else
     {
-      logLeftOutEntry(check, entry, outcome.error);
+      logLeftOutEntry(params.check, entry, outcome.error);
     }
   }
 
   return takenEntries;
 };
 
-// What the check says of a proof over these entries, and what the log alone says of one that is thrown away.
-export const decideTakenReport = (params: {
-  check: ListedCheck;
-  takenEntries: TakenEntry[];
-  report: ProverReport;
-}): ProverReport =>
+// What the check says of a proof over handed entries, and what the log alone says of one that is thrown away.
+export const decideTakenReport = (check: ListedCheck, report: ProverReport): ProverReport =>
 {
-  const { check, report, takenEntries } = params;
-
-  if (takenEntries.length === 0)
+  if (report.answer.state !== 'accepted')
   {
-    return report;
-  }
-
-  if (report.answer.state === 'accepted')
-  {
-    check.run.log('entries-taken', {
-      packages: takenEntries.map(({ entry }) => entry.name),
-      count: takenEntries.length,
-    });
-  }
-  else
-  {
-    if (report.builtCrateMismatch !== null)
+    if (report.isBuiltCrateMismatch)
     {
-      check.run.log('entry-hash-mismatch', { reason: report.builtCrateMismatch });
+      check.run.log('built-crate-mismatch-reported', {});
     }
 
     check.run.log('proof-discarded', {

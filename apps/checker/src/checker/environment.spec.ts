@@ -1,4 +1,5 @@
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { checkerEnvironmentVariables } from '../checked-packages.fixtures.ts';
@@ -29,17 +30,38 @@ describe('parseCheckerEnvironment', () =>
         awsRegion: 'eu-central-1',
         memberAccess: null,
         savesArtifacts: false,
-        assignmentUrl: null,
+        assignment: null,
       },
     });
   });
 
-  it('takes the signed address of an assignment as it stands', () =>
-  {
-    const assignmentUrl = 'https://files.example.com/a%2Fb/assignment.json?signature=made-up%3D&expires=300';
-    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_ASSIGNMENT_URL: assignmentUrl };
+  const assignmentVariables = {
+    PLATFORM_CHECK_ASSIGNMENT_URL: 'https://files.example.com/a%2Fb/assignment.json?signature=made-up%3D&expires=300',
+    PLATFORM_CHECK_ASSIGNMENT_INTEGRITY: specIntegrities.compilerIntegrity,
+  };
 
-    expect(parseCheckerEnvironment(env)).toMatchObject({ success: true, value: { assignmentUrl: assignmentUrl } });
+  it('takes the signed address of an assignment as it stands, with the integrity of its bytes', () =>
+  {
+    expect(parseCheckerEnvironment({ ...checkerEnvironmentVariables, ...assignmentVariables })).toMatchObject({
+      success: true,
+      value: {
+        assignment: {
+          url: assignmentVariables.PLATFORM_CHECK_ASSIGNMENT_URL,
+          integrity: assignmentVariables.PLATFORM_CHECK_ASSIGNMENT_INTEGRITY,
+        },
+      },
+    });
+  });
+
+  it.each(Object.keys(assignmentVariables))('names %s where it is missing beside the other one', (variableName) =>
+  {
+    const env: Record<string, string | undefined> = {
+      ...checkerEnvironmentVariables,
+      ...assignmentVariables,
+      [variableName]: undefined,
+    };
+
+    expect(parseCheckerEnvironment(env)).toEqual({ success: false, variableNames: [variableName] });
   });
 
   it('asks for the artifacts of the proof by true', () =>
@@ -109,6 +131,8 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'http://files.example.com/assignment.json' },
     { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'files.example.com/assignment.json' },
     { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'file:///etc/passwd' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_INTEGRITY', value: '' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_INTEGRITY', value: 'sha256-made-up' },
   ])('names $variableName for the malformed value "$value"', (testCase) =>
   {
     const env = { ...checkerEnvironmentVariables, [testCase.variableName]: testCase.value };

@@ -17,11 +17,41 @@ export const forbidRedirects = (fetchFile: typeof fetch): typeof fetch =>
   };
 };
 
-// Its failure names no part of the address: the query opens the file, and the path says where it lies.
-export const fetchSignedFile = (fetchFile: typeof fetch, signedUrl: string): Promise<BellResult<Response>> =>
+// fetch decodes an answer by its content-encoding, and the hash of a signed file is that of its bytes as they are stored.
+const requestStoredBytes = (fetchFile: typeof fetch): typeof fetch =>
 {
-  return fetchServedFile({
-    fetch: forbidRedirects(fetchFile),
+  return (input, init) =>
+  {
+    const headers = new Headers(init?.headers);
+
+    headers.set('accept-encoding', 'identity');
+
+    return fetchFile(input, { ...init, headers: headers });
+  };
+};
+
+// fetchServedFile names the address for a fault of the connection, which it tells by the cause of the error.
+const hideFetchFaults = (fetchFile: typeof fetch): typeof fetch =>
+{
+  return (input, init) =>
+  {
+    return fetchFile(input, init).catch(() => Promise.reject(new Error('the download got no answer')));
+  };
+};
+
+const hasStoredBytes = (answer: Response): boolean =>
+{
+  return (answer.headers.get('content-encoding') ?? 'identity').toLowerCase() === 'identity';
+};
+
+// Its failure names no part of the address: the query opens the file, and the path says where it lies.
+export const fetchSignedFile = async (
+  fetchFile: typeof fetch,
+  signedUrl: string,
+): Promise<BellResult<Response>> =>
+{
+  const answer = await fetchServedFile({
+    fetch: hideFetchFaults(requestStoredBytes(forbidRedirects(fetchFile))),
     url: signedUrl,
     buildUnansweredError: () =>
     {
@@ -31,15 +61,32 @@ export const fetchSignedFile = (fetchFile: typeof fetch, signedUrl: string): Pro
         fix: DOWNLOAD_FIX,
       };
     },
-    readRefusedError: (_address, answer) =>
+    readRefusedError: (_address, refusal) =>
     {
       return {
         code: 'not-found',
-        message: `the download was refused with the status ${answer.status}`,
+        message: `the download was refused with the status ${refusal.status}`,
         fix: DOWNLOAD_FIX,
       };
     },
   });
+
+  if (!answer.success || hasStoredBytes(answer.value))
+  {
+    return answer;
+  }
+
+  // An open transfer nobody reads holds the process, and a body that failed already refuses the cancel.
+  answer.value.body?.cancel().catch(() => null);
+
+  return {
+    success: false,
+    error: {
+      code: 'internal',
+      message: 'the download came encoded, not with the bytes of the file as they are stored',
+      fix: DOWNLOAD_FIX,
+    },
+  };
 };
 
 export const loadSignedFile = async (params: {

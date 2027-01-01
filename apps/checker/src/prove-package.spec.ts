@@ -134,31 +134,31 @@ describe('proveJob', () =>
 
     expect(proof.runs[0]?.builtCrates).toEqual([textBuiltCrate]);
     expect(proof.answer).toEqual(acceptedAnswer);
-    expect(proof.builtCrateMismatch).toBeNull();
+    expect(proof.isBuiltCrateMismatch).toBe(false);
   });
 
   const longMismatchText = `rattlebell got the file core_text.rti with another integrity ${'x'.repeat(5000)}`;
 
-  it.each<{ title: string; code: BellErrorCode; builtCrates: BuiltCrate[]; mismatch: string | null; }>([
+  it.each<{ title: string; code: BellErrorCode; builtCrates: BuiltCrate[]; isMismatch: boolean; }>([
     {
-      title: 'names the mismatch of a file of a built crate, within its bound',
+      title: 'reports the mismatch of a file of a built crate, which the answer names within its bound',
       code: 'integrity-mismatch',
       builtCrates: [textBuiltCrate],
-      mismatch: cutMessage(longMismatchText),
+      isMismatch: true,
     },
     {
-      title: 'names no mismatch for another fault of a run that was handed built crates',
+      title: 'reports no mismatch for another fault of a run that was handed built crates',
       code: 'build-failed',
       builtCrates: [textBuiltCrate],
-      mismatch: null,
+      isMismatch: false,
     },
     {
-      title: 'names no mismatch for a run that was handed no built crate',
+      title: 'reports no mismatch for a run that was handed no built crate',
       code: 'integrity-mismatch',
       builtCrates: [],
-      mismatch: null,
+      isMismatch: false,
     },
-  ])('$title', async ({ code, builtCrates, mismatch }) =>
+  ])('$title', async ({ code, builtCrates, isMismatch }) =>
   {
     const { parser, text } = buildParserPackages();
     const proof = await proveSpecPackages({
@@ -168,7 +168,7 @@ describe('proveJob', () =>
     });
 
     expect(proof.answer).toEqual(buildExpectedNoVerdict(cutMessage(longMismatchText)));
-    expect(proof.builtCrateMismatch).toBe(mismatch);
+    expect(proof.isBuiltCrateMismatch).toBe(isMismatch);
   });
 
   it('proves the programs of the version under check with it, leaves their files where the runner looks, and names one whose file is gone', async () =>

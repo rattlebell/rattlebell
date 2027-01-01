@@ -3,7 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 
 import type { PasswdEntry } from '../passwd-entry.ts';
 
-import { chown, mkdir, readFile, rm } from 'node:fs/promises';
+import { chown, lstat, mkdir, readFile, rm } from 'node:fs/promises';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { cutText } from '@rattlebell/contract/cut-text';
@@ -49,8 +49,25 @@ const STDERR_LINE_MAX_LENGTH = 16 * 1024;
 // The end of the processes runs whatever the deadline left, and bash with one builtin needs no more.
 const PROCESSES_END_TIMEOUT: ChildProcessTimeout = { afterMs: 10_000, graceMs: 2000 };
 
-// A checker user of uid 0 would run every proof as root, beside the credentials of the task.
-export const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unreadable' | 'not-found' | 'root'>> =>
+// The write bits of the group and of others.
+const SHARED_WRITE_MODE = 0o022;
+
+// Whether the home is a folder of the user this program runs as, which alone can write to it. A link is none.
+export const isHomeOfRunner = async (home: string): Promise<boolean> =>
+{
+  const stats = await attemptSystemCall(() => lstat(home));
+
+  return stats.success
+    && stats.value.isDirectory()
+    && stats.value.uid === process.getuid?.()
+    && (stats.value.mode & SHARED_WRITE_MODE) === 0;
+};
+
+type CheckerUserFault = 'passwd-unreadable' | 'not-found' | 'root' | 'home-unprotected';
+
+// A checker user of uid 0 would run every proof as root, beside the credentials of the task. The home is that of the
+// image, and one that builds on the image of this repository could bring another.
+export const findCheckerUser = async (): Promise<Result<CheckerUser, CheckerUserFault>> =>
 {
   const passwdText = await attemptSystemCall(() => readFile(PASSWD_PATH, 'utf8'));
 
@@ -69,6 +86,11 @@ export const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unr
   if (entry.uid === 0)
   {
     return { success: false, error: 'root' };
+  }
+
+  if (!await isHomeOfRunner(entry.home))
+  {
+    return { success: false, error: 'home-unprotected' };
   }
 
   return { success: true, value: { ...entry, name: CHECKER_USER_NAME, startCommand: [START_PROGRAM_PATH] } };

@@ -40,7 +40,7 @@ export const listedToolchain = buildSpecImportedToolchain({
   proofKit: listArchive(toolchainArchives['proof-kit']),
 });
 
-const getSpecToolchain = (): ProvingToolchain =>
+export const getSpecToolchain = (): ProvingToolchain =>
 {
   const toolchain = findProvingToolchain([listedToolchain], checkIdentity.compiler);
 

@@ -2,12 +2,17 @@ import { chmod, lstat, mkdir, readdir, stat, symlink, writeFile } from 'node:fs/
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CheckerCommandRun, CheckerUser } from './user.ts';
 
 import { ownUid } from '../proved-program.fixtures.ts';
-import { createCheckerFoldersAnew, endCheckerUserProcesses, runAsCheckerUser } from './user.ts';
+import { createCheckerFoldersAnew, endCheckerUserProcesses, isHomeOfRunner, runAsCheckerUser } from './user.ts';
+
+afterEach(() =>
+{
+  vi.restoreAllMocks();
+});
 
 const buildOwnUser = (home: string): CheckerUser =>
 {
@@ -19,6 +24,51 @@ const buildOwnUser = (home: string): CheckerUser =>
     startCommand: ['/no-start-program'],
   };
 };
+
+describe('isHomeOfRunner', () =>
+{
+  it.each([
+    { mode: 0o755, isOfRunner: true },
+    { mode: 0o700, isOfRunner: true },
+    { mode: 0o775, isOfRunner: false },
+    { mode: 0o757, isOfRunner: false },
+  ])('answers $isOfRunner for a folder of its own with the mode $mode', async ({ mode, isOfRunner }) =>
+  {
+    const home = await createTemporaryFolder();
+
+    await chmod(home, mode);
+
+    expect(await isHomeOfRunner(home)).toBe(isOfRunner);
+  });
+
+  it('refuses a folder of another user', async () =>
+  {
+    const home = await createTemporaryFolder();
+
+    await chmod(home, 0o755);
+    // The next reading names another user as the one of this program.
+    vi.spyOn(process, 'getuid').mockReturnValue(ownUid + 1);
+
+    expect(await isHomeOfRunner(home)).toBe(false);
+  });
+
+  it('refuses a link to such a folder, a file, and a path where nothing stands', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const home = join(folderPath, 'home');
+    const linkPath = join(folderPath, 'link');
+    const filePath = join(folderPath, 'file');
+
+    await mkdir(home, { mode: 0o755 });
+    await symlink(home, linkPath);
+    await writeFile(filePath, 'a file', { mode: 0o644 });
+
+    expect(await isHomeOfRunner(home)).toBe(true);
+    expect(await isHomeOfRunner(linkPath)).toBe(false);
+    expect(await isHomeOfRunner(filePath)).toBe(false);
+    expect(await isHomeOfRunner(join(folderPath, 'nothing'))).toBe(false);
+  });
+});
 
 describe('createCheckerFoldersAnew', () =>
 {

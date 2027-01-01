@@ -1,3 +1,6 @@
+import type { Integrity } from '@rattlebell/contract/versions';
+
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { CHECK_ASSIGNMENT_FORMAT_VERSION } from '@rattlebell/contract/check-assignment';
 import { CHECK_ASSIGNMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { describe, expect, it } from 'vitest';
@@ -14,21 +17,34 @@ const specAssignment = {
   entries: { core_text: handed },
 };
 
-const loadSpecAssignment = (answer: () => Promise<Response>): ReturnType<typeof loadAssignment> =>
-{
-  return loadAssignment(answer, specAssignmentUrl);
+type SpecAnswer = {
+  answer: () => Promise<Response>;
+  // That the check was started with.
+  integrity: Integrity;
 };
 
-const answerText = (text: string): () => Promise<Response> =>
+const loadSpecAssignment = ({ answer, integrity }: SpecAnswer): ReturnType<typeof loadAssignment> =>
 {
-  return () => Promise.resolve(new Response(text));
+  return loadAssignment(answer, { url: specAssignmentUrl, integrity: integrity });
 };
+
+const answerBytes = (bytes: Uint8Array<ArrayBuffer>): SpecAnswer =>
+{
+  return { answer: () => Promise.resolve(new Response(bytes)), integrity: computeIntegrity(bytes) };
+};
+
+const answerText = (text: string): SpecAnswer =>
+{
+  return answerBytes(new TextEncoder().encode(text));
+};
+
+const assignmentAnswer = answerText(JSON.stringify(specAssignment));
 
 describe('loadAssignment', () =>
 {
   it('answers the run and the entries', async () =>
   {
-    expect(await loadSpecAssignment(answerText(JSON.stringify(specAssignment)))).toEqual({
+    expect(await loadSpecAssignment(assignmentAnswer)).toEqual({
       success: true,
       value: specAssignment,
     });
@@ -45,36 +61,58 @@ describe('loadAssignment', () =>
     });
   });
 
-  it.each<{ title: string; answer: () => Promise<Response>; error: string; }>([
+  it.each<{ title: string; answer: SpecAnswer; error: string; }>([
     {
       title: 'gets no answer',
-      answer: () => Promise.reject(new TypeError(`fetch of ${specAssignmentUrl} failed`)),
+      answer: {
+        ...assignmentAnswer,
+        answer: () => Promise.reject(new TypeError(`fetch of ${specAssignmentUrl} failed`)),
+      },
       error:
         'the assignment of the check could not be loaded: the download got no answer, or one that sends it on to another address',
     },
     {
       title: 'is refused',
-      answer: () => Promise.resolve(new Response(specAssignmentUrl, { status: 403 })),
+      answer: {
+        ...assignmentAnswer,
+        answer: () => Promise.resolve(new Response(specAssignmentUrl, { status: 403 })),
+      },
       error: 'the assignment of the check could not be loaded: the download was refused with the status 403',
     },
     {
       title: 'breaks off',
-      answer: () =>
-      {
-        const brokenBody = new ReadableStream({
-          pull: (controller) =>
-          {
-            controller.error(new Error(`The connection to ${specAssignmentUrl} broke.`));
-          },
-        });
+      answer: {
+        ...assignmentAnswer,
+        answer: () =>
+        {
+          const brokenBody = new ReadableStream({
+            pull: (controller) =>
+            {
+              controller.error(new Error(`The connection to ${specAssignmentUrl} broke.`));
+            },
+          });
 
-        return Promise.resolve(new Response(brokenBody));
+          return Promise.resolve(new Response(brokenBody));
+        },
       },
       error: 'the assignment of the check could not be loaded: ',
     },
     {
+      title: 'is another one, though it is valid',
+      answer: {
+        ...answerText(JSON.stringify({ ...specAssignment, entries: {} })),
+        integrity: assignmentAnswer.integrity,
+      },
+      error: 'the assignment of the check is not the one the check was started with',
+    },
+    {
+      title: 'is another one, which nothing parses',
+      answer: { ...answerText('no json'), integrity: assignmentAnswer.integrity },
+      error: 'the assignment of the check is not the one the check was started with',
+    },
+    {
       title: 'is no UTF-8',
-      answer: () => Promise.resolve(new Response(new Uint8Array([0xff, 0xfe]))),
+      answer: answerBytes(new Uint8Array([0xff, 0xfe])),
       error: 'the assignment of the check is no UTF-8',
     },
     {

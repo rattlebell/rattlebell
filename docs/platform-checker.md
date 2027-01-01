@@ -6,7 +6,7 @@ The registry decides each [platform check](/docs/platform-checks) by a proof it 
 
 ## What the checker does
 
-The checker starts as root and makes the proof as the user `checker`. One check runs these steps:
+The checker starts as root and makes the proof as the user `checker`. It starts no check unless the home of `checker` is a folder that belongs to root and that neither its group nor others can write to. Otherwise it ends with the event `checker-user-invalid` and the reason `home-unprotected` in its log, such as in an image that builds on this one and gives the home another owner. One check runs these steps:
 
 1. It reads its settings from the environment of the container, and takes the toolchain of the compiler under check from the list of the registry. The check ends here, without an answer, when the registry lists no toolchain with a proof kit for that compiler.
 2. It loads the check, from the registry or from [its assignment](#the-assignment-of-a-check). The check must be running and name the same package, version, and compiler. Then it loads what the registry lists of the version and of every version below it. The versions below are part of the check, each one exact.
@@ -22,14 +22,19 @@ A check that is asked for it also stores [the files the proof built](#the-files-
 
 ## The assignment of a check
 
-Whoever starts a check can hand it an assignment, a JSON document behind a signed address, in the variable `PLATFORM_CHECK_ASSIGNMENT_URL`. Without the variable, a check asks the registry for its run and proves every crate itself. An empty or malformed address, and one without `https`, ends the check before it starts, with the name of the variable in the log and never its value.
+Whoever starts a check can hand it an assignment, a JSON document behind a signed address, in two variables:
+
+- `PLATFORM_CHECK_ASSIGNMENT_URL` holds the signed address.
+- `PLATFORM_CHECK_ASSIGNMENT_INTEGRITY` holds the integrity of the document, the SHA-256 of its bytes in the form `sha256-<base64>`.
+
+Without both, a check asks the registry for its run and proves every crate itself. One without the other, an empty or malformed value, and an address without `https` end the check before it starts, with the name of the missing or faulty variable in the log and never a value.
 
 An assignment holds:
 
 - **The run.** It names the package, the version, the compiler, and the exact version of every package below. The checker takes it in place of the one the registry lists, and does not ask the registry for that one.
 - **The artifact entries of packages below the version**, each [stored by an earlier accepted check](#the-files-of-a-proof). An entry comes with its key, the size, the SHA-256, and a signed address of its document, a signed address of each packed file, and the functions of other languages that the accepted answer named. A package without an entry is absent.
 
-The checker loads the assignment without a credential, follows no redirect, and reads at most 32 MiB. Where the assignment cannot be loaded, is too large or malformed, or is of another version, another compiler, or a check that does not run, the check ends as `undecided`. The reason holds no address. The checker does not ask the registry for the run instead, since that could be another one by then.
+The checker loads the assignment without a credential, follows no redirect, and reads at most 32 MiB. It compares the bytes with the integrity before it parses them. Where the assignment cannot be loaded, is too large, is not the one of the integrity, is malformed, or is of another version, another compiler, or a check that does not run, the check ends as `undecided`. The reason holds no address. The checker does not ask the registry for the run instead, since that could be another one by then.
 
 ## The files of a proof
 
@@ -74,12 +79,13 @@ The checker prints its log to stdout, one JSON object per line, each with its `t
 
 - `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`. A check that is asked for [the files of its proof](#the-files-of-a-proof) has two more: `crates` before `proof`, and, for an accepted version whose entry has a key, `artifacts` after `programs`. One that is handed [entries of earlier proofs](#crates-from-an-earlier-proof) its tool can take has `crates` too, and then `entries`, in which it loads them.
 - `entry-left-out` names a package below the version, its version, and [why its entry was left out](#what-is-left-out).
-- `entry-hash-mismatch` stands in the place of `entry-left-out` where a file of the entry has another size or SHA-256. It also stands beside `proof-discarded`, with the reason alone, where a file of an entry unpacks to another one than its document names.
-- `entries-taken` names the packages whose entries an accepted answer rests on, and counts them.
+- `entry-hash-mismatch` stands in the place of `entry-left-out` where a file of the entry has another size or SHA-256. Root compared them itself while it loaded the entry.
+- `entries-taken` names the packages whose entries the proof takes, and counts them. It stands before the proof, whatever its end.
+- `built-crate-mismatch-reported` says that the process of the proof reported a file of an entry that unpacks to another one than its document names. This is the word of that process, which runs as `checker`, and root has not compared the file itself, so the line says nothing more. It stands beside `proof-discarded`.
 - `proof-discarded` names the state and the cause of an answer that [does not stand](#which-answer-stands), since the proof took files of entries.
 - `crate-list-stderr` carries each line the process that lists the crates printed to stderr, or the cause where it did not start.
 - `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped below the version, a line names each package it stopped at and why that one is undecided. Where a process of `checker` did not start, such as without its network filter, a line names the cause.
-- `check-undecided` names the reason of an answer without a verdict.
+- `check-undecided` names the reason of an answer without a verdict. For a proof that took files of entries, `proof-discarded` stands in its place.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
 - `artifact-entry-not-saved` says why an accepted version that was to store the files of its proof has no entry. It stands once at most, and never for a version that is not accepted.
@@ -109,7 +115,7 @@ The registry offers [private packages](/docs/publishing#private-packages) as a b
 - `check-answered` and `result-saved` name the state alone.
 - `toolchain-not-listed`, `result-not-saved`, `checker-user-invalid`, and `storage-unavailable` keep their reason, since such a check stores no answer that could say it.
 - `artifact-entry-not-saved` stands without its reason, which could name a package.
-- `entry-left-out`, `entry-hash-mismatch`, and `proof-discarded` stand without any detail, and `entries-taken` gives the count alone.
+- `entry-left-out`, `entry-hash-mismatch`, `built-crate-mismatch-reported`, and `proof-discarded` stand without any detail, and `entries-taken` gives the count alone.
 - `crate-list-stderr`, `prover-stderr`, `check-undecided`, and `program-not-saved` are left out.
 
 **What it records nowhere.** The reason of an answer without a verdict stands in the answer. These causes stand neither there nor in the log:
@@ -131,7 +137,7 @@ Two boundaries stand between the checker and the package: the user ID and a netw
 - **The credentials of the task.** They live in the environment of the checker alone, and so do the read token of a [private package](#private-packages) and the address of [the assignment](#the-assignment-of-a-check). The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
 - **The place of the answer, of the programs, and of the files of the proof.** Only root writes them, and only after every process of `checker` is dead.
 - **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it.
-- **What a proof is handed.** The home of `checker` belongs to root, and so do the tarballs, the job, and the packed files of the entries in it. `checker` can read them, and can neither change, rename, nor remove one. It can write to two folders there, `work` and `tmp`, which root makes for each check, and elsewhere in the image to the folders for temporary files alone.
+- **What a proof is handed.** The home of `checker` belongs to root, which the checker confirms before each check, and so do the tarballs, the job, and the packed files of the entries in it. `checker` can read them, and can neither change, rename, nor remove one. It can write to two folders there, `work` and `tmp`, which root makes for each check, and elsewhere in the image to the folders for temporary files alone.
 - **The other checks.** Each check has a container of its own, so nothing one check leaves behind in it reaches another. What a check stores can serve a later one, as [Crates from an earlier proof](#crates-from-an-earlier-proof) describes.
 
 The network filter leaves `checker` nothing but local sockets, those of the family `AF_UNIX`. The program `start-confined.py` of the image starts every process of `checker`: as root, it sets the filter, then becomes `checker`, and only then starts the command. It is a seccomp filter of the Linux kernel, for which the container needs no privilege. It holds for the command and all it starts, and none of them can take it off. It closes three ways out:
