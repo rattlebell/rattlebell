@@ -1,12 +1,14 @@
-import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
+import { packPackageFolder } from '@rattlebell/archive/pack';
 import { gatherChildProcess } from '@rattlebell/child-process/child-process';
 import { answerBytes } from '@rattlebell/child-process/spec-registry.fixtures';
 import { checkedBuildJsonDocumentSchema } from '@rattlebell/contract/build-command';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildSpecProgramCheck, buildSpecServedProgram } from '@rattlebell/contract/package-document.fixtures';
@@ -14,12 +16,17 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 
 import type { SpecBellProject } from '../testing/bell-process.ts';
 
-import { openSpecBellProject } from '../testing/bell-process.ts';
+import { openSpecBellProject, runSpecBellProcess } from '../testing/bell-process.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
+import { SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { loadSpecFolderContents } from '../testing/folder-contents.ts';
+import { createSpecMachine } from '../testing/locked-project.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { answerSpecPackage } from '../testing/published-programs.ts';
-import { buildSpecTarball } from '../testing/tarballs.ts';
+import { serveSpecVersions } from '../testing/served-answers.ts';
+import { buildSpecTarball, serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder, createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
+import { installCommand } from './install.ts';
 
 // Runs an unpacked compiler from RATTLE_MAC_PATH on Apple silicon. No registry has to serve it.
 const compiler = process.env['RATTLE_MAC_PATH'] ?? '';
@@ -224,6 +231,72 @@ it.runIf(isMac && compiler !== '')(
     }
 
     expect(project.requestPaths()).toEqual([]);
+  },
+);
+
+it.runIf(isMac && compiler !== '')(
+  'links the offline example with a library and its dependency in both Mac build modes',
+  { timeout: 360_000 },
+  async () =>
+  {
+    // Prime the store in this process. The child processes have only the store, with no server listening.
+    const examples = join(import.meta.dirname, '../../../../examples');
+    const libraries = ['bell_example_greeting', 'bell_example_shout'];
+    fakeRegistry.reset();
+
+    for (const name of libraries)
+    {
+      const packed = getSpecValue(await packPackageFolder(join(examples, name)));
+      const served = serveSpecTarball({
+        version: { name: packed.manifest.name, version: packed.manifest.version, integrity: packed.integrity },
+        bytes: Buffer.from(packed.bytes),
+      });
+
+      serveSpecVersions([{ ...served, dependencies: packed.manifest.dependencies }]);
+    }
+
+    const app = join(examples, 'bell_example_app');
+    const folderPath = await createTemporaryFolderOfFiles({
+      [MANIFEST_FILE_NAME]: await readFile(join(app, MANIFEST_FILE_NAME)),
+      'src/main.rt': await readFile(join(app, 'src/main.rt')),
+    });
+    const machine = await createSpecMachine({ cwd: folderPath });
+    getSpecValue(
+      await installCommand.run(
+        { options: { 'frozen-lockfile': null }, positionals: [] },
+        machine.buildContext({ isOffline: false }),
+      ),
+    );
+
+    const bell = (...argv: string[]) =>
+    {
+      return runSpecBellProcess({
+        folderPath: folderPath,
+        homeFolderPath: machine.homeFolderPath,
+        registryUrl: SPEC_REGISTRY_URL,
+        argv: [...argv, '--offline'],
+      });
+    };
+    const lockfile = join(folderPath, LOCKFILE_FILE_NAME);
+    const locked = await readFile(lockfile);
+    await rm(join(folderPath, '.rattlebell'), { recursive: true });
+
+    expect(await bell('install', '--frozen-lockfile')).toMatchObject({
+      exitStatus: 0,
+      outcome: { ok: true, result: { lockfileChanged: false, downloaded: [], links: { added: libraries } } },
+    });
+
+    const options = ['--target', target, '--compiler', await realpath(compiler)];
+    const installed = await loadSpecFolderContents(folderPath);
+    expect(await bell('build', '--check', ...options)).toMatchObject({ exitStatus: 0, outcome: { ok: true } });
+    expect(await loadSpecFolderContents(folderPath)).toEqual(installed);
+
+    // The example exits with the volume from greeting multiplied by ten in shout.
+    for (const mode of [[], ['--release']])
+    {
+      expect(await bell('run', ...options, ...mode)).toMatchObject({ exitStatus: 10, outcome: { ok: true } });
+      expect(await readFile(lockfile)).toEqual(locked);
+    }
   },
 );
 
