@@ -73,5 +73,20 @@
     "name": "wontfix",
     "color": "ffffff",
     "description": "Stays as it is, and a comment says why"
+  },
+  {
+    "name": "roadmap",
+    "color": "0052cc",
+    "description": "An item of rattlebell.com/roadmap, which shows the first paragraph and the task list"
+  },
+  {
+    "name": "roadmap: next",
+    "color": "1d76db",
+    "description": "Comes once the work in progress is done"
+  },
+  {
+    "name": "roadmap: waiting",
+    "color": "bfd4f2",
+    "description": "Needs something the Rattle compiler or prover cannot do yet"
   }
 ]

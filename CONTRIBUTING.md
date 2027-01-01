@@ -10,6 +10,21 @@ A vulnerability is no issue: [SECURITY.md](SECURITY.md) says how to report it in
 
 Looking for something to do? An issue with the label [good first issue](https://github.com/rattlebell/rattlebell/labels/good%20first%20issue) is small and described to the end, and one with [help wanted](https://github.com/rattlebell/rattlebell/labels/help%20wanted) is open to anyone. Say in a comment that you take it. [`.github/labels.json`](.github/labels.json) says what every label means.
 
+## The roadmap
+
+[rattlebell.com/roadmap](https://rattlebell.com/roadmap) shows each issue of a maintainer with the label [roadmap](https://github.com/rattlebell/rattlebell/labels/roadmap), and follows it within minutes. The first paragraph of the issue is its text there, and a task list in it shows as steps done. The first row that fits says where it stands:
+
+| The issue                        | On the page                       |
+| -------------------------------- | --------------------------------- |
+| is closed as completed           | Shipped                           |
+| is closed as not planned         | not shown                         |
+| has the label `roadmap: waiting` | Waiting for the Rattle Foundation |
+| has an assignee                  | In progress                       |
+| has the label `roadmap: next`    | Next                              |
+| has none of these                | Later                             |
+
+So assign the issue when you start, and write `Closes #12` in the pull request that ends the work. One in another repository writes `Closes rattlebell/rattlebell#12`. Where a release is still to come, keep the issue open and leave the release as the last step.
+
 ## Set up
 
 You need Git, and the Node.js and the pnpm that [`.tool-versions`](.tool-versions) pins; version managers such as mise and asdf read that file. No Rattle toolchain and no Docker is needed. Then three commands take you to a checkout where everything passes:
