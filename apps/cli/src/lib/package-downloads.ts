@@ -1,6 +1,7 @@
-import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
+import type { BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
+import { collectEachResultConcurrently } from '@rattlebell/contract/errors';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
@@ -110,46 +111,6 @@ export const fetchTarballIntoStore = async (params: {
   return fetchTarballAtPath({ context: params.context, tarball: params.tarball, isCi: false });
 };
 
-// After the first failure no item starts; the running ones are awaited, and the first failure is the answer.
-const runEachUntilFirstFailure = async <TItem>(params: {
-  items: TItem[];
-  concurrency: number;
-  runItem: (item: TItem) => Promise<BellResult<null>>;
-}): Promise<BellResult<null>> =>
-{
-  const pending = params.items.values();
-  const outcome: { firstFailure: BellError | null; } = { firstFailure: null };
-
-  const runWorker = async (): Promise<void> =>
-  {
-    for (const item of pending)
-    {
-      if (outcome.firstFailure !== null)
-      {
-        return;
-      }
-
-      const itemOutcome = await params.runItem(item);
-
-      if (!itemOutcome.success && outcome.firstFailure === null)
-      {
-        outcome.firstFailure = itemOutcome.error;
-      }
-    }
-  };
-
-  const workerCount = Math.min(params.concurrency, params.items.length);
-
-  await Promise.all(Array.from({ length: workerCount }, runWorker));
-
-  if (outcome.firstFailure !== null)
-  {
-    return { success: false, error: outcome.firstFailure };
-  }
-
-  return { success: true, value: null };
-};
-
 // Brings the versions the package store lacks into it, and answers those it downloaded. Offline, the error names each
 // of them.
 export const downloadMissingTarballs = async (params: {
@@ -173,10 +134,10 @@ export const downloadMissingTarballs = async (params: {
     total: missingTarballs.length,
   });
 
-  const fetched = await runEachUntilFirstFailure({
+  const fetched = await collectEachResultConcurrently({
     items: missingTarballs,
     concurrency: TARBALL_FETCH_CONCURRENCY,
-    runItem: async (tarball) =>
+    loadResult: async (tarball) =>
     {
       const added = await fetchTarballIntoStore({ context: params.context, tarball: tarball });
 
