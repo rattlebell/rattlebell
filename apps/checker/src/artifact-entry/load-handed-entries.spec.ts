@@ -7,7 +7,8 @@ import { mkdir, readdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { requiredArtifactKinds, sumSizeBytes } from '@rattlebell/contract/artifact-entry';
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { ARTIFACT_ENTRY_MAX_BYTES } from '@rattlebell/contract/limits';
 import { describe, expect, it } from 'vitest';
 
@@ -55,7 +56,7 @@ const runSpecLoad = async (params: SpecLoadParams): Promise<SpecLoad> =>
     plansBelow: params.plansBelow ?? params.entries.map(({ plan }) => plan),
     entriesFolderPath: entriesFolderPath,
     roomBytes: params.roomBytes ?? Number.MAX_SAFE_INTEGER,
-    fetch: (input, init) => host.fetch(input, { ...init, signal: signal }),
+    fetch: buildEndingFetch(host.fetch, signal),
     signal: signal,
   });
 
@@ -81,16 +82,12 @@ const jsonCrateNames = ['acme__json', 'acme__json___codec'];
 // What the loader sets aside for an entry: its required files, packed and unpacked.
 const sumTakenBytes = ({ entry }: SpecLoadParams['entries'][number]): number =>
 {
-  const document = parseArtifactEntry(entry.files.get(entry.handed.document.url)?.toString('utf8') ?? '');
-
-  if (!document.success)
+  const artifacts = entry.document.artifacts.filter((artifact) =>
   {
-    throw new Error(`The entry of the spec is faulty: ${document.error.kind}.`);
-  }
+    return requiredArtifactKinds.proof.some((kind) => kind === artifact.kind);
+  });
 
-  return document.value.artifacts
-    .filter((artifact) => requiredArtifactKinds.proof.some((kind) => kind === artifact.kind))
-    .reduce((sum, artifact) => sum + artifact.packed.sizeBytes + artifact.plain.sizeBytes, 0);
+  return sumSizeBytes(artifacts, 'packed') + sumSizeBytes(artifacts, 'plain');
 };
 
 describe('loadHandedEntries', () =>

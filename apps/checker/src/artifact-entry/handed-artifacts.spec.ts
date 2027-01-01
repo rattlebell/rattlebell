@@ -1,7 +1,7 @@
 import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
 import type { HandedEntry } from '@rattlebell/contract/check-assignment';
 
-import { parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { describe, expect, it } from 'vitest';
 
 import { selectTakenCrates } from './handed-artifacts.ts';
@@ -15,21 +15,7 @@ const plan = buildSpecPlan('acme__http', {
 });
 const otherPlan = buildSpecPlan('acme__http', { acme__http: [] });
 
-const { handed, files } = buildSpecHandedEntry(plan);
-
-const loadSpecDocument = (): ArtifactEntry =>
-{
-  const document = parseArtifactEntry(files.get(handed.document.url)?.toString('utf8') ?? '');
-
-  if (!document.success)
-  {
-    throw new Error(`The entry of the spec is faulty: ${document.error.kind}.`);
-  }
-
-  return document.value;
-};
-
-const specDocument = loadSpecDocument();
+const { handed, document: specDocument } = buildSpecHandedEntry(plan);
 
 const leaveOutUrl = (fileName: string): HandedEntry =>
 {

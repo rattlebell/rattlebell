@@ -12,7 +12,11 @@ import { join } from 'node:path';
 import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 
-import { getSpecArtifactUrl, specAddressParts } from '../src/artifact-entry/handed-entries.fixtures.ts';
+import {
+  getSpecArtifactUrl,
+  putSpecArtifact,
+  specAddressParts,
+} from '../src/artifact-entry/handed-entries.fixtures.ts';
 import { saveSpecEntry } from '../src/artifact-entry/save-artifact-entry.fixtures.ts';
 import {
   acceptedAnswer,
@@ -45,8 +49,8 @@ const processesLiveOnAnswer: CheckAnswer = {
 // The size stays, so the hash alone tells the file from its own.
 const changeLastByteOfInterface = (entry: SpecHandedEntry, plan: ArtifactEntryPlan): SpecHandedEntry =>
 {
-  const url = getSpecArtifactUrl(buildArtifactFileName(plan.inputs.name, 'rti'));
-  const bytes = entry.files.get(url);
+  const fileName = buildArtifactFileName(plan.inputs.name, 'rti');
+  const bytes = entry.files.get(getSpecArtifactUrl(fileName));
 
   assert.ok(bytes !== undefined);
 
@@ -54,7 +58,7 @@ const changeLastByteOfInterface = (entry: SpecHandedEntry, plan: ArtifactEntryPl
 
   changedBytes.writeUInt8(changedBytes.readUInt8(bytes.length - 1) ^ 1, bytes.length - 1);
 
-  return { ...entry, files: new Map(entry.files).set(url, changedBytes) };
+  return putSpecArtifact(entry, fileName, changedBytes);
 };
 
 type ChangeFile = (filePath: string, folderPath: string) => Promise<void>;

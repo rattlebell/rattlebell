@@ -4,7 +4,7 @@ import { mkdir, rename, rm, symlink, truncate, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeIntegrity, computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { parseArtifactEntry } from '@rattlebell/contract/artifact-entry';
 import { specInternalCrateName, specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 import { ARTIFACT_ENTRY_PLAIN_MAX_BYTES } from '@rattlebell/contract/limits';
@@ -62,13 +62,7 @@ describe('saveArtifactEntry', () =>
     const document = objects.find((object) => object.path === DOCUMENT_PATH);
 
     expect(document?.contentType).toBe('application/json');
-    expect(saved).toEqual({
-      success: true,
-      value: {
-        integrity: computeIntegrity(document?.bytes ?? Buffer.alloc(0)),
-        sizeBytes: document?.bytes.byteLength,
-      },
-    });
+    expect(saved).toEqual({ success: true, value: computeSizedIntegrity(document?.bytes ?? Buffer.alloc(0)) });
   });
 
   it('saves a document with the inputs and the key of the plan', async () =>
@@ -87,15 +81,14 @@ describe('saveArtifactEntry', () =>
 
     expect(entry.success && entry.value.artifacts).toEqual(files.map((file) =>
     {
-      const plainBytes = zstdDecompressSync(file.bytes);
       const crateName = file.path.includes('___codec') ? specInternalCrateName : specMainCrateName;
       const kind = file.path.slice(`artifacts/${crateName}.`.length, -'.zst'.length);
 
       return {
         crateName: crateName,
         kind: kind,
-        plain: { integrity: computeIntegrity(plainBytes), sizeBytes: plainBytes.byteLength },
-        packed: { integrity: computeIntegrity(file.bytes), sizeBytes: file.bytes.byteLength },
+        plain: computeSizedIntegrity(zstdDecompressSync(file.bytes)),
+        packed: computeSizedIntegrity(file.bytes),
       };
     }));
     expect(entry.success && entry.value.artifacts.map((artifact) => artifact.plain.integrity)).toEqual(
@@ -113,11 +106,7 @@ describe('saveArtifactEntry', () =>
     for (const file of objects.slice(0, -1))
     {
       expect(file.contentType).toBe('application/zstd');
-      expect(file.body).toMatchObject({
-        kind: 'file',
-        integrity: computeIntegrity(file.bytes),
-        sizeBytes: file.bytes.byteLength,
-      });
+      expect(file.body).toMatchObject({ kind: 'file', ...computeSizedIntegrity(file.bytes) });
     }
   });
 

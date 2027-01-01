@@ -2,20 +2,12 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { Readable } from 'node:stream';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
+import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
 import { fetchServedFile } from '@rattlebell/contract/client';
 
 // A BellError takes a fix, which the reason of a check leaves out.
 export const DOWNLOAD_FIX =
   'Queue the check again; if it keeps failing, report this message to the maintainers of rattlebell.';
-
-// A redirect would hand a token or a signed address to a host the registry did not name.
-export const forbidRedirects = (fetchFile: typeof fetch): typeof fetch =>
-{
-  return (input, init) =>
-  {
-    return fetchFile(input, { ...init, redirect: 'error' });
-  };
-};
 
 // fetch decodes an answer by its content-encoding, and the hash of a signed file is that of its bytes as they are stored.
 const requestStoredBytes = (fetchFile: typeof fetch): typeof fetch =>

@@ -12,7 +12,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { gatherVerifiedFile, spoolVerifiedFile } from '@rattlebell/archive/served-file';
-import { buildPackedArtifactFileName, parseArtifactEntry } from '@rattlebell/contract/artifact-entry';
+import { buildPackedArtifactFileName, parseArtifactEntry, sumSizeBytes } from '@rattlebell/contract/artifact-entry';
 import { collectEachResult, collectEachResultConcurrently } from '@rattlebell/contract/errors';
 import { ARTIFACT_ENTRY_MAX_BYTES } from '@rattlebell/contract/limits';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
@@ -145,9 +145,9 @@ const spoolCrate = async (load: EntriesLoad, crate: TakenCrate): Promise<Result<
 // The packed files and what the proof unpacks of them, which stand on the disk at the same time.
 const sumCrateBytes = (crates: TakenCrate[]): number =>
 {
-  return crates
-    .flatMap((crate) => crate.artifacts)
-    .reduce((sum, artifact) => sum + artifact.packed.sizeBytes + artifact.plain.sizeBytes, 0);
+  const artifacts = crates.flatMap((crate) => crate.artifacts);
+
+  return sumSizeBytes(artifacts, 'packed') + sumSizeBytes(artifacts, 'plain');
 };
 
 const removeCrateFolders = async (load: EntriesLoad, crates: TakenCrate[]): Promise<boolean> =>

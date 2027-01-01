@@ -4,14 +4,13 @@ import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-
 
 import type { EntryLeftOutReason } from './artifact-entry/handed-artifacts.ts';
 import type { SpecHandedEntry } from './artifact-entry/handed-entries.fixtures.ts';
-import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { SpecAssignment, SpecCheckEnd, SpecPackageCrates } from './run-platform-check.fixtures.ts';
 
 import { basename, dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import { zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import {
   answerBytes,
   answerJson,
@@ -22,16 +21,13 @@ import { artifactEntryKeySchema, parseArtifactEntry, requiredArtifactKinds } fro
 import { buildJsonAnswer, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { CHECK_ASSIGNMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { entryLeftOutTexts } from './artifact-entry/handed-artifacts.ts';
-import { buildSpecHandedEntry, getSpecArtifactUrl, waitForAbort } from './artifact-entry/handed-entries.fixtures.ts';
+import { buildSpecHandedEntry, putSpecArtifact, waitForAbort } from './artifact-entry/handed-entries.fixtures.ts';
 import {
   acceptedAnswer,
-  buildCheckedPackage,
-  buildParserPackages,
+  buildGrammarPackages,
   checkIdentity,
   discardedAnswer,
   parserName,
@@ -443,7 +439,7 @@ describe('runPlatformCheck that saves the artifacts', () =>
     expect(run.savedDocuments).toEqual([
       buildSavedDocument(acceptedAnswer, {
         programs: [{ ...buildReportedProgram('serve', 'a server'), sizeBytes: 8 }],
-        artifactEntry: { integrity: computeIntegrity(bytes), sizeBytes: bytes.length },
+        artifactEntry: computeSizedIntegrity(bytes),
       }),
     ]);
     expect(entry.inputs).toMatchObject({
@@ -550,21 +546,7 @@ describe('runPlatformCheck that saves the artifacts', () =>
   });
 
   it.each<{ title: string; answer: CheckAnswer; }>([
-    {
-      title: 'refused for a goal',
-      answer: {
-        state: 'refused',
-        cause: {
-          kind: 'goals-unproved',
-          goals: [{
-            place: { path: 'src/lib.rt', line: 1, column: 1 },
-            functionName: 'acme__parser::parse',
-            message: 'a goal',
-          }],
-          goalCount: 1,
-        },
-      },
-    },
+    { title: 'refused for a goal', answer: refusedAnswer },
     {
       title: 'refused since the compiler rejects its source',
       answer: { state: 'refused', cause: { kind: 'source-rejected', message: 'no such name', place: null } },
@@ -679,24 +661,14 @@ describe('runPlatformCheck that saves the artifacts', () =>
   });
 });
 
-const grammarName = packageNameSchema.parse('acme__grammar');
+const { parser: handedParser, grammar: handedGrammar, text: handedText } = buildGrammarPackages();
 
-// acme__parser over core_text and acme__grammar, so a run can leave the entry of one out and take the other.
-const buildHandedPackages = (): CheckedPackage[] =>
-{
-  const { parser, text } = buildParserPackages();
-  const dependencies = { [textName]: '^2.0.0', [grammarName]: '^0.3.0' };
-
-  return [
-    buildCheckedPackage({ name: parser.name, version: parser.version, dependencies: dependencies }),
-    buildCheckedPackage({ name: grammarName, version: versionSchema.parse('0.3.0'), dependencies: {} }),
-    text,
-  ];
-};
+// Two packages below the version, so a run can leave the entry of one out and take the other.
+const handedPackages = [handedParser, handedGrammar, handedText];
 
 const runHandedSpecCheck = (params: Parameters<typeof runSpecCheck>[0]): ReturnType<typeof runSpecCheck> =>
 {
-  return runSpecCheck({ packages: buildHandedPackages(), assignment: {}, ...params });
+  return runSpecCheck({ packages: handedPackages, assignment: {}, ...params });
 };
 
 // Changes the entry of core_text alone.
@@ -750,7 +722,7 @@ describe('runPlatformCheck that is handed entries', () =>
   it('takes its run from the assignment, and asks the registry for none', async () =>
   {
     const run = await runHandedSpecCheck({});
-    const otherRun = await runSpecCheck({ packages: buildHandedPackages() });
+    const otherRun = await runSpecCheck({ packages: handedPackages });
 
     expect(run.registryPaths.filter((path) => path.includes('/checks/'))).toEqual([]);
     expect(otherRun.registryPaths.filter((path) => path.includes('/checks/'))).toHaveLength(1);
@@ -783,7 +755,7 @@ describe('runPlatformCheck that is handed entries', () =>
   it('runs as without an assignment where that hands it no entry', async () =>
   {
     const run = await runHandedSpecCheck({ assignment: { changeEntry: () => null } });
-    const otherRun = await runSpecCheck({ packages: buildHandedPackages() });
+    const otherRun = await runSpecCheck({ packages: handedPackages });
 
     expect(run.crateList).toBeNull();
     expect(run.logEntries).toEqual(otherRun.logEntries);
@@ -808,12 +780,7 @@ describe('runPlatformCheck that is handed entries', () =>
     },
     {
       reason: 'hash-mismatch',
-      assignment: changeTextEntry((entry) =>
-      {
-        const files = new Map(entry.files).set(getSpecArtifactUrl('core_text.rti'), Buffer.from('other bytes'));
-
-        return { ...entry, files: files };
-      }),
+      assignment: changeTextEntry((entry) => putSpecArtifact(entry, 'core_text.rti', Buffer.from('other bytes'))),
     },
     {
       reason: 'unreadable',
@@ -991,7 +958,7 @@ describe('runPlatformCheck that is handed entries', () =>
   it('saves the same entry of its own as a run without handed ones', async () =>
   {
     const run = await runHandedSpecCheck({ savesArtifacts: true });
-    const otherRun = await runSpecCheck({ packages: buildHandedPackages(), savesArtifacts: true });
+    const otherRun = await runSpecCheck({ packages: handedPackages, savesArtifacts: true });
 
     expect(listBuiltCrateNames(run)).toHaveLength(2);
     expect(listSavedPaths(run)).toEqual(listSavedPaths(otherRun));
@@ -1100,12 +1067,7 @@ describe('runPlatformCheck that is handed entries', () =>
   it('names nothing in the log of a private check that leaves entries out', async () =>
   {
     const run = await runPrivateSpecCheck({
-      assignment: changeTextEntry((entry) =>
-      {
-        const files = new Map(entry.files).set(getSpecArtifactUrl('core_text.rti'), Buffer.from('other bytes'));
-
-        return { ...entry, files: files };
-      }),
+      assignment: changeTextEntry((entry) => putSpecArtifact(entry, 'core_text.rti', Buffer.from('other bytes'))),
     });
     const otherRun = await runPrivateSpecCheck({ assignment: {}, canTakeBuiltCrates: { success: true, value: false } });
 

@@ -8,12 +8,13 @@ import type { PackageSource } from './package-source.ts';
 import type { RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
+import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { downloadSignedFile, loadMembersFirst } from '@rattlebell/contract/member-reading';
 import { getPackageScope } from '@rattlebell/contract/names';
 
 import { createRoutePackageSource } from './route-package-source.ts';
-import { DOWNLOAD_FIX, fetchSignedFile, forbidRedirects } from './signed-file.ts';
+import { DOWNLOAD_FIX, fetchSignedFile } from './signed-file.ts';
 
 const loadMemberTarball = async (params: {
   memberClient: RegistryClient;

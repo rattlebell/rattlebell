@@ -7,6 +7,7 @@ import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-
 import type { EntryPlanning, ListedCheck, PlatformCheckRunParams } from './check/listed-check.ts';
 import type { ProverReport } from './prover-job.ts';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { buildPlatformCheckProgramKey, buildPlatformCheckResultKey } from '@rattlebell/contract/checks';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { buildTarballKey } from '@rattlebell/contract/registry-layout';
@@ -14,13 +15,7 @@ import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
 import { saveArtifactEntry } from './artifact-entry/save-artifact-entry.ts';
 import { getArtifactEntryMs, getCheckDeadlines } from './check/deadline.ts';
-import {
-  attemptEntry,
-  bindFetchToSignal,
-  getHardStopDistance,
-  measureStep,
-  NO_ENTRY_TIME_REASON,
-} from './check/listed-check.ts';
+import { attemptEntry, getHardStopDistance, measureStep, NO_ENTRY_TIME_REASON } from './check/listed-check.ts';
 import { decideCheck } from './check/prove-check.ts';
 import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckerHomePaths } from './checker/user.ts';
@@ -137,7 +132,7 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     timeoutSeconds: params.environment.timeoutSeconds,
   });
   const signal = AbortSignal.timeout(Math.max(0, deadlines.hardStopMs - params.now()));
-  const fetchUntilHardStop = bindFetchToSignal(params.fetch, signal);
+  const fetchUntilHardStop = buildEndingFetch(params.fetch, signal);
   const registryClient = createRegistryClient({
     baseUrl: params.environment.registryUrl,
     fetch: fetchUntilHardStop,

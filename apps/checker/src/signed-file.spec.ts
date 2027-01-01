@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { answerBytes, answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { forbidRedirects, loadSignedFile } from './signed-file.ts';
+import { loadSignedFile } from './signed-file.ts';
 
 const SIGNED_PATH = '/made-up-folder/file.bin?signature=made-up-signature';
 
@@ -103,23 +103,5 @@ describe('loadSignedFile', () =>
     });
 
     expect(loaded).toBe('the download came encoded, not with the bytes of the file as they are stored');
-  });
-});
-
-describe('forbidRedirects', () =>
-{
-  it('keeps what else a request says', async () =>
-  {
-    const inits: (RequestInit | undefined)[] = [];
-    const fetchFile = forbidRedirects((_input, init) =>
-    {
-      inits.push(init);
-
-      return Promise.resolve(new Response());
-    });
-
-    await fetchFile('https://files.example.com', { headers: { accept: 'text/plain' }, redirect: 'follow' });
-
-    expect(inits).toEqual([{ headers: { accept: 'text/plain' }, redirect: 'error' }]);
   });
 });

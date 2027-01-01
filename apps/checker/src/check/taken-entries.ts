@@ -8,6 +8,7 @@ import type { ProverJob, ProverReport } from '../prover-job.ts';
 import type { ListedCheck } from './listed-check.ts';
 
 import { loadFreeBytesOfDisk } from '@rattlebell/archive/free-disk';
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { cutText } from '@rattlebell/contract/cut-text';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
@@ -17,7 +18,7 @@ import { leaveAllOut, loadHandedEntries } from '../artifact-entry/load-handed-en
 import { buildCheckerHomePaths } from '../checker/user.ts';
 import { decideBuiltCratesReport } from '../prover-job.ts';
 import { getHandedEntriesMs } from './deadline.ts';
-import { attemptEntry, bindFetchToSignal, getHardStopDistance, measureStep } from './listed-check.ts';
+import { attemptEntry, getHardStopDistance, measureStep } from './listed-check.ts';
 
 // The cause of a discarded proof can list a hundred goals, and the log costs by the byte.
 const DISCARDED_REASON_MAX_LENGTH = 16 * 1024;
@@ -110,7 +111,7 @@ const loadEntriesInBounds = async (params: {
       entriesFolderPath: buildCheckerHomePaths(run.checkerUser.home).entriesFolderPath,
       // The proof needs the other half for what it builds itself.
       roomBytes: Math.floor(freeBytes.value / 2),
-      fetch: bindFetchToSignal(run.fetch, signal),
+      fetch: buildEndingFetch(run.fetch, signal),
       signal: signal,
     });
 
