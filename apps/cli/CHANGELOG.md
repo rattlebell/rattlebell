@@ -32,7 +32,15 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 - divide a package into internal crates below `crates/` (#278)
 
-  The programs and the library of a package can share code that no other package sees, and the platform proves it with the package; see the [docs](https://rattlebell.com/docs/manifest#internal-crates). For now, the registry gives a version with internal crates no [score](https://rattlebell.com/docs/package-scores) and leaves it out of the [index for cargo-rattle](https://rattlebell.com/docs/cargo-index). A `bell` before 0.16.0 cannot build a version whose main crate uses one.
+  The programs and the library of a package can share code that no other package sees, and the platform proves it with the package; see the [docs](https://rattlebell.com/docs/manifest#internal-crates). A `bell` before 0.16.0 cannot build a version whose main crate uses one.
+
+- publish and install private packages (#395)
+
+  `bell publish --private` publishes a package with a scope for the members of that scope alone. Private packages are a beta by invitation: the registry switches them on for a scope. After `bell login`, a member installs one like any other package, and a job in CI takes a read token in `RATTLEBELL_READ_TOKEN`; see the [docs](https://rattlebell.com/docs/publishing#private-packages). Once `bell` stores something of a private package, it closes [the store](https://rattlebell.com/docs/installing#the-store) to the other users of the machine.
+
+- install the fix of a security advisory without the minimum release age (#396)
+
+  Where a security advisory reaches the version `bell` would keep or take, `bell` now takes the nearest newer version none reaches, even one younger than `minimumReleaseAgeHours`. This holds in every command that chooses versions, such as `bell update`, `bell audit --fix`, `bell x`, and a `bell install` without a lockfile. An install from a lockfile moves nothing. The output names each version that skipped the age, and `--json` lists it in `youngFixes`. No option turns this off: to decide on each new version yourself, commit `rattlebell.lock` and install with `--frozen-lockfile`; see the [docs](https://rattlebell.com/docs/dependencies#the-fix-of-a-security-advisory).
 
 - count the downloads of CI apart from the others (#380)
 
