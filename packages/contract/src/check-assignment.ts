@@ -18,7 +18,7 @@ import { sizedIntegritySchema } from './versions.ts';
 // A change an older checker would misread takes the next number. A new field does not, since the parse drops it.
 export const CHECK_ASSIGNMENT_FORMAT_VERSION = 1;
 
-const signedUrlSchema = z.url({ protocol: /^https$/u });
+export const signedUrlSchema = z.url({ protocol: /^https$/u });
 
 const handedEntrySchema = z.object({
   key: artifactEntryKeySchema,

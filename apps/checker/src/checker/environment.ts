@@ -1,6 +1,7 @@
 import type { PackageName, Scope } from '@rattlebell/contract/names';
 
 import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
+import { signedUrlSchema } from '@rattlebell/contract/check-assignment';
 import { platformCheckResultFolderSchema } from '@rattlebell/contract/checks';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
 import { getPackageScope, packageNameSchema } from '@rattlebell/contract/names';
@@ -75,7 +76,7 @@ const checkerEnvironmentSchema = z.object({
   PLATFORM_CHECK_SAVE_ARTIFACTS: z.literal('true').optional(),
   // The signed address of the CheckAssignment of this run. Whoever holds it can load every file the assignment hands on,
   // so it is kept as the read token is. An empty one is refused, since taking it for none would prove another run.
-  PLATFORM_CHECK_ASSIGNMENT_URL: z.url({ protocol: /^https$/u }).optional(),
+  PLATFORM_CHECK_ASSIGNMENT_URL: signedUrlSchema.optional(),
 }).transform((env, context) =>
 {
   const memberAccess = buildMemberAccess(env.PLATFORM_CHECK_NAME, env.PLATFORM_CHECK_READ_TOKEN ?? null);
