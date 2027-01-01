@@ -1,6 +1,3 @@
-import type { AssumedFunctions } from '@rattlebell/contract/checks';
-import type { InternalCrateName } from '@rattlebell/contract/names';
-
 import type { SampleProjectName, SampleProof, SampleProofNames } from '../built-crates.fixtures.ts';
 import type { BuiltCrate, InstalledProofToolchain } from '../proof-system.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
@@ -13,11 +10,10 @@ import { join } from 'node:path';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { crateNameSchema, internalCrateNameSchema } from '@rattlebell/contract/names';
+import { crateNameSchema } from '@rattlebell/contract/names';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  collectBuiltCrate,
   collectSampleCrate,
   crateTakerPath,
   loadBuiltFile,
@@ -43,11 +39,6 @@ import {
   buildGreetingPackage,
   greetingName,
   greetingPackage,
-  greetingWithForeignFunctionsPackage,
-  greetingWithMacroForeignFunctionPackage,
-  shoutName,
-  shoutPackage,
-  shoutWithForeignFunctionPackage,
 } from './sample-packages.fixtures.ts';
 import { buildSpecHost, createSampleRun } from './sample-runs.fixtures.ts';
 import { getToolFolders, getToolPlaces, joinToolPath } from './tool-places.ts';
@@ -103,7 +94,6 @@ const takeBuiltCrate = async (params: {
   }
 
   const orders = buildTakeOrders({
-    toolProject: toolProject,
     toolPath: joinToolPath(places.toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME),
     builtCratesFolderPath: places.folders.builtCratesFolderPath,
     builtCrates: [params.builtCrate],
@@ -345,149 +335,4 @@ describe.runIf(releaseFolderPath !== undefined)('take-crates.py with a release',
       });
     },
   );
-});
-
-type AssumingCase = {
-  title: string;
-  greetingPackage: SamplePackage;
-  // The crates of it that a package above it reaches.
-  internalCrateNames: InternalCrateName[];
-  // What the proof of acme__greeting alone names, as an entry of that package holds it.
-  ownAssumed: AssumedFunctions;
-  // What a proof of a package above it names of it.
-  assumedAbove: AssumedFunctions;
-};
-
-const assumingCases: AssumingCase[] = [
-  {
-    title: 'functions of another language in two packages, an internal crate, and crates no package above reaches',
-    greetingPackage: greetingWithForeignFunctionsPackage,
-    internalCrateNames: [internalCrateNameSchema.parse('acme__greeting___tone')],
-    ownAssumed: {
-      functionNames: [
-        'acme__greeting::getppid',
-        'acme__greeting___spare::geteuid',
-        'acme__greeting___tone::getuid',
-        'serve::getgid',
-      ],
-      isComplete: true,
-    },
-    assumedAbove: { functionNames: ['acme__greeting::getppid', 'acme__greeting___tone::getuid'], isComplete: true },
-  },
-  {
-    title: 'a function that a macro writes, so no list of it is whole',
-    greetingPackage: greetingWithMacroForeignFunctionPackage,
-    internalCrateNames: [],
-    ownAssumed: { functionNames: ['acme__greeting::getppid'], isComplete: false },
-    assumedAbove: { functionNames: ['acme__greeting::getppid'], isComplete: false },
-  },
-];
-
-// The names as a set, since a function that only the scan of the tool sees may stand at another place.
-const sortAssumed = (assumed: AssumedFunctions): AssumedFunctions =>
-{
-  return { ...assumed, functionNames: assumed.functionNames.toSorted() };
-};
-
-const listAssumed = (proof: SampleProof): Record<string, AssumedFunctions | null> =>
-{
-  return Object.fromEntries(proof.outcome.crates.map(({ name, answer }) =>
-  {
-    return [name, answer.state === 'accepted' ? sortAssumed(answer.cause.assumed) : null];
-  }));
-};
-
-const listProgramIntegrities = (proof: SampleProof): Record<string, string> =>
-{
-  return Object.fromEntries(proof.outcome.programs.map((program) => [program.name, program.integrity]));
-};
-
-describe.runIf(releaseFolderPath !== undefined)('proveProject with a release, over the crates of accepted proofs', () =>
-{
-  let toolchain: InstalledProofToolchain;
-
-  beforeAll(async () =>
-  {
-    ({ toolchain } = await loadReleaseToolchain());
-  });
-
-  const prove = async (packages: SamplePackage[], builtCrates: BuiltCrate[] = []): Promise<SampleProof> =>
-  {
-    return proveSamplePackages({
-      folderPath: await createTemporaryFolder(),
-      packages: packages,
-      toolchain: toolchain,
-      builtCrates: builtCrates,
-    });
-  };
-
-  for (const assumingCase of assumingCases)
-  {
-    it(`names ${assumingCase.title}, at two levels as the full proofs do`, {
-      timeout: SAMPLE_PROOFS_TIMEOUT_MS,
-    }, async () =>
-    {
-      const greeting = assumingCase.greetingPackage;
-      const greetingProof = await prove([greeting]);
-
-      expect(listAssumed(greetingProof)).toEqual({ [greetingName]: assumingCase.ownAssumed });
-
-      const greetingCrates = [
-        ...await Promise.all(assumingCase.internalCrateNames.map((internalCrateName) =>
-        {
-          return collectBuiltCrate({
-            manifest: greeting.manifest,
-            internalCrateName: internalCrateName,
-            proofs: [greetingProof],
-          });
-        })),
-        await collectBuiltCrate({ manifest: greeting.manifest, proofs: [greetingProof] }),
-      ];
-      const shoutAssumed = {
-        functionNames: [...assumingCase.assumedAbove.functionNames, 'acme__shout::getpid'],
-        isComplete: assumingCase.assumedAbove.isComplete,
-      };
-      const shoutPackages = [greeting, shoutWithForeignFunctionPackage];
-      const fullShoutProof = await prove(shoutPackages);
-      const shoutProof = await prove(shoutPackages, greetingCrates);
-
-      expect(listAssumed(fullShoutProof)).toEqual({
-        [greetingName]: assumingCase.assumedAbove,
-        [shoutName]: shoutAssumed,
-      });
-      expect(listAssumed(shoutProof)).toEqual(listAssumed(fullShoutProof));
-
-      const shoutCrate = await collectBuiltCrate({
-        manifest: shoutWithForeignFunctionPackage.manifest,
-        proofs: [shoutProof],
-      });
-      const appPackages = [...shoutPackages, appPackage];
-      const fullAppProof = await prove(appPackages);
-      const appProof = await prove(appPackages, [...greetingCrates, shoutCrate]);
-
-      expect(listAssumed(fullAppProof)).toEqual({
-        [greetingName]: assumingCase.assumedAbove,
-        [shoutName]: shoutAssumed,
-        [appName]: shoutAssumed,
-      });
-      expect(listAssumed(appProof)).toEqual(listAssumed(fullAppProof));
-      expect(Object.keys(listProgramIntegrities(appProof))).toEqual(['app']);
-      expect(listProgramIntegrities(appProof)).toEqual(listProgramIntegrities(fullAppProof));
-    });
-  }
-
-  it('names a list that may lack some where that of a taken package may', { timeout: TAKING_TIMEOUT_MS }, async () =>
-  {
-    const greetingProof = await prove([greetingPackage]);
-    const builtCrate = await collectBuiltCrate({ manifest: greetingPackage.manifest, proofs: [greetingProof] });
-
-    expect(builtCrate.assumed).toEqual({ functionNames: [], isComplete: true });
-
-    const proof = await prove([greetingPackage, shoutPackage], [
-      { ...builtCrate, assumed: { functionNames: [], isComplete: false } },
-    ]);
-    const assumed = { functionNames: [], isComplete: false };
-
-    expect(listAssumed(proof)).toEqual({ [greetingName]: assumed, [shoutName]: assumed });
-  });
 });

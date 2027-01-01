@@ -54,6 +54,7 @@ import {
   rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import { getPlatformTierRank, orderCandidates, orderMoves } from '@rattlebell/resolver/range-judgment';
 import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
@@ -74,7 +75,7 @@ import {
 import type { ReadAhead } from './read-ahead.ts';
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 
-import { collectReachableNames, findLockedVersion } from '../lib/locked-packages.ts';
+import { findLockedVersion } from '../lib/locked-packages.ts';
 import { loadDocuments } from './load-documents.ts';
 import { createReadAhead } from './read-ahead.ts';
 import {

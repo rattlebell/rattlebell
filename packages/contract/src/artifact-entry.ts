@@ -168,7 +168,7 @@ const artifactSchema = z.object({
 
 export type Artifact = z.infer<typeof artifactSchema>;
 
-export const sumSizeBytes = (artifacts: Artifact[], form: 'plain' | 'packed'): number =>
+export const sumSizeBytes = (artifacts: Pick<Artifact, 'plain' | 'packed'>[], form: 'plain' | 'packed'): number =>
 {
   return artifacts.reduce((sum, artifact) => sum + artifact[form].sizeBytes, 0);
 };

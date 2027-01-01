@@ -17,6 +17,7 @@ import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
+import { createDeadlineFetch } from '@rattlebell/contract/bound-fetch';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import {
   buildBytesAnswer,
@@ -25,7 +26,6 @@ import {
   UNREACHABLE_ANSWER,
 } from '@rattlebell/contract/client.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
 import { compilerArchiveKinds } from '@rattlebell/contract/listed-toolchains';
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { buildCompilerArchivePath, buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';

@@ -38,12 +38,17 @@ export const buildStreamIntegrityHasher = (): StreamIntegrityHasher =>
   };
 };
 
-export const computeIntegrity = (bytes: Uint8Array): Integrity =>
+export const computeSizedIntegrity = (bytes: Uint8Array): SizedIntegrity =>
 {
   const hasher = buildStreamIntegrityHasher();
   hasher.update(bytes);
 
-  return hasher.finish().integrity;
+  return hasher.finish();
+};
+
+export const computeIntegrity = (bytes: Uint8Array): Integrity =>
+{
+  return computeSizedIntegrity(bytes).integrity;
 };
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [name: string]: JsonValue; };

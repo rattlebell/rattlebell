@@ -8,6 +8,7 @@ import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
 import type { LookupAnswer, PackageLookup } from '../core/lookup-plan.ts';
 
+import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { findPinnedToolchain } from '@rattlebell/contract/listed-toolchains';
@@ -108,7 +109,7 @@ export const createRegistryLookups = (params: {
   const client = createRegistryClient({
     baseUrl: params.registryOrigin,
     // A redirect would carry the name of a package to another host.
-    fetch: (input, init) => params.fetch(input, { ...init, redirect: 'error' }),
+    fetch: forbidRedirects(params.fetch),
     token: null,
   });
   const loadDocument = createCachedLoad<PackageName, PackageDocument>(params, (name) =>

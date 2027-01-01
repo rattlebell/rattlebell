@@ -124,7 +124,6 @@ describe('proveJob', () =>
     version: textVersion,
     folderPath: '/given/core_text',
     files: { 'core_text.rti': { integrity: specIntegrities.compilerIntegrity, sizeBytes: 12 } },
-    assumed: { functionNames: ['core_text::getpid'], isComplete: true },
   };
 
   it('hands over the built crates of the job, and answers what the proof system does', async () =>

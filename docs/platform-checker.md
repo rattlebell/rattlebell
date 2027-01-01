@@ -32,7 +32,7 @@ Without both, a check asks the registry for its run and proves every crate itsel
 An assignment holds:
 
 - **The run.** It names the package, the version, the compiler, and the exact version of every package below. The checker takes it in place of the one the registry lists, and does not ask the registry for that one.
-- **The artifact entries of packages below the version**, each [stored by an earlier accepted check](#the-files-of-a-proof). An entry comes with its key, the size, the SHA-256, and a signed address of its document, a signed address of each packed file, and the functions of other languages that the accepted answer named. A package without an entry is absent.
+- **The artifact entries of packages below the version**, each [stored by an earlier accepted check](#the-files-of-a-proof). An entry comes with its key, the size, the SHA-256, and a signed address of its document, and a signed address of each packed file. A package without an entry is absent.
 
 The checker loads the assignment without a credential, follows no redirect, and reads at most 32 MiB. It compares the bytes with the integrity before it parses them. Where the assignment cannot be loaded, is too large, is not the one of the integrity, is malformed, or is of another version, another compiler, or a check that does not run, the check ends as `undecided`. The reason holds no address. The checker does not ask the registry for the run instead, since that could be another one by then.
 
@@ -193,7 +193,7 @@ The process of the proof unpacks the files into its work folder, as `checker`. I
 
 `cargo-rattle` then proves the other crates, and ends with its verdict of the whole program. Every check makes that verdict over all crates together, those it took among them, and it refuses files that do not fit one another. The check of the version stores [its own files](#the-files-of-a-proof) as without entries.
 
-The answer names the functions of other languages of the taken packages too, as their accepted answers named them. It says that there may be more where one of those answers did.
+The answer names the functions of other languages of the taken packages too. The proof lists them from the sources of each crate, as in a check without entries.
 
 ### Which answer stands
 

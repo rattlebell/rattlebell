@@ -7,6 +7,7 @@ import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-
 import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { computeArtifactEntryKey } from '@rattlebell/proof-system/artifact-entry-key';
+import { listReachedCrateNames } from '@rattlebell/proof-system/crate/graph';
 
 // What a check takes of the artifact entries it is handed. The plan is what the runner knows itself; the handed entry and
 // its document only ever agree with it or not.
@@ -46,24 +47,6 @@ const isDocumentPlanned = (document: ArtifactEntry, plan: ArtifactEntryPlan): bo
   return document.key === plan.key && computedKey.success && computedKey.value === plan.key;
 };
 
-// The main crate of the package and each internal one it reaches. The project of a check has no other one of a package
-// below the version. buildCrateClosures needs each crate after those it uses, and no key holds a list to that order.
-const listReachedCrateNames = ({ inputs }: ArtifactEntryPlan): CrateName[] =>
-{
-  const reachedNames = new Set<CrateName>([inputs.name]);
-
-  // The loop visits each name added on the way too.
-  for (const name of reachedNames)
-  {
-    for (const usedName of inputs.crates.find((crate) => crate.name === name)?.dependencyNames ?? [])
-    {
-      reachedNames.add(usedName);
-    }
-  }
-
-  return inputs.crates.map((crate) => crate.name).filter((name) => reachedNames.has(name));
-};
-
 // Each crate the proof takes of a planned entry, with every file it needs of it, or why it takes none. Every name comes
 // from the plan, and the document only says the hashes and the sizes.
 export const selectTakenCrates = (params: {
@@ -79,7 +62,7 @@ export const selectTakenCrates = (params: {
 
   const crates: TakenCrate[] = [];
 
-  for (const crateName of listReachedCrateNames(params.plan))
+  for (const crateName of listReachedCrateNames<CrateName>(params.plan.inputs.crates, params.plan.inputs.name))
   {
     const artifacts: TakenArtifact[] = [];
 

@@ -1,5 +1,4 @@
-import type { AssumedFunctions } from '@rattlebell/contract/checks';
-import type { InternalCrateName, PackageName } from '@rattlebell/contract/names';
+import type { InternalCrateName } from '@rattlebell/contract/names';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
@@ -9,7 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildPackedArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { tolerateSystemCodes } from '@rattlebell/contract/system-call';
@@ -98,16 +97,14 @@ const startWithoutModule: StartTool = (tool) =>
   });
 };
 
-// What a built crate is collected from.
-type CollectedProof = {
-  outcome: Pick<ProofOutcome, 'crates'>;
-  madeCratesFolderPath: string;
-};
-
-export type SampleProof = CollectedProof & {
+export type SampleProof = {
   outcome: ProofOutcome;
+  madeCratesFolderPath: string;
   project: ProofProject;
 };
+
+// What a built crate is collected from.
+type CollectedProof = Pick<SampleProof, 'madeCratesFolderPath'>;
 
 // Proves the packages. The tool leaves the files of each crate it reached, whatever it answers.
 export const proveSamplePackages = async (params: {
@@ -192,7 +189,7 @@ export const putBuiltFile = async (params: {
     ...params.builtCrate,
     files: {
       ...params.builtCrate.files,
-      [params.fileName]: { integrity: computeIntegrity(params.bytes), sizeBytes: params.bytes.length },
+      [params.fileName]: computeSizedIntegrity(params.bytes),
     },
   };
 };
@@ -218,17 +215,8 @@ const loadFirstFile = async (filePaths: string[]): Promise<Uint8Array | null> =>
   return null;
 };
 
-// As the accepted answer of the proof names them. A package it did not accept has no such answer, so its list is none
-// that could be whole.
-const getAssumedFunctions = (outcome: Pick<ProofOutcome, 'crates'>, packageName: PackageName): AssumedFunctions =>
-{
-  const answer = outcome.crates.find((crate) => crate.name === packageName)?.answer;
-
-  return answer?.state === 'accepted' ? answer.cause.assumed : { functionNames: [], isComplete: false };
-};
-
 // Packs each file a proof takes of a crate of the package into a new folder, from the first of the proofs that holds it.
-// One that none holds is left out. The first proof says what the package assumes.
+// One that none holds is left out.
 export const collectBuiltCrate = async (params: {
   manifest: Pick<SamplePackage['manifest'], 'name' | 'version'>;
   // The main crate when left out.
@@ -242,7 +230,6 @@ export const collectBuiltCrate = async (params: {
     version: params.manifest.version,
     folderPath: await createTemporaryFolder(),
     files: {},
-    assumed: getAssumedFunctions(params.proofs[0].outcome, params.manifest.name),
   };
 
   for (const fileName of listBuiltFileNames(crateName))

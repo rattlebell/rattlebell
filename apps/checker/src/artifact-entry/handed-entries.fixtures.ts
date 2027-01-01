@@ -186,7 +186,6 @@ export const buildSpecHandedEntry = (
       key: plan.key,
       document: { ...buildSizedIntegrity(document), url: documentUrl },
       artifactUrls: artifactUrls,
-      assumed: { functionNames: [`${plan.inputs.name}::getpid`], isComplete: true },
     },
     files: files,
   };

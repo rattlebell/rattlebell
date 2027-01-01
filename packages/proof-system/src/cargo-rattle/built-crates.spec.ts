@@ -1,12 +1,11 @@
-import type { BuiltCrate, ProofProject } from '../proof-system.ts';
-import type { TakeOrders } from './built-crates.ts';
+import type { BuiltCrate } from '../proof-system.ts';
 
 import { crateNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, sizedIntegritySchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { buildTakeOrders, findBuiltFolderFault, findNamedCrateFault, listBuiltFileNames } from './built-crates.ts';
-import { buildSpecBuiltCrate, specProject, specProjectWithInternalCrates } from './spec-project.fixtures.ts';
+import { buildSpecBuiltCrate, specProjectWithInternalCrates } from './spec-project.fixtures.ts';
 import { toolPathSchema } from './tool-places.ts';
 import { buildProofToolProject } from './tool-project.ts';
 
@@ -130,26 +129,6 @@ describe('findBuiltFolderFault', () =>
 
 describe('buildTakeOrders', () =>
 {
-  const buildSpecOrders = (project: ProofProject, builtCrates: BuiltCrate[]): TakeOrders =>
-  {
-    return buildTakeOrders({
-      toolProject: buildProofToolProject(project),
-      toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
-      builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
-      builtCrates: builtCrates,
-    });
-  };
-
-  const buildAssumingCrate = (name: string, functionNames: string[], isComplete = true): BuiltCrate =>
-  {
-    return { ...buildSpecBuiltCrate(name), assumed: { functionNames: functionNames, isComplete: isComplete } };
-  };
-
-  const listOrderedFunctionNames = (orders: TakeOrders): Record<string, string[]> =>
-  {
-    return Object.fromEntries(Object.entries(orders.crates).map(([name, order]) => [name, order.foreignFunctionNames]));
-  };
-
   it('names the tool and the folder by their paths, and each file by its SHA-256 in hex', () =>
   {
     const builtCrate: BuiltCrate = {
@@ -162,11 +141,13 @@ describe('buildTakeOrders', () =>
       },
     };
 
-    expect(buildSpecOrders(specProjectWithInternalCrates, [builtCrate, {
-      ...builtCrate,
-      name: crateNameSchema.parse('acme__base___table'),
-      files: {},
-    }])).toEqual({
+    const orders = buildTakeOrders({
+      toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
+      builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
+      builtCrates: [builtCrate, { ...builtCrate, name: crateNameSchema.parse('acme__base___table'), files: {} }],
+    });
+
+    expect(orders).toEqual({
       tool: {
         path: '/in/toolchain/cargo_rattle.py',
         sha256: '73835178f037fc770c660836255be2e845b24304e836b56ac6be06e7fb483285',
@@ -175,75 +156,9 @@ describe('buildTakeOrders', () =>
       crates: {
         acme__base: {
           files: { 'acme__base.rti': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' },
-          foreignFunctionNames: [],
-          isForeignListWhole: true,
         },
-        acme__base___table: { files: {}, foreignFunctionNames: [], isForeignListWhole: true },
+        acme__base___table: { files: {} },
       },
-    });
-  });
-
-  // The project has table of acme__base, and not extra, which no package above it reaches.
-  const baseFunctionNames = [
-    'acme__base::getppid',
-    'acme__base___table::getuid',
-    'std::exit',
-    'acme__base::signals::kill',
-    'acme__base___extra::geteuid',
-    'serve::getgid',
-    'program::getegid',
-  ];
-
-  it('gives each crate its own functions, the main one those of the library too, and none of a crate the project lacks', () =>
-  {
-    const orders = buildSpecOrders(specProjectWithInternalCrates, [
-      buildAssumingCrate('acme__base___table', baseFunctionNames),
-      buildAssumingCrate('acme__base', baseFunctionNames),
-    ]);
-
-    expect(listOrderedFunctionNames(orders)).toEqual({
-      acme__base___table: ['acme__base___table::getuid'],
-      acme__base: ['acme__base::getppid', 'std::exit', 'acme__base::signals::kill'],
-    });
-  });
-
-  it('gives an internal crate the functions of the library where the proof makes the main one', () =>
-  {
-    const orders = buildSpecOrders(specProjectWithInternalCrates, [
-      buildAssumingCrate('acme__base___table', baseFunctionNames),
-    ]);
-
-    expect(listOrderedFunctionNames(orders)).toEqual({
-      acme__base___table: ['acme__base___table::getuid', 'std::exit'],
-    });
-  });
-
-  it('leaves a function of another package to the crate of that one, whether the proof takes or makes it', () =>
-  {
-    const middleCrate = buildAssumingCrate('acme__middle', ['acme__base::getppid', 'acme__middle::getuid']);
-
-    expect(listOrderedFunctionNames(buildSpecOrders(specProject, [middleCrate]))).toEqual({
-      acme__middle: ['acme__middle::getuid'],
-    });
-    expect(listOrderedFunctionNames(buildSpecOrders(specProject, [
-      buildAssumingCrate('acme__base', ['acme__base::getppid']),
-      middleCrate,
-    ]))).toEqual({
-      acme__base: ['acme__base::getppid'],
-      acme__middle: ['acme__middle::getuid'],
-    });
-  });
-
-  it('says that the list of a crate is not whole where that of its package is not, and of no other one', () =>
-  {
-    const { crates } = buildSpecOrders(specProject, [
-      buildAssumingCrate('acme__base', ['acme__base::getppid'], false),
-      buildAssumingCrate('acme__middle', []),
-    ]);
-
-    expect(crates).toMatchObject({
-      acme__base: { foreignFunctionNames: ['acme__base::getppid'], isForeignListWhole: false },
-      acme__middle: { foreignFunctionNames: [], isForeignListWhole: true },
     });
   });
 });

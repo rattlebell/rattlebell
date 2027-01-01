@@ -10,6 +10,7 @@ import type { IsVersionHidden } from '@rattlebell/resolver/version-refusals';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { listAdvisoriesLeftBehind, listCountingCombinations } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 import { getOrBuildValue } from '@rattlebell/resolver/get-or-build-value';
 import { listAgreeingCombinations, listContradictedVersions, listRequesterNames } from '@rattlebell/resolver/search';
 import { findListedVersion, isVersionWaived } from '@rattlebell/resolver/version-refusals';
@@ -18,7 +19,7 @@ import type { AffectedVersion } from '../locked-versions.ts';
 import type { Resolution } from '../resolve.ts';
 import type { ReviewedPackage } from './contract-review.ts';
 
-import { collectReachableNames, findLockedVersion, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
+import { findLockedVersion, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 import { listVersionsBetween } from '../../lib/versions-between.ts';
 import { buildLockedGraph } from '../locked-versions.ts';
 import { listExcludingRequirements } from '../resolution-errors.ts';

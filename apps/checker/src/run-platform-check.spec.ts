@@ -727,7 +727,6 @@ describe('runPlatformCheck that is handed entries', () =>
       expect(Object.keys(crate.files).toSorted()).toEqual(fileNames.toSorted());
       expect(spooledFiles.map((file) => [basename(file.path), zstdDecompressSync(file.bytes).toString()]).toSorted())
         .toEqual(Object.entries(texts ?? {}).map(([kind, text]) => [`${crate.name}.${kind}.zst`, text]).toSorted());
-      expect(crate.assumed).toEqual({ functionNames: [`${crate.name}::getpid`], isComplete: true });
     }
 
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);

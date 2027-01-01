@@ -3,11 +3,10 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { CombinedVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
 import type { PackageChangeMoved } from '../../lib/locked-packages.ts';
 import type { SearchedChange } from './search.ts';
-
-import { collectReachableNames } from '../../lib/locked-packages.ts';
 
 // The version of every package of a change at one step, by the name of the package.
 export type StepVersions = Map<PackageName, Version>;

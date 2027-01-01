@@ -12,6 +12,7 @@ import type { ToolCrate, ToolProject } from './tool-project.ts';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream';
 
 import { createArchiveDecompressor } from '@rattlebell/archive/decompress';
 import { computeIntegrity, computeJsonIntegrity } from '@rattlebell/archive/integrity';
@@ -330,7 +331,7 @@ const attemptBuiltCratesWrite = async (
 
 // Fails with the code integrity-mismatch where the file unpacks to other bytes or to more of them, and with another one
 // where it cannot be read or unpacked.
-const unpackVerifiedFile = async (params: {
+const unpackVerifiedFile = (params: {
   packedFilePath: string;
   // A path where no file stands yet.
   filePath: string;
@@ -338,31 +339,14 @@ const unpackVerifiedFile = async (params: {
   fileText: string;
 }): Promise<BellResult<null>> =>
 {
-  const source = createReadStream(params.packedFilePath);
-  const decompressor = createArchiveDecompressor('zstd');
-
-  // pipe forwards no error, and a decompressor whose source failed would wait for its end for ever.
-  source.on('error', (error) =>
-  {
-    decompressor.destroy(error);
+  return spoolVerifiedFile({
+    // An error of either stream ends the read of the unpacked one, which reports it, so the callback has none left.
+    stream: pipeline(createReadStream(params.packedFilePath), createArchiveDecompressor('zstd'), () => null),
+    filePath: params.filePath,
+    expectedIntegrity: params.expected.integrity,
+    expectedSizeBytes: params.expected.sizeBytes,
+    fileText: params.fileText,
   });
-
-  try
-  {
-    return await spoolVerifiedFile({
-      stream: source.pipe(decompressor),
-      filePath: params.filePath,
-      expectedIntegrity: params.expected.integrity,
-      expectedSizeBytes: params.expected.sizeBytes,
-      fileText: params.fileText,
-    });
-  }
-  finally
-  {
-    // The source first, so nothing writes into the destroyed decompressor.
-    source.destroy();
-    decompressor.destroy();
-  }
 };
 
 const unpackBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Promise<BellResult<null>> =>
