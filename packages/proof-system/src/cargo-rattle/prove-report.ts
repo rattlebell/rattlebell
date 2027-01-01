@@ -26,7 +26,7 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
-import { findAnsweringPackageName, findPackagePath, findSourcePlace } from './tool-project.ts';
+import { findAnsweringPackageName, findPackagePath, findSourcePlace, getDeclaringCrateName } from './tool-project.ts';
 
 const toPastePurpose = (toolPurpose: string): ProofPaste['purpose'] =>
 {
@@ -295,9 +295,8 @@ const findForeignCallPackageName = (params: {
 }): PackageName =>
 {
   const userName = foreignUserPattern.exec(params.line.rendered)?.[1];
-  const declaringName = params.functionName.split('::')[0];
 
-  for (const toolCrateName of [userName, declaringName])
+  for (const toolCrateName of [userName, getDeclaringCrateName(params.functionName)])
   {
     const packageName = toolCrateName === undefined
       ? null

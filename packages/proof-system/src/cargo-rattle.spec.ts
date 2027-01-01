@@ -19,6 +19,7 @@ import type {
 
 import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
@@ -381,7 +382,6 @@ describe('proveProject with built crates', () =>
       value: {
         crates: [{ name: 'acme__greeting', answer: provedAnswer }, { name: 'acme__shout', answer: provedAnswer }],
         proofInputDigest: null,
-        takenCrates: [{ name: 'acme__greeting', version: '1.2.0' }],
       },
     });
   });
@@ -408,63 +408,90 @@ describe('proveProject with built crates', () =>
     expect(JSON.parse(ordersText)).toMatchObject({
       tool: { path: '/in/toolchain/cargo_rattle.py' },
       builtCratesFolderPath: '/in/work/built',
-      crates: { acme__greeting: { 'acme__greeting.rti': expect.any(String) as unknown } },
+      crates: { acme__greeting: { files: { 'acme__greeting.rti': expect.any(String) as unknown } } },
     });
   });
-
-  const NO_CRATE_TAKEN_LINE =
-    'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
 
   it.each<{
     title: string;
     // Of cargo_rattle.py; null for a toolchain without the file.
     toolText: string | null;
     crateTakerPath: string | null;
-    listBuiltCrates: () => Promise<BuiltCrate[] | undefined>;
-    lines: string[];
+    cause: string;
   }>([
     {
       title: 'the tool is not the one that takes built crates',
       toolText: 'another tool',
       crateTakerPath: CRATE_TAKER_PATH,
-      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
-      lines: [NO_CRATE_TAKEN_LINE],
+      cause: 'the tool of this toolchain takes none',
     },
     {
       title: 'the toolchain lacks the file of the tool',
       toolText: null,
       crateTakerPath: CRATE_TAKER_PATH,
-      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
-      lines: [NO_CRATE_TAKEN_LINE],
+      cause: 'the tool of this toolchain takes none',
     },
     {
       title: 'the host has no program that takes them',
       toolText: '',
       crateTakerPath: null,
-      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
-      lines: [NO_CRATE_TAKEN_LINE],
+      cause: 'no program has the tool take them here',
     },
-    {
-      title: 'the run names no built crates',
-      toolText: '',
-      crateTakerPath: CRATE_TAKER_PATH,
-      listBuiltCrates: () => Promise.resolve(undefined),
-      lines: [],
-    },
-    {
-      title: 'the list of built crates is empty',
-      toolText: '',
-      crateTakerPath: CRATE_TAKER_PATH,
-      listBuiltCrates: () => Promise.resolve([]),
-      lines: [],
-    },
-  ])('starts the tool itself and takes nothing where $title', async (testCase) =>
+  ])('fails before it lays the project down where $title', async (testCase) =>
   {
     const run = await createTakingRun();
     const toolPath = join(run.toolchain.folderPath, 'cargo_rattle.py');
+    const host = buildSpecHost({
+      pythonPath: PYTHON_PATH,
+      crateTakerPath: testCase.crateTakerPath,
+      startTool: refuseToStart,
+    });
+
+    await (testCase.toolText === null ? rm(toolPath) : writeFile(toolPath, testCase.toolText));
+
+    const result = await createCargoRattle(host).proveProject({
+      ...run,
+      builtCrates: [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message:
+          `cargo-rattle prove failed for a cause outside the sources of the project: crates were handed over as built, and ${testCase.cause}`,
+      },
+    });
+    await expect(readdir(run.workFolderPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('answers sources that are refused before the tool starts as a run without built crates', async () =>
+  {
+    const run = await createSpecRun([greetingPackage, { ...shoutPackage, files: {} }]);
+
+    await writeFile(join(run.toolchain.folderPath, 'cargo_rattle.py'), '');
+
+    const builtCrate = await createSpecBuiltCrate('acme__greeting', '1.2.0');
+    const proofSystem = createSpecProofSystem(refuseToStart);
+    const result = await proofSystem.proveProject({ ...run, builtCrates: [builtCrate] });
+
+    expect(result).toEqual(await proofSystem.proveProject(run));
+    expect(getAnswers(result).map((answer) => answer.state)).toEqual(['undecided', 'refused']);
+  });
+
+  it.each<{
+    title: string;
+    crateTakerPath: string | null;
+    builtCrates: BuiltCrate[] | undefined;
+  }>([
+    { title: 'names no built crates', crateTakerPath: CRATE_TAKER_PATH, builtCrates: undefined },
+    { title: 'names an empty list of them', crateTakerPath: CRATE_TAKER_PATH, builtCrates: [] },
+    { title: 'names an empty list on a host that takes none', crateTakerPath: null, builtCrates: [] },
+  ])('starts the tool itself and takes nothing for a run that $title', async (testCase) =>
+  {
+    const run = await createTakingRun();
     const replayed = await replayRecordedRun('library-proved');
     const commands: string[][] = [];
-    const lines: string[] = [];
     const host = buildSpecHost({
       pythonPath: PYTHON_PATH,
       crateTakerPath: testCase.crateTakerPath,
@@ -476,19 +503,7 @@ describe('proveProject with built crates', () =>
       },
     });
 
-    await (testCase.toolText === null ? rm(toolPath) : writeFile(toolPath, testCase.toolText));
-
-    const result = await createCargoRattle(host).proveProject({
-      ...run,
-      builtCrates: await testCase.listBuiltCrates(),
-      reportLine: (line, isRoutine) =>
-      {
-        if (!isRoutine)
-        {
-          lines.push(line);
-        }
-      },
-    });
+    const result = await createCargoRattle(host).proveProject({ ...run, builtCrates: testCase.builtCrates });
 
     expect(commands).toEqual([[
       PYTHON_PATH,
@@ -505,14 +520,12 @@ describe('proveProject with built crates', () =>
       '--target-dir',
       `${run.workFolderPath}/target`,
     ]]);
-    expect(lines).toEqual(testCase.lines);
     expect(await readdir(run.workFolderPath)).not.toContain('built');
     expect(result).toMatchObject({
       success: true,
       value: {
         crates: [{ answer: provedAnswer }, { answer: provedAnswer }],
         proofInputDigest: expect.any(String) as unknown,
-        takenCrates: [],
       },
     });
   });
@@ -535,17 +548,27 @@ describe('proveProject with built crates', () =>
     {
       title: 'a crate lacks a file',
       versionText: '1.2.0',
-      changeFolder: (folderPath) => rm(join(folderPath, 'acme__greeting.rti')),
+      changeFolder: (folderPath) => rm(join(folderPath, 'acme__greeting.rti.zst')),
       code: 'build-failed',
       message:
-        'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__greeting lacks the file acme__greeting.rti',
+        'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__greeting lacks the file acme__greeting.rti.zst',
     },
     {
-      title: 'a file has other bytes than its integrity names',
+      title: 'a file unpacks to other bytes than its integrity names',
       versionText: '1.2.0',
-      changeFolder: (folderPath) => writeFile(join(folderPath, 'acme__greeting.rti'), 'other bytes'),
+      changeFolder: (folderPath) =>
+      {
+        return writeFile(join(folderPath, 'acme__greeting.rti.zst'), zstdCompressSync('other bytes'));
+      },
       code: 'integrity-mismatch',
-      message: 'rattlebell got the file acme__greeting.rti of the built crate acme__greeting with the integrity ',
+      message: 'rattlebell got 11 bytes of the file acme__greeting.rti of the built crate acme__greeting, but ',
+    },
+    {
+      title: 'a file is not packed',
+      versionText: '1.2.0',
+      changeFolder: (folderPath) => writeFile(join(folderPath, 'acme__greeting.rti.zst'), 'other bytes'),
+      code: 'internal',
+      message: 'Reading the file acme__greeting.rti of the built crate acme__greeting failed: ',
     },
   ])('fails before it starts the tool where $title', async (testCase) =>
   {

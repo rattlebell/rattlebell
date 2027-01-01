@@ -1,4 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
 import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
@@ -7,7 +8,7 @@ import type { ProverJob, ProverReport } from './prover-job.ts';
 import { mkdir, readFile, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+import { buildTimedOutAnswer, cutMessage } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
@@ -99,6 +100,12 @@ const collectPrograms = async (params: {
   return programs;
 };
 
+// The files of the built crates are the only ones a proof compares with a hash, so no other fault has the code.
+const findBuiltCrateMismatch = (job: ProverJob, error: BellError): string | null =>
+{
+  return job.builtCrates.length > 0 && error.code === 'integrity-mismatch' ? cutMessage(error.message) : null;
+};
+
 export const proveJob = async (params: {
   job: ProverJob;
   proofSystem: ProjectProver;
@@ -135,7 +142,10 @@ export const proveJob = async (params: {
 
   if (!outcome.success)
   {
-    return buildNoVerdictReport(outcome.error.message);
+    return {
+      ...buildNoVerdictReport(outcome.error.message),
+      builtCrateMismatch: findBuiltCrateMismatch(params.job, outcome.error),
+    };
   }
 
   const rootAnswer = getRootAnswer(params.job, outcome.value.crates);
@@ -156,7 +166,7 @@ export const proveJob = async (params: {
       provedPrograms: outcome.value.programs,
       reportLine: params.reportLine,
     }),
-    takenCrates: outcome.value.takenCrates,
+    builtCrateMismatch: null,
   };
 };
 

@@ -1,7 +1,7 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CrateName, PackageName } from '@rattlebell/contract/names';
-import type { Integrity } from '@rattlebell/contract/versions';
+import type { Integrity, SizedIntegrity } from '@rattlebell/contract/versions';
 
 import type { BuiltCrate, ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate } from '../source-folders.ts';
@@ -13,9 +13,12 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { createArchiveDecompressor } from '@rattlebell/archive/decompress';
 import { computeIntegrity, computeJsonIntegrity } from '@rattlebell/archive/integrity';
 import { spoolVerifiedFile } from '@rattlebell/archive/served-file';
+import { buildPackedArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { collectEachResultConcurrently } from '@rattlebell/contract/errors';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { copyPackageFiles, findSourceFolderFilePaths } from '../package/sources.ts';
@@ -325,7 +328,44 @@ const attemptBuiltCratesWrite = async (
   });
 };
 
-const copyBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Promise<BellResult<null>> =>
+// Fails with the code integrity-mismatch where the file unpacks to other bytes or to more of them, and with another one
+// where it cannot be read or unpacked.
+const unpackVerifiedFile = async (params: {
+  packedFilePath: string;
+  // A path where no file stands yet.
+  filePath: string;
+  expected: SizedIntegrity;
+  fileText: string;
+}): Promise<BellResult<null>> =>
+{
+  const source = createReadStream(params.packedFilePath);
+  const decompressor = createArchiveDecompressor('zstd');
+
+  // pipe forwards no error, and a decompressor whose source failed would wait for its end for ever.
+  source.on('error', (error) =>
+  {
+    decompressor.destroy(error);
+  });
+
+  try
+  {
+    return await spoolVerifiedFile({
+      stream: source.pipe(decompressor),
+      filePath: params.filePath,
+      expectedIntegrity: params.expected.integrity,
+      expectedSizeBytes: params.expected.sizeBytes,
+      fileText: params.fileText,
+    });
+  }
+  finally
+  {
+    // The source first, so nothing writes into the destroyed decompressor.
+    source.destroy();
+    decompressor.destroy();
+  }
+};
+
+const unpackBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Promise<BellResult<null>> =>
 {
   const entries = await attemptRead({
     subject: `the folder of the built crate ${builtCrate.name}`,
@@ -345,10 +385,10 @@ const copyBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Pro
     return { success: false, error: buildBuiltCrateError(folderFault) };
   }
 
-  const copyFolderPath = join(folders.builtCratesFolderPath, builtCrate.name);
+  const unpackedFolderPath = join(folders.builtCratesFolderPath, builtCrate.name);
   const made = await attemptBuiltCratesWrite(folders, async () =>
   {
-    await mkdir(copyFolderPath, { recursive: true });
+    await mkdir(unpackedFolderPath, { recursive: true });
   });
 
   if (!made.success)
@@ -356,41 +396,43 @@ const copyBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Pro
     return made;
   }
 
-  for (const [fileName, integrity] of Object.entries(builtCrate.fileIntegrities))
+  for (const [fileName, file] of Object.entries(builtCrate.files))
   {
-    const copied = await spoolVerifiedFile({
-      stream: createReadStream(join(builtCrate.folderPath, fileName)),
-      filePath: join(copyFolderPath, fileName),
-      expectedIntegrity: integrity,
-      expectedSizeBytes: null,
+    const unpacked = await unpackVerifiedFile({
+      packedFilePath: join(builtCrate.folderPath, buildPackedArtifactFileName(fileName)),
+      filePath: join(unpackedFolderPath, fileName),
+      expected: file,
       fileText: `the file ${fileName} of the built crate ${builtCrate.name}`,
     });
 
-    if (!copied.success)
+    if (!unpacked.success)
     {
-      return copied;
+      return unpacked;
     }
   }
 
   return { success: true, value: null };
 };
 
-// Lays a verified copy of each built crate into the work folder, with the orders beside them. The tool moves the copies,
-// so no run changes the files another one is handed too.
+const BUILT_CRATE_UNPACK_CONCURRENCY = 4;
+
+// Unpacks the verified files of each built crate into the work folder, with the orders beside them. The tool moves the
+// unpacked ones, so no run changes the files another one is handed too.
 export const writeBuiltCrates = async (params: {
   builtCrates: BuiltCrate[];
   orders: TakeOrders;
   folders: ToolFolders;
 }): Promise<BellResult<null>> =>
 {
-  for (const builtCrate of params.builtCrates)
-  {
-    const copied = await copyBuiltCrate(builtCrate, params.folders);
+  const unpacked = await collectEachResultConcurrently({
+    items: params.builtCrates,
+    concurrency: BUILT_CRATE_UNPACK_CONCURRENCY,
+    loadResult: (builtCrate) => unpackBuiltCrate(builtCrate, params.folders),
+  });
 
-    if (!copied.success)
-    {
-      return copied;
-    }
+  if (!unpacked.success)
+  {
+    return unpacked;
   }
 
   return attemptBuiltCratesWrite(params.folders, async () =>

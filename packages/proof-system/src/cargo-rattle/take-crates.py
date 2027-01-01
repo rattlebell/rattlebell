@@ -36,11 +36,11 @@ def load_tool(path, sha256):
 
 # Leaves the files where the steps of the crate would have, and tells the tool that a step made them. So the tool hashes
 # them, and compares that hash again at the end of the run.
-def take_crate(tool, proof, item, built_crates_folder_path, file_hashes):
+def take_crate(tool, proof, item, built_crates_folder_path, order):
     name = item['crate'].name
     crate_folder_path = item['pc'].folder
 
-    for file_name, sha256 in file_hashes.items():
+    for file_name, sha256 in order['files'].items():
         file_path = crate_folder_path / file_name
 
         os.replace(os.path.join(built_crates_folder_path, name, file_name), file_path)
@@ -50,8 +50,12 @@ def take_crate(tool, proof, item, built_crates_folder_path, file_hashes):
         if proof.made.get(str(file_path)) != sha256:
             tool.die(f'{file_name} is not the file that was handed over for the crate {name}')
 
-    # No step lists the foreign functions of the crate, so the tool has to say that its own list may lack some.
-    proof.foreign_unlisted.append(name)
+    # No step lists the foreign functions of the crate, so the orders name what list_foreign of the tool would add here.
+    proof.compiler_foreign += order['foreignFunctionNames']
+
+    if not order['isForeignListWhole']:
+        proof.foreign_unlisted.append(name)
+
     proof.say('Taking', f'{name} from the files of an earlier proof')
     proof.json.emit({'reason': 'crate-taken', 'crate': name})
 
@@ -60,12 +64,12 @@ def replace_prove_crate(tool, orders):
     prove_crate = tool.Prove.prove_crate
 
     def take_or_prove_crate(proof, item):
-        file_hashes = orders['crates'].get(item['crate'].name)
+        order = orders['crates'].get(item['crate'].name)
 
-        if file_hashes is None:
+        if order is None:
             prove_crate(proof, item)
         else:
-            take_crate(tool, proof, item, orders['builtCratesFolderPath'], file_hashes)
+            take_crate(tool, proof, item, orders['builtCratesFolderPath'], order)
 
     tool.Prove.prove_crate = take_or_prove_crate
 

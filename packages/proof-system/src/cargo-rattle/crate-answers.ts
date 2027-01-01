@@ -36,7 +36,12 @@ import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { acceptedFindings, buildRefusedFindings, unknownFindings } from './proof-findings.ts';
 import { listFindingsOfKind } from './prove-report.ts';
-import { findAnsweringPackageName, listPackagePrograms, listUnsupportedSettings } from './tool-project.ts';
+import {
+  findAnsweringPackageName,
+  getDeclaringCrateName,
+  listPackagePrograms,
+  listUnsupportedSettings,
+} from './tool-project.ts';
 
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
 {
@@ -355,7 +360,7 @@ const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAns
     const closure = closures.get(entry.name);
     const assumed = toReportedNames(end.assumed.filter((functionName) =>
     {
-      const declaringName = findAnsweringPackageName(toolProject, functionName.split('::')[0] ?? functionName);
+      const declaringName = findAnsweringPackageName(toolProject, getDeclaringCrateName(functionName));
 
       // A function of a crate outside the project counts for each, since nothing says which one calls it.
       return declaringName === null || closure?.has(declaringName) === true;

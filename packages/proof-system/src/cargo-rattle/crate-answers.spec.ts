@@ -331,15 +331,14 @@ describe('readProofAnswers', () =>
     expect(readSpecAnswers(buildSpecRun(testCase.run))).toEqual([answer, answer, answer]);
   });
 
-  it('accepts each crate of a proof that took the crates it was handed, and says that its assumed functions may lack some', () =>
+  it('accepts each crate of a proof that took the crates it was handed, as one that made each', () =>
   {
     const answer: CheckAnswer = {
       state: 'accepted',
-      cause: { kind: 'proved', assumed: { functionNames: [], isComplete: false } },
+      cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
     };
 
     expect(readSpecAnswers(buildSpecRun({
-      end: { assumed_may_lack: true },
       handedCrateNames: ['acme__base', 'acme__middle'],
       takenCrateNames: ['acme__middle', 'acme__base'],
     }))).toEqual([answer, answer, answer]);

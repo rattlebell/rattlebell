@@ -42,7 +42,6 @@ import type {
   SourcesRejected,
   StrengthOutcome,
   StrengthRun,
-  TakenCrate,
   TestAnswer,
   TestOutcome,
   TestRun,
@@ -384,44 +383,30 @@ export const canTakeBuiltCrates = async (toolchainFolderPath: string): Promise<B
   };
 };
 
-const NO_CRATE_TAKEN_LINE =
-  'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
-
-// The path of the program that has the tool of the toolchain take built crates; null where there is none to take. Where
-// the host names no program or the tool is not the known one, the run reports NO_CRATE_TAKEN_LINE first.
-const findCrateTakerPath = async (params: {
-  host: ToolHost;
-  run: ProofRun;
-  builtCrates: BuiltCrate[];
-}): Promise<BellResult<string | null>> =>
+// The path of the program that has the tool of the toolchain take built crates, for a run that was handed some.
+const loadCrateTakerPath = async (host: ToolHost, run: ProofRun): Promise<BellResult<string>> =>
 {
-  if (params.builtCrates.length === 0)
+  if (host.crateTakerPath === null)
   {
-    return { success: true, value: null };
+    return {
+      success: false,
+      error: buildBuiltCrateError('crates were handed over as built, and no program has the tool take them here'),
+    };
   }
 
-  if (params.host.crateTakerPath === null)
-  {
-    params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
-
-    return { success: true, value: null };
-  }
-
-  const isTaking = await canTakeBuiltCrates(params.run.toolchain.folderPath);
+  const isTaking = await canTakeBuiltCrates(run.toolchain.folderPath);
 
   if (!isTaking.success)
   {
     return isTaking;
   }
 
-  if (!isTaking.value)
-  {
-    params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
-
-    return { success: true, value: null };
-  }
-
-  return { success: true, value: params.host.crateTakerPath };
+  return isTaking.value
+    ? { success: true, value: host.crateTakerPath }
+    : {
+      success: false,
+      error: buildBuiltCrateError('crates were handed over as built, and the tool of this toolchain takes none'),
+    };
 };
 
 // Hands the built crates over to the project, and answers what starts the tool over them.
@@ -444,6 +429,7 @@ const prepareCrateTaking = async (params: {
   const written = await writeBuiltCrates({
     builtCrates: params.builtCrates,
     orders: buildTakeOrders({
+      toolProject: params.prepared.toolProject,
       toolPath: joinToolPath(toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME),
       builtCratesFolderPath: folders.builtCratesFolderPath,
       builtCrates: params.builtCrates,
@@ -481,7 +467,6 @@ const runProof = async (params: {
         programs: [],
         findings: unknownFindings,
         proofInputDigest: null,
-        takenCrates: [],
       },
     };
   }
@@ -493,14 +478,13 @@ const runProof = async (params: {
     return { success: false, error: proofKitError };
   }
 
-  const crateTakerPath = await findCrateTakerPath(params);
+  const crateTakerPath = params.builtCrates.length === 0 ? null : await loadCrateTakerPath(params.host, params.run);
 
-  if (!crateTakerPath.success)
+  if (crateTakerPath !== null && !crateTakerPath.success)
   {
     return crateTakerPath;
   }
 
-  const handedCrates = crateTakerPath.value === null ? [] : params.builtCrates;
   const prepared = await prepareProject(buildProofToolProject(params.run.project), params.run);
 
   if (!prepared.success)
@@ -519,12 +503,11 @@ const runProof = async (params: {
         programs: [],
         findings: buildRejectedFindings(errors),
         proofInputDigest: proofInputDigest,
-        takenCrates: [],
       },
     };
   }
 
-  const takingCommand = crateTakerPath.value === null
+  const takingCommand = crateTakerPath === null
     ? null
     : await prepareCrateTaking({
       host: params.host,
@@ -578,7 +561,7 @@ const runProof = async (params: {
 
   const answers = readProofAnswers({
     toolProject: toolProject,
-    handedCrateNames: handedCrates.map((builtCrate) => builtCrate.name),
+    handedCrateNames: params.builtCrates.map((builtCrate) => builtCrate.name),
     end: proof.value.end,
     report: proof.value.report,
     check: check?.value ?? null,
@@ -596,17 +579,12 @@ const runProof = async (params: {
     return { ...program, filePath: join(folders.targetFolderPath, PROVED_PROGRAMS_PATH, crateName) };
   });
 
-  const takenCrates = handedCrates
-    .filter((builtCrate) => proof.value.report.findings.takenCrateNames.includes(builtCrate.name))
-    .map((builtCrate): TakenCrate => ({ name: builtCrate.name, version: builtCrate.version }));
-
   return {
     success: true,
     value: {
       ...answers.value,
       programs: programs,
-      proofInputDigest: handedCrates.length === 0 ? proofInputDigest : null,
-      takenCrates: takenCrates,
+      proofInputDigest: params.builtCrates.length === 0 ? proofInputDigest : null,
     },
   };
 };
