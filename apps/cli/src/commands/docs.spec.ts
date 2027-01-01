@@ -14,6 +14,7 @@ import {
 } from '@rattlebell/contract/contracts-document.fixtures';
 import { coverageCommandJsonDocumentSchema } from '@rattlebell/contract/coverage-command';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
@@ -487,7 +488,7 @@ describe('bell docs --contract-coverage', () =>
     const relative = 'reports/public contracts.sarif';
     const file = join(cwd, relative);
     const text = await runOnActions(machine, ['app', '--plain', ...options, '--sarif', relative], cwd);
-    const source = join(cwd, 'lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+    const source = escapeWorkflowProperty(join(cwd, 'lib.rt'));
 
     expect(text.exitStatus).toBe(status);
     expect(text.stderr).toContain(`::${level} file=${source},line=1,col=1,title=`);

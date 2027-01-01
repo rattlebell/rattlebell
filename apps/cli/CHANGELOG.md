@@ -24,6 +24,10 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   This concerns a machine that runs the Linux compiler through an emulation, such as a Mac with Apple silicon. Where the emulation starts no program or lacks AVX2, `bell fetch` used to download a toolchain that could not run there. It now ends with `host-unsupported` before the download. Turn on Rosetta in Docker or renew the emulation; see the [docs](https://rattlebell.com/docs/building#faults-of-the-emulation). A job that only prepares packages can run `bell fetch --packages-only`.
 
+- install the fix of a security advisory without the minimum release age (#396)
+
+  Where a security advisory reaches the version `bell` would keep or take, `bell` now takes the nearest newer version none reaches, even one younger than `minimumReleaseAgeHours`. This holds in every command that chooses versions, such as `bell update`, `bell audit --fix`, `bell x`, and a `bell install` without a lockfile. An install from a lockfile moves nothing. The output names each version that skipped the age, and `--json` lists it in `youngFixes`. No option turns this off: to decide on each new version yourself, commit `rattlebell.lock` and install with `--frozen-lockfile`; see the [docs](https://rattlebell.com/docs/dependencies#the-fix-of-a-security-advisory).
+
 - change the text of `bell search`, `bell diff`, and `bell tree --depth` (#230, #309, #338)
 
   This concerns only a script that reads this text. The text of `bell search` starts with a line of column names and has the columns Score and Likes before the description. In `bell diff`, a change in your project starts with its file, line, and column. In `bell tree --depth`, a package that several paths reach stands at its shortest one, so lines can move. Read the output of `--json` instead: it holds every field it had before.
@@ -32,7 +36,11 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 - divide a package into internal crates below `crates/` (#278)
 
-  The programs and the library of a package can share code that no other package sees, and the platform proves it with the package; see the [docs](https://rattlebell.com/docs/manifest#internal-crates). For now, the registry gives a version with internal crates no [score](https://rattlebell.com/docs/package-scores) and leaves it out of the [index for cargo-rattle](https://rattlebell.com/docs/cargo-index). A `bell` before 0.16.0 cannot build a version whose main crate uses one.
+  The programs and the library of a package can share code that no other package sees, and the platform proves it with the package; see the [docs](https://rattlebell.com/docs/manifest#internal-crates). A `bell` before 0.16.0 cannot build a version whose main crate uses one.
+
+- publish and install private packages (#395)
+
+  `bell publish --private` publishes a package with a scope for the members of that scope alone. Private packages are a beta by invitation: the registry switches them on for a scope. After `bell login`, a member installs one like any other package, and a job in CI takes a read token in `RATTLEBELL_READ_TOKEN`; see the [docs](https://rattlebell.com/docs/publishing#private-packages). Once `bell` stores something of a private package, it closes [the store](https://rattlebell.com/docs/installing#the-store) to the other users of the machine.
 
 - count the downloads of CI apart from the others (#380)
 
@@ -79,7 +87,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - name packed files from `node_modules/` and `target/`, and those Git ignores, before a publish (#244, #385)
 - run and keep published programs on a Mac with an unpacked compiler, through `--compiler` in `bell x`, `bell add -g`, and `bell update -g` (#366, #370)
 - offer to start Colima, OrbStack, or Podman on a Mac where Docker uses it (#239)
-- resume an interrupted download of a toolchain, also with the next command, and show its progress (#233, #240, #243)
+- resume an interrupted download of a toolchain, also with the next command, and show its progress (#233, #240, #243, #394)
 - choose what `bell fetch` prepares with `--target`, `--packages-only`, and `--build-only` (#322, #348, #351)
 - check with `bell doctor --project` whether a project can work offline, for one target with `--target` and with an unpacked Mac compiler with `--compiler` (#252, #350, #352)
 - list the stored packages with `bell store ls`, and check or repair them with `bell store verify` (#247, #264)

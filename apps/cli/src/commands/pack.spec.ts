@@ -349,7 +349,7 @@ describe('bell pack', () =>
     {
       const run = await runPack({ cwd: cwd, overwrite: false, verify: verification });
 
-      expect(getSpecError(run.outcome).message).toContain(verification);
+      expect(getSpecError(run.outcome).message).toContain(join(cwd, verification));
       expect(run.requestedUrls).toEqual([]);
     }
     expect((await readdir(cwd)).toSorted()).toEqual(['rattlebell.json', 'src']);

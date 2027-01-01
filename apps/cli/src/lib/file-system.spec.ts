@@ -46,18 +46,7 @@ import {
 } from './file-system.ts';
 
 // Every call stays real; a spec may make the system refuse one.
-vi.mock('node:fs/promises', async (importOriginal) =>
-{
-  const actual = await importOriginal<typeof FileSystem>();
-
-  return {
-    ...actual,
-    chmod: vi.fn(actual.chmod),
-    chown: vi.fn(actual.chown),
-    link: vi.fn(actual.link),
-    writeFile: vi.fn(actual.writeFile),
-  };
-});
+vi.mock('node:fs/promises', { spy: true });
 
 const buildSystemError = (code: string): Error =>
 {

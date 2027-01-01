@@ -83,7 +83,20 @@ export const savePrefix = async (target: string, archiveFile: string, sizeBytes:
       return;
     }
 
-    await rename(archiveFile, path);
+    if ((await attemptSystemCall(() => rename(archiveFile, path))).success)
+    {
+      return;
+    }
+
+    // Windows replaces no file that is open, and this command or another may still read the shorter part. It does move
+    // one, so the shorter part goes to the work folder of the archive, and back where the longer one cannot take its place.
+    const setAside = `${archiveFile}-before`;
+    await rename(path, setAside);
+
+    if (!(await attemptSystemCall(() => rename(archiveFile, path))).success)
+    {
+      await rename(setAside, path);
+    }
   });
 };
 

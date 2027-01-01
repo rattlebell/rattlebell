@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { toSystemFileMode } from '@rattlebell/archive/archive.fixtures';
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
 import { formatCommandJsonDocumentSchema } from '@rattlebell/contract/format-command';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 import { findSourceFolderFilePaths } from '@rattlebell/proof-system/package/sources';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -33,12 +34,7 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 // Every call stays real; a spec may look at the disk at the moment of a rename.
-vi.mock('node:fs/promises', async (importOriginal) =>
-{
-  const actual = await importOriginal<typeof FileSystem>();
-
-  return { ...actual, rename: vi.fn(actual.rename) };
-});
+vi.mock('node:fs/promises', { spy: true });
 
 const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
 
@@ -267,9 +263,8 @@ describe('fmtCommand on a project', () =>
 
     expect(text.exitStatus).toBe(2);
     expect(text.stdout).toBe((await runFmt(project, mode, '--plain')).stdout);
-    expect(text.stderr).toContain(
-      `::error file=${join(project.projectFolderPath, 'src/a%2Cb.rt')},line=1,col=1,title=File needs formatting::`,
-    );
+    const file = escapeWorkflowProperty(join(project.projectFolderPath, path));
+    expect(text.stderr).toContain(`::error file=${file},line=1,col=1,title=File needs formatting::`);
 
     const json = await run('--json');
     expect(json.exitStatus).toBe(2);

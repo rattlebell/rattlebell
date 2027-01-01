@@ -68,6 +68,7 @@ it('locates an uncontracted function without asking the proof kit', { timeout: 5
   });
 
   expect(await runBell(folder, 'install')).toMatchObject({ exitStatus: 0 });
+  expect(await runBell(folder, 'fetch', '--build-only')).toMatchObject({ exitStatus: 0 });
 
   const report = join(folder, 'reports', 'contracts.sarif');
   const run = await runBell(folder, 'docs', '--contract-coverage', '--fail-on-missing', '--sarif', report, '--offline');
@@ -174,6 +175,7 @@ it('fills a missing proof root and reports the loose contract offline', { timeou
   });
 
   expect(await runBell(folder, 'install')).toMatchObject({ exitStatus: 0 });
+  expect(await runBell(folder, 'fetch')).toMatchObject({ exitStatus: 0 });
 
   const report = join(folder, 'reports', 'strength.sarif');
   const check = await runBell(
