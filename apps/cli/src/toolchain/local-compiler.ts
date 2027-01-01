@@ -1,6 +1,6 @@
 import type { FileHandle } from 'node:fs/promises';
 
-import { open, readFile, stat } from 'node:fs/promises';
+import { access, constants, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
@@ -42,7 +42,7 @@ const buildNoCompilerError = (folderPath: string, fault: string): BellError =>
       compilerTargetTexts['aarch64-darwin']
     }: ${fault}.`,
     fix:
-      'Name the folder an archive rattle-aarch64-macos of the Rattle Foundation unpacks to, with all its files, or leave out --compiler to use a compiler from the registry.',
+      'Unpack the rattle-aarch64-macos archive of the Rattle Foundation with all its files and their permissions. Name that folder, or leave out --compiler to use a compiler from the registry.',
   };
 };
 
@@ -128,8 +128,31 @@ export const loadLocalCompiler = async (folderPath: string): Promise<BellResult<
     }
   }
 
+  const programPath = join(folderPath, COMPILER_PATH);
+
+  // Python reads cargo-rattle as a script. Only rattle itself needs execute permission for the current user.
+  if (process.platform !== 'win32')
+  {
+    const permission = await attemptFileSystemCallTolerating({
+      action: 'check execute permission on',
+      path: programPath,
+      toleratedSystemCodes: ['EACCES', 'EPERM'],
+      call: () => access(programPath, constants.X_OK),
+    });
+
+    if (!permission.success)
+    {
+      return permission;
+    }
+
+    if (permission.value === null)
+    {
+      return { success: false, error: buildNoCompilerError(folderPath, 'its rattle is not executable') };
+    }
+  }
+
   // The fourth word is the Mach-O file type. A library for the same processor has the same first two words.
-  const programStart = await loadFileStart(join(folderPath, COMPILER_PATH), 16);
+  const programStart = await loadFileStart(programPath, 16);
 
   if (!programStart.success)
   {
