@@ -238,7 +238,9 @@ The first command checks the host and the folder separately. It reads the layout
 
 Add `--project` to check the package files for an offline install too. With a local compiler, this needs only [package documents and tarballs](/docs/offline#prepare-an-offline-install). It requires neither a locked Mac build nor the registry's toolchain list.
 
-Only `bell doctor`, `bell build` and `bell run` with `--target aarch64-darwin` accept `--compiler`. It has no effect on the compiler that proves a project.
+Use `--compiler <folder>` with `--target aarch64-darwin` for `bell doctor`, `bell build`, `bell run` and [bell x](/docs/published-programs#build-it-for-a-mac). With `bell run` and `bell x`, put both options before the name.
+
+For [commands you keep](/docs/published-programs#kept-commands-need-no-docker), `bell add -g`, `bell update -g` and `bell outdated -g` take `--compiler <folder>` without `--target`. The choice of a local compiler has no effect on the compiler that proves a project.
 
 ## Nothing of a package runs
 
