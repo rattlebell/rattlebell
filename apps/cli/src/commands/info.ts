@@ -478,7 +478,7 @@ const listLatestCheckBlocks = (run: CheckRun | null): Block[] =>
 // A search can also match descriptions and keywords. Only the similar names answer a spelling mistake.
 const loadPackageError = async (context: CommandContext, name: PackageName, error: BellError): Promise<BellError> =>
 {
-  if (error.code !== 'not-found' || context.offline !== null)
+  if (error.code !== 'not-found')
   {
     return error;
   }
@@ -507,11 +507,6 @@ const loadPackageError = async (context: CommandContext, name: PackageName, erro
 
 const loadPackageStats = async (context: CommandContext, name: PackageName): Promise<PackageStats> =>
 {
-  if (context.offline !== null)
-  {
-    return { score: null, likeCount: null, starCount: null };
-  }
-
   const [score, stars] = await Promise.all([
     context.registry.packages.getPackageScore({ name: name }),
     context.registry.stars.getPackageStars({ name: name }),
