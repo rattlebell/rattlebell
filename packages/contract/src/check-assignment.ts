@@ -24,7 +24,8 @@ const handedEntrySchema = z.object({
   key: artifactEntryKeySchema,
   // parseArtifactEntry reads it, once its bytes are those of the integrity.
   document: sizedIntegritySchema.extend({ url: signedUrlSchema }),
-  // Of the packed artifacts, each by buildArtifactFileName. A checker passes over a name it does not ask for.
+  // Of the packed artifacts, each by buildArtifactFileName. A writer hands those of requiredArtifactKinds, and a checker
+  // passes over a name it does not ask for.
   artifactUrls: buildBoundedRecordSchema(
     ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT,
     z.record(z.string(), signedUrlSchema),

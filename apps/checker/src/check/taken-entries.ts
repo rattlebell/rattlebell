@@ -118,6 +118,7 @@ const loadEntriesInBounds = async (params: {
     return { success: true, value: handedLoads };
   });
 
+  // The cause of an error nobody expects stays out of the log, since it could quote a signed address.
   return loads.success ? loads.value : leaveAllOut(params.entries, 'not-loaded');
 };
 

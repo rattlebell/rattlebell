@@ -278,5 +278,6 @@ export const loadHandedEntries = async (
     },
   });
 
+  // loadResult always succeeds, so the error is of the type never and no run reaches it.
   return loads.success ? loads.value : loads.error;
 };

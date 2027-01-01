@@ -223,7 +223,7 @@ const planCheck = async (params: {
     return { planning: planning, ownEntryPlanning: null };
   }
 
-  // A list made for the handed entries gives the own one no time back.
+  // Where the time for the own entry is out, that one gets no plan, also when the list ran for the handed entries.
   return { planning: planning, ownEntryPlanning: ownTimeout === null ? noTimePlanning : pickOwnPlan(planning) };
 };
 
@@ -350,7 +350,7 @@ const proveCheck = async (check: ListedCheck): Promise<EndedProof> =>
 };
 
 // What the check says of a proof that took no crate of a handed entry.
-const decideOwnReport = (check: ListedCheck, report: ProverReport): ProverReport =>
+const decideUntakenReport = (check: ListedCheck, report: ProverReport): ProverReport =>
 {
   if (report.answer.state !== 'undecided' || report.answer.cause.kind !== 'no-verdict')
   {
@@ -371,7 +371,7 @@ export const decideCheck = async (check: ListedCheck): Promise<CheckProof> =>
   const { report, hasTakenEntries, ownEntryPlanning } = await proveCheck(check);
 
   return {
-    report: hasTakenEntries ? decideTakenReport(check, report) : decideOwnReport(check, report),
+    report: hasTakenEntries ? decideTakenReport(check, report) : decideUntakenReport(check, report),
     ownEntryPlanning: ownEntryPlanning,
   };
 };
