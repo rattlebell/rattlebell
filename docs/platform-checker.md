@@ -209,7 +209,7 @@ The files an accepted check stored can also serve the checks of the packages abo
 
 - the accepted check of that package, which built its files from its sources;
 - the registry, which took the files from that check alone, as those of exactly the inputs their key covers;
-- the verdict of the whole program, which every check makes over all crates together, and which refuses files that do not fit one another.
+- the verdict of the whole program, which every check makes over all crates together. It shows only that the files fit one another, and refuses those that do not. That they were built from the sources of the package rests on the two above.
 
 An accepted version proves what its contracts say, and says nothing on whether they say enough. Read the contracts of a package before you rely on them.
 
