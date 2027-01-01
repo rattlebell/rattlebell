@@ -180,6 +180,8 @@ The default `pnpm test` skips these cases even with `RATTLE_MAC_PATH` set. To ru
 RATTLE_MAC_PATH=~/rattle-aarch64-macos pnpm --filter rattlebell exec vitest run --config vitest.real-toolchain.config.ts src/commands/local-compiler.end-to-end.spec.ts
 ```
 
+Where a sandbox disallows local servers, append `-t 'links the offline example'` to that command. This case packs the two example libraries into a temporary store, restores the links from a frozen lockfile and runs `bell_example_app` in both modes. Its exit code of 10 comes from the two libraries together.
+
 ## Changing the manifest
 
 `packages/contract/schema/rattlebell.json` is the JSON Schema of `rattlebell.json`, generated from `projectManifestSchema` in `packages/contract/src/manifest.ts`. `manifest-json-schema.spec.ts` fails when the file is stale. Renew it and commit it:
