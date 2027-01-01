@@ -17,13 +17,13 @@ import {
   rename,
   rm,
   stat,
-  statfs,
   symlink,
   unlink,
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path';
 
+import { loadFreeBytesOfDisk } from '@rattlebell/archive/free-disk';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
@@ -584,18 +584,12 @@ export const deleteFolder = async (folderPath: string): Promise<BellResult<null>
   });
 };
 
-// The bytes a process without the rights of root may still write on the file system of the folder.
 export const loadFreeDiskBytes = async (folderPath: string): Promise<BellResult<number>> =>
 {
   return attemptFileSystemCall({
     action: 'read the free space of',
     path: folderPath,
-    call: async () =>
-    {
-      const stats = await statfs(folderPath);
-
-      return stats.bavail * stats.bsize;
-    },
+    call: () => loadFreeBytesOfDisk(folderPath),
   });
 };
 

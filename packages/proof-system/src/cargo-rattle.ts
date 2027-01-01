@@ -362,6 +362,28 @@ const checkIncludedFiles = async (params: {
   });
 };
 
+// Whether the tool of an installed toolchain can take built crates in place of proving them.
+export const canTakeBuiltCrates = async (toolchainFolderPath: string): Promise<BellResult<boolean>> =>
+{
+  const toolPath = join(toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME);
+  const toolBytes = await attemptReadTolerating({
+    subject: 'the tool',
+    path: toolPath,
+    toleratedSystemCodes: ['ENOENT'],
+    read: () => readFile(toolPath),
+  });
+
+  if (!toolBytes.success)
+  {
+    return toolBytes;
+  }
+
+  return {
+    success: true,
+    value: toolBytes.value !== null && computeIntegrity(toolBytes.value) === crateTakingToolIntegrity,
+  };
+};
+
 const NO_CRATE_TAKEN_LINE =
   'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
 
@@ -385,22 +407,14 @@ const findCrateTakerPath = async (params: {
     return { success: true, value: null };
   }
 
-  const toolPath = join(params.run.toolchain.folderPath, CRATE_TAKING_TOOL_FILE_NAME);
-  const toolBytes = await attemptReadTolerating({
-    subject: 'the tool',
-    path: toolPath,
-    toleratedSystemCodes: ['ENOENT'],
-    read: () => readFile(toolPath),
-  });
+  const isTaking = await canTakeBuiltCrates(params.run.toolchain.folderPath);
 
-  if (!toolBytes.success)
+  if (!isTaking.success)
   {
-    return toolBytes;
+    return isTaking;
   }
 
-  const isKnownTool = toolBytes.value !== null && computeIntegrity(toolBytes.value) === crateTakingToolIntegrity;
-
-  if (!isKnownTool)
+  if (!isTaking.value)
   {
     params.run.reportLine(NO_CRATE_TAKEN_LINE, false);
 

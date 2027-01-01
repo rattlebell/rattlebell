@@ -8,14 +8,23 @@ import type { CheckerCommandRun } from './checker/user.ts';
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { buildBoundedListSchema } from '@rattlebell/contract/bounded-collections';
-import { checkAnswerSchema, checkedProgramSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
+import {
+  assumedFunctionsSchema,
+  checkAnswerSchema,
+  checkedProgramSchema,
+  checkProvenanceSchema,
+} from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
-import { ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT, PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
+import {
+  ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
+  CHECK_SOURCE_MESSAGE_MAX_LENGTH,
+  PACKAGE_PROGRAM_MAX_COUNT,
+} from '@rattlebell/contract/limits';
 import { crateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { hasUniqueNames } from '@rattlebell/contract/unique-texts';
-import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
+import { integritySchema, sizedIntegritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 // What the runner, which is root, hands to the prover process, which runs as the checker user.
@@ -44,7 +53,8 @@ export const proverJobSchema = z.object({
     name: crateNameSchema,
     version: versionSchema,
     folderPath: z.string(),
-    fileIntegrities: z.record(z.string(), integritySchema),
+    files: z.record(z.string(), sizedIntegritySchema),
+    assumed: assumedFunctionsSchema,
   })),
   // An empty folder that belongs to the checker user.
   workFolderPath: z.string(),
@@ -69,8 +79,6 @@ export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, p
   return `${job.workFolderPath}/programs/${programName}`;
 };
 
-const TAKEN_CRATE_MAX_COUNT = 4096;
-
 const proverReportSchema = z.object({
   answer: checkAnswerSchema,
   // The proved programs of an accepted version, with the integrity the proof says of each.
@@ -78,11 +86,8 @@ const proverReportSchema = z.object({
     PACKAGE_PROGRAM_MAX_COUNT,
     z.array(checkedProgramSchema.pick({ name: true, integrity: true })),
   ).refine(hasUniqueNames, 'two programs have one name'),
-  // The crates of the dependencies the proof took from built files.
-  takenCrates: buildBoundedListSchema(
-    TAKEN_CRATE_MAX_COUNT,
-    z.array(z.object({ name: crateNameSchema, version: versionSchema })),
-  ).refine(hasUniqueNames, 'two taken crates have one name'),
+  // The cause where a file of a built crate unpacks to something else than the job says; null for every other report.
+  builtCrateMismatch: z.string().max(CHECK_SOURCE_MESSAGE_MAX_LENGTH).nullable(),
 }).refine(
   (report) => report.programs.length === 0 || report.answer.state === 'accepted',
   'programs stand beside an answer that is not accepted',
@@ -93,12 +98,22 @@ export type ProverReport = z.infer<typeof proverReportSchema>;
 // The report of a check that ends without a proof.
 export const buildAnswerReport = (answer: CheckAnswer): ProverReport =>
 {
-  return { answer: answer, programs: [], takenCrates: [] };
+  return { answer: answer, programs: [], builtCrateMismatch: null };
 };
 
 export const buildNoVerdictReport = (reason: string): ProverReport =>
 {
   return buildAnswerReport(buildNoVerdictAnswer(reason));
+};
+
+const BUILT_CRATES_DISCARDED_REASON =
+  'the proof took files of earlier proofs and did not end accepted, so the check has to be made without them';
+
+// What a check may say of a proof that was handed built crates. One of them can be the cause of every answer but
+// accepted, and what the proof says of it can quote their files, so that answer never leaves the log.
+export const decideBuiltCratesReport = (report: ProverReport): ProverReport =>
+{
+  return report.answer.state === 'accepted' ? report : buildNoVerdictReport(BUILT_CRATES_DISCARDED_REASON);
 };
 
 const listedPackageSchema = z.object({

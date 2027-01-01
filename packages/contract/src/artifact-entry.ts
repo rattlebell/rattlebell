@@ -62,12 +62,20 @@ export const buildArtifactFileName = (crateName: CrateName | LibraryCrateName, k
   return `${crateName}.${kind}`;
 };
 
+// The name of the same file once it is packed.
+export const buildPackedArtifactFileName = (artifactFileName: string): string =>
+{
+  return `${artifactFileName}.zst`;
+};
+
 // The key of one packed artifact below the folder of the checker task that built it.
 export const buildPlatformCheckArtifactKey = (
   params: PlatformCheckTask & { crateName: CrateName; kind: ArtifactKind; },
 ): string =>
 {
-  return buildPlatformCheckObjectKey(params, `artifacts/${buildArtifactFileName(params.crateName, params.kind)}.zst`);
+  const packedFileName = buildPackedArtifactFileName(buildArtifactFileName(params.crateName, params.kind));
+
+  return buildPlatformCheckObjectKey(params, `artifacts/${packedFileName}`);
 };
 
 // The key of the document of the entry beside its artifacts, whose hash the result document names.

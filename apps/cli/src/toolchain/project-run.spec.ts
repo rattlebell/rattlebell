@@ -263,7 +263,6 @@ describe('openProofRun', () =>
           crates: [],
           findings: { entries: [], isComplete: true },
           proofInputDigest: null,
-          takenCrates: [],
         },
       },
       lines: ['warning: unused'],

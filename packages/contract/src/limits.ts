@@ -115,6 +115,9 @@ export const ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT = 4000;
 // room for many times that.
 export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 export const ARTIFACT_ENTRY_PACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+// The assignment of one check in UTF-8 bytes. A signed address takes up to 2 kB and an entry of one crate seven of them, so
+// it holds about 2000 entries. Whoever writes one hands fewer entries before it passes the bound.
+export const CHECK_ASSIGNMENT_MAX_BYTES = 32 * 1024 * 1024;
 // The functions the answer of getVersionCapabilities names per capability, beside the number of all: a binding to a C
 // library can hold thousands of foreign ones. No schema enforces the bound, since a released client would refuse the whole
 // answer once it rises.

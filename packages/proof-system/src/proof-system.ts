@@ -1,5 +1,11 @@
 import type { ReadableFunction } from '@rattlebell/contract/capabilities';
-import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
+import type {
+  AssumedFunctions,
+  CheckAnswer,
+  CheckProvenance,
+  ProofSystemIdentity,
+  SourcePlace,
+} from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -17,7 +23,7 @@ import type {
   TestShard,
   TestTarget,
 } from '@rattlebell/contract/test-command';
-import type { Integrity, Version } from '@rattlebell/contract/versions';
+import type { Integrity, SizedIntegrity, Version } from '@rattlebell/contract/versions';
 
 // What proves, builds, tests, reads, and formats a project, for bell, for the platform checker, and for any other
 // program. It speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which
@@ -140,20 +146,21 @@ export type BuiltCrate = {
   name: CrateName;
   // Of the package that holds it.
   version: Version;
-  // Absolute. The proof system reads the files and changes none.
+  // Absolute. It holds each file packed, as an artifact entry does, under its buildPackedArtifactFileName. The proof system
+  // reads the files and changes none.
   folderPath: string;
-  // Of each file of the folder, by its name.
-  fileIntegrities: Record<string, Integrity>;
+  // Of each file once it is unpacked, by its name.
+  files: Record<string, SizedIntegrity>;
+  // Of the accepted answer of the package that holds the crate.
+  assumed: AssumedFunctions;
 };
-
-export type TakenCrate = Pick<BuiltCrate, 'name' | 'version'>;
 
 // Once the tool was handed built crates, the proof refuses no crate: what it does not accept is undecided, since a taken
 // one can be the cause. Sources that are refused before the tool starts are answered as in a run without built crates.
 export type CheckProofRun = ProofRun & {
-  // The proof takes these in place of proving and building them. One that does not fit the project or its own integrities
-  // is an error, never a crate proved in silence. A proof system that cannot take them for the toolchain proves each
-  // crate itself.
+  // The proof takes these in place of proving and building them. One that does not fit the project is an error, never a
+  // crate proved in silence, and so is a toolchain whose tool takes none. A file that unpacks to something else than its
+  // entry in files is an error of the code integrity-mismatch.
   builtCrates?: BuiltCrate[] | undefined;
 };
 
@@ -234,9 +241,6 @@ export type ProofOutcome = {
   // answers hold for each other. null for a run that read no source, and for one whose tool was handed built
   // crates, since it rests on more than the sources.
   proofInputDigest: Integrity | null;
-  // The built crates the run took. Where it took one, the functions an accepted crate assumes are never complete, since
-  // the run did not list those of the taken crates.
-  takenCrates: TakenCrate[];
 };
 
 export type DetailedProofOutcome = {

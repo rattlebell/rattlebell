@@ -17,17 +17,13 @@ import {
   packageArchiveRules,
   parsePublishedManifestText,
 } from './rules.ts';
-import { buildStreamFailure, drainServedFile } from './served-file.ts';
+import type { ServedFileBytes } from './served-file.ts';
+import { buildStreamFailure, drainServedFile, gatherServedFile } from './served-file.ts';
 import type { ArchiveEntryDecision, ArchiveVisitor, ArchiveWalkFailure } from './walk.ts';
 import { walkArchive } from './walk.ts';
 
 export type ArchiveReport = {
   manifest: PublishedManifest;
-  integrity: Integrity;
-};
-
-type ArchiveBytes = {
-  bytes: Buffer;
   integrity: Integrity;
 };
 
@@ -96,27 +92,12 @@ export const drainArchiveStream = async (params: {
   });
 };
 
-const gatherArchiveBytes = async (stream: Readable, rules: ArchiveRules): Promise<BellResult<ArchiveBytes>> =>
+const gatherArchiveBytes = (stream: Readable, rules: ArchiveRules): Promise<BellResult<ServedFileBytes>> =>
 {
-  const chunks: Buffer[] = [];
-  const drained = await drainArchiveStream({
-    stream: stream,
-    rules: rules,
-    expectedSizeBytes: null,
-    writeChunk: (chunk) =>
-    {
-      chunks.push(chunk);
-
-      return Promise.resolve({ success: true, value: null });
-    },
-  });
-
-  if (!drained.success)
+  return gatherServedFile((writeChunk) =>
   {
-    return drained;
-  }
-
-  return { success: true, value: { bytes: Buffer.concat(chunks), integrity: drained.value.integrity } };
+    return drainArchiveStream({ stream: stream, rules: rules, expectedSizeBytes: null, writeChunk: writeChunk });
+  });
 };
 
 // Admits each entry by the rules of the archive, sums the bytes of its files, and reads the manifest at the root.

@@ -75,18 +75,19 @@ export const unprovedGoalSchema = z.object({
 
 export type UnprovedGoal = z.infer<typeof unprovedGoalSchema>;
 
+// What a proof takes on trust: the contracts of functions of another language.
+export const assumedFunctionsSchema = z.object({
+  functionNames: reportedNamesSchema,
+  // False where there may be more than the names: the proof system could not read every place, or a bound cut them.
+  isComplete: z.boolean(),
+});
+
+export type AssumedFunctions = z.infer<typeof assumedFunctionsSchema>;
+
 // Each cause is a union on kind, so a new kind joins at the end: a released bell reads it as null.
 
 const acceptedCauseSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('proved'),
-    // What the proof takes on trust: the contracts of functions of another language.
-    assumed: z.object({
-      functionNames: reportedNamesSchema,
-      // False where there may be more than the names: the proof system could not read every place, or a bound cut them.
-      isComplete: z.boolean(),
-    }),
-  }),
+  z.object({ kind: z.literal('proved'), assumed: assumedFunctionsSchema }),
 ]);
 
 const buildRefusedCauseSchema = <TGoal extends z.ZodType<UnprovedGoal>>(goal: TGoal) =>
@@ -196,7 +197,7 @@ const checkRunFieldsSchema = checkIdentitySchema.extend({ queuedAt: z.iso.dateti
 
 const queuedCheckRunSchema = checkRunFieldsSchema.extend({ progress: z.literal('queued') });
 
-const runningCheckRunSchema = checkRunFieldsSchema.extend({
+export const runningCheckRunSchema = checkRunFieldsSchema.extend({
   progress: z.literal('running'),
   startedAt: z.iso.datetime(),
   // The versions the proof uses, fixed when the check starts.

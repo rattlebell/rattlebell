@@ -166,25 +166,60 @@ export const collectResults = <TValue, TError>(results: Result<TValue, TError>[]
   return { success: true, value: values };
 };
 
-// The values in the order of the items, or the first failure. Each item starts only once the one before it succeeded.
-export const collectEachResult = async <TItem, TValue, TError>(
+// The values in the order of the items, or the first failure to arrive. After a failure no item starts, and the answer
+// waits for those that run.
+export const collectEachResultConcurrently = async <TItem, TValue, TError>(params: {
+  items: TItem[];
+  // How many items run at once, at least one.
+  concurrency: number;
+  loadResult: (item: TItem) => Promise<Result<TValue, TError>>;
+}): Promise<Result<TValue[], TError>> =>
+{
+  const pending = params.items.entries();
+  const values = new Map<number, TValue>();
+  const failures: ResultFailure<TError>[] = [];
+
+  const loadPendingResults = async (): Promise<void> =>
+  {
+    for (const [index, item] of pending)
+    {
+      const result = await params.loadResult(item);
+
+      if (!result.success)
+      {
+        failures.push(result);
+      }
+      else
+      {
+        values.set(index, result.value);
+      }
+
+      if (failures.length > 0)
+      {
+        return;
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(params.concurrency, params.items.length) }, loadPendingResults));
+
+  const [firstFailure] = failures;
+
+  if (firstFailure !== undefined)
+  {
+    return firstFailure;
+  }
+
+  const orderedValues = [...values].toSorted(([left], [right]) => left - right).map(([, value]) => value);
+
+  return { success: true, value: orderedValues };
+};
+
+// Each item starts only once the one before it succeeded, so the failure is the first in the order of the items too.
+export const collectEachResult = <TItem, TValue, TError>(
   items: TItem[],
   loadResult: (item: TItem) => Promise<Result<TValue, TError>>,
 ): Promise<Result<TValue[], TError>> =>
 {
-  const values: TValue[] = [];
-
-  for (const item of items)
-  {
-    const result = await loadResult(item);
-
-    if (!result.success)
-    {
-      return result;
-    }
-
-    values.push(result.value);
-  }
-
-  return { success: true, value: values };
+  return collectEachResultConcurrently({ items: items, concurrency: 1, loadResult: loadResult });
 };
