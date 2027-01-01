@@ -1,3 +1,4 @@
+import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -81,6 +82,21 @@ describe('loadLocalCompiler', () =>
       `--compiler names ${folderPath}, which is no Rattle compiler for macOS on Apple silicon: ${fault}.`,
     );
   });
+
+  // The owner cannot use the group's execute bit. Root can use any execute bit.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'refuses a compiler only the group can execute',
+    async () =>
+    {
+      const folderPath = await createSpecLocalCompiler();
+      await chmod(join(folderPath, 'rattle'), 0o654);
+
+      const error = getSpecError(await loadLocalCompiler(folderPath));
+
+      expect(error.code).toBe('invalid-request');
+      expect(error.message).toContain('rattle is not executable');
+    },
+  );
 
   it('refuses a folder that is not there', async () =>
   {

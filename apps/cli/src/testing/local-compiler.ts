@@ -40,7 +40,7 @@ export const createSpecLocalCompiler = async (
     if (content !== null)
     {
       await mkdir(dirname(join(folderPath, filePath)), { recursive: true });
-      await writeFile(join(folderPath, filePath), content);
+      await writeFile(join(folderPath, filePath), content, { mode: filePath === 'rattle' ? 0o755 : 0o644 });
     }
   }
 

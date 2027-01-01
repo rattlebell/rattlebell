@@ -290,6 +290,22 @@ describe('bell doctor --target', () =>
     expect(status).toBe(1);
   });
 
+  it.skipIf(process.platform === 'win32')('reports a Mac compiler that lost its execute bits', async () =>
+  {
+    const folder = await createSpecLocalCompiler();
+    const context = await setUpHost(SPEC_MAC_HOST, '/nowhere');
+    await chmod(join(folder, 'rattle'), 0o644);
+    const { result, status, plain } = await examineFolder(context, folder);
+
+    expect(result).toMatchObject({
+      isHealthy: false,
+      compiler: { state: 'ok', route: 'native' },
+      localCompiler: { state: 'problem', error: { code: 'invalid-request' } },
+    });
+    expect(plain).toContain('rattle is not executable');
+    expect(status).toBe(1);
+  });
+
   it('can read the folder even on a host that cannot run it', async () =>
   {
     const folder = await createSpecLocalCompiler();
