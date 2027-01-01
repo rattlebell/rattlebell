@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConfinedRunFault, ProverReport } from './prover-job.ts';
 
 import { acceptedAnswer } from './checked-packages.fixtures.ts';
-import { decideProverReport, parseCrateList, readCrateListLine } from './prover-job.ts';
+import { decideBuiltCratesReport, decideProverReport, parseCrateList, readCrateListLine } from './prover-job.ts';
 
 const succeeded: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
 const failed: ChildProcessOutcome = { kind: 'exited', exitCode: 1 };
@@ -22,9 +22,9 @@ const readPrintedReport = (stdoutLines: string[] | null): ProverReport =>
   return decideProverReport({ end: succeeded, stdoutLines: stdoutLines, processesEnd: succeeded }, 3600);
 };
 
-const buildReportLine = (report: { answer: unknown; programs?: unknown; takenCrates?: unknown; }): string =>
+const buildReportLine = (report: { answer: unknown; programs?: unknown; builtCrateMismatch?: unknown; }): string =>
 {
-  return JSON.stringify({ programs: [], takenCrates: [], ...report });
+  return JSON.stringify({ programs: [], builtCrateMismatch: null, ...report });
 };
 
 const buildReportedPrograms = (...names: string[]): unknown[] =>
@@ -39,7 +39,7 @@ describe('decideProverReport', () =>
     expect(readPrintedReport([buildReportLine({ answer: answer })])).toEqual({
       answer: answer,
       programs: [],
-      takenCrates: [],
+      builtCrateMismatch: null,
     });
   });
 
@@ -50,18 +50,19 @@ describe('decideProverReport', () =>
     expect(readPrintedReport([buildReportLine({ answer: acceptedAnswer, programs: programs })])).toEqual({
       answer: acceptedAnswer,
       programs: programs,
-      takenCrates: [],
+      builtCrateMismatch: null,
     });
   });
 
-  it('reads the taken crates with their versions', () =>
+  it('reads which built crate was another one', () =>
   {
-    const takenCrates = [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text___table', version: '2.0.1' }];
+    const answer = buildNoVerdictAnswer('a built crate is another one');
+    const mismatch = 'core_text.rti has another hash';
 
-    expect(readPrintedReport([buildReportLine({ answer: acceptedAnswer, takenCrates: takenCrates })])).toEqual({
-      answer: acceptedAnswer,
+    expect(readPrintedReport([buildReportLine({ answer: answer, builtCrateMismatch: mismatch })])).toEqual({
+      answer: answer,
       programs: [],
-      takenCrates: takenCrates,
+      builtCrateMismatch: mismatch,
     });
   });
 
@@ -71,11 +72,11 @@ describe('decideProverReport', () =>
     const line = JSON.stringify({
       answer: { ...acceptedAnswer, provenance: provenance },
       programs: [],
-      takenCrates: [],
+      builtCrateMismatch: null,
       provenance: provenance,
     });
 
-    expect(readPrintedReport([line])).toEqual({ answer: acceptedAnswer, programs: [], takenCrates: [] });
+    expect(readPrintedReport([line])).toEqual({ answer: acceptedAnswer, programs: [], builtCrateMismatch: null });
   });
 
   it.each([
@@ -124,26 +125,8 @@ describe('decideProverReport', () =>
       reason: 'printed no answer',
     },
     {
-      title: 'two taken crates of one name',
-      stdoutLines: [buildReportLine({
-        answer: acceptedAnswer,
-        takenCrates: [{ name: 'core_text', version: '2.0.1' }, { name: 'core_text', version: '2.0.2' }],
-      })],
-      reason: 'printed no answer',
-    },
-    {
-      title: 'a taken crate whose name no crate has',
-      stdoutLines: [
-        buildReportLine({ answer: acceptedAnswer, takenCrates: [{ name: '../core_text', version: '2.0.1' }] }),
-      ],
-      reason: 'printed no answer',
-    },
-    {
-      title: 'more taken crates than the runner reads',
-      stdoutLines: [buildReportLine({
-        answer: acceptedAnswer,
-        takenCrates: Array.from({ length: 4097 }, (_, i) => ({ name: `core_text_${i}`, version: '2.0.1' })),
-      })],
+      title: 'an answer that says nothing of the built crates',
+      stdoutLines: [JSON.stringify({ answer: acceptedAnswer, programs: [] })],
       reason: 'printed no answer',
     },
   ])('answers no verdict for $title', (testCase) =>
@@ -154,7 +137,7 @@ describe('decideProverReport', () =>
         cause: { kind: 'no-verdict', message: `the prover process ${testCase.reason}` },
       },
       programs: [],
-      takenCrates: [],
+      builtCrateMismatch: null,
     };
 
     expect(readPrintedReport(testCase.stdoutLines)).toEqual(expected);
@@ -212,7 +195,39 @@ describe('decideProverReport', () =>
       processesEnd: testCase.processesEnd,
     }, 3600);
 
-    expect(report).toEqual({ answer: testCase.answer, programs: [], takenCrates: [] });
+    expect(report).toEqual({ answer: testCase.answer, programs: [], builtCrateMismatch: null });
+  });
+});
+
+describe('decideBuiltCratesReport', () =>
+{
+  it('lets an accepted answer and its programs stand', () =>
+  {
+    const report = readPrintedReport([
+      buildReportLine({ answer: acceptedAnswer, programs: buildReportedPrograms('serve') }),
+    ]);
+
+    expect(decideBuiltCratesReport(report)).toEqual(report);
+  });
+
+  it.each<{ title: string; answer: CheckAnswer; }>([
+    {
+      title: 'refused',
+      answer: { state: 'refused', cause: { kind: 'source-rejected', message: 'no such name', place: null } },
+    },
+    { title: 'timed-out', answer: timedOutAnswer },
+    { title: 'without a verdict', answer: buildNoVerdictAnswer('the disk is full') },
+  ])('says one fixed text of an answer that is $title', ({ answer }) =>
+  {
+    const report = readPrintedReport([buildReportLine({ answer: answer, builtCrateMismatch: 'core_text.rti' })]);
+
+    expect(decideBuiltCratesReport(report)).toEqual({
+      answer: buildNoVerdictAnswer(
+        'the proof took files of earlier proofs and did not end accepted, so the check has to be made without them',
+      ),
+      programs: [],
+      builtCrateMismatch: null,
+    });
   });
 });
 

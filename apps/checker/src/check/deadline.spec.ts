@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { getArtifactEntryMs, getCheckDeadlines, getCrateListTimeout, getProverTimeout } from './deadline.ts';
+import {
+  getArtifactEntryMs,
+  getCheckDeadlines,
+  getHandedCrateListTimeout,
+  getHandedEntriesMs,
+  getOwnCrateListTimeout,
+  getProverTimeout,
+} from './deadline.ts';
 
 const STARTED_AT_MS = 1_800_000_000_000;
 
@@ -39,7 +46,7 @@ describe('getProverTimeout', () =>
   });
 });
 
-describe('getCrateListTimeout', () =>
+describe('getOwnCrateListTimeout', () =>
 {
   it.each([
     { msLeft: 3_570_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
@@ -50,7 +57,38 @@ describe('getCrateListTimeout', () =>
     { msLeft: -1, timeout: null },
   ])('answers $timeout for $msLeft ms left before the hard stop', ({ msLeft, timeout }) =>
   {
-    expect(getCrateListTimeout({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toEqual(timeout);
+    expect(getOwnCrateListTimeout({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toEqual(timeout);
+  });
+});
+
+describe('getHandedEntriesMs', () =>
+{
+  it.each([
+    { msLeft: 3_570_000, entriesMs: 180_000 },
+    { msLeft: 1_800_000, entriesMs: 180_000 },
+    { msLeft: 570_000, entriesMs: 57_000 },
+    { msLeft: 59_999, entriesMs: 5999 },
+    { msLeft: 10, entriesMs: 1 },
+    { msLeft: 9, entriesMs: null },
+    { msLeft: -1, entriesMs: null },
+  ])('answers $entriesMs, at most a tenth, for $msLeft ms left before the hard stop', ({ msLeft, entriesMs }) =>
+  {
+    expect(getHandedEntriesMs({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toBe(entriesMs);
+  });
+});
+
+describe('getHandedCrateListTimeout', () =>
+{
+  it.each([
+    { msLeft: 3_570_000, timeout: { afterMs: 10_000, graceMs: 2000 } },
+    { msLeft: 99_990, timeout: { afterMs: 9999, graceMs: 2000 } },
+    { msLeft: 12_000, timeout: { afterMs: 1200, graceMs: 2000 } },
+    { msLeft: 2001, timeout: { afterMs: 1, graceMs: 2000 } },
+    { msLeft: 2000, timeout: null },
+    { msLeft: -1, timeout: null },
+  ])('answers $timeout for $msLeft ms left before the hard stop', ({ msLeft, timeout }) =>
+  {
+    expect(getHandedCrateListTimeout({ hardStopMs: STARTED_AT_MS + msLeft, nowMs: STARTED_AT_MS })).toEqual(timeout);
   });
 });
 

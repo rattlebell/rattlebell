@@ -36,8 +36,7 @@ import { createRoutePackageSource } from './route-package-source.ts';
 import { compilerKey, runningCheck } from './run-platform-check.fixtures.ts';
 
 const REGISTRY_URL = 'https://registry.example.com';
-const DOWNLOAD_ADDRESS = 'https://storage.example.com/signed/parser.tgz';
-const SIGNED_URL = `${DOWNLOAD_ADDRESS}?signature=${SPEC_SIGNATURE}`;
+const SIGNED_URL = `https://storage.example.com/signed/parser.tgz?signature=${SPEC_SIGNATURE}`;
 
 const downloadRoute = 'GET /signed/parser.tgz';
 const memberDocumentRoute = `GET /api/v1/members/packages/${parserName}/document`;
@@ -242,13 +241,13 @@ describe('createMemberPackageSource', () =>
     {
       title: 'a URL refused twice, by its status',
       answers: { [memberTarballRoute]: [signedUrlAnswer], [downloadRoute]: [buildBytesAnswer(403, null)] },
-      reason: `the download at ${DOWNLOAD_ADDRESS} was refused with the status 403`,
+      reason: 'the download was refused with the status 403',
       requests: [memberTarballRoute, downloadRoute, memberTarballRoute, downloadRoute],
     },
     {
       title: 'a storage that does not answer, which it asks once',
       answers: { [memberTarballRoute]: [signedUrlAnswer], [downloadRoute]: [UNREACHABLE_ANSWER] },
-      reason: `the download at ${DOWNLOAD_ADDRESS} got no answer, or one that sends it on to another address`,
+      reason: 'the download got no answer, or one that sends it on to another address',
       requests: [memberTarballRoute, downloadRoute],
     },
     {
@@ -269,7 +268,7 @@ describe('createMemberPackageSource', () =>
     expect(bucketKeys).toEqual([]);
   });
 
-  it('names neither the signature nor the token where the error of a fetch quotes both', async () =>
+  it('names neither the address nor the token where the error of a fetch quotes both', async () =>
   {
     const { source } = buildSpecSource(
       { [memberDocumentRoute]: [documentAnswer], [memberTarballRoute]: [signedUrlAnswer] },
@@ -280,11 +279,10 @@ describe('createMemberPackageSource', () =>
           : null;
       },
     );
-    const reason = await loadParserTarball(source);
 
-    expect(reason).toContain(DOWNLOAD_ADDRESS);
-    expect(reason).not.toContain(SPEC_SIGNATURE);
-    expect(reason).not.toContain(SPEC_READ_TOKEN);
+    expect(await loadParserTarball(source)).toBe(
+      'the download got no answer, or one that sends it on to another address',
+    );
   });
 
   it('names no signature where the error of a body that breaks off quotes it', async () =>

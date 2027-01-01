@@ -13,6 +13,7 @@ import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
 import {
   artifactKinds,
   buildArtifactFileName,
+  buildPackedArtifactFileName,
   requiredArtifactKinds,
   sumSizeBytes,
 } from '@rattlebell/contract/artifact-entry';
@@ -124,7 +125,7 @@ export const packArtifacts = async (params: {
   for (const { crateName, kind } of places)
   {
     const fileName = buildArtifactFileName(crateName, kind);
-    const packedFilePath = join(params.packedFolderPath, `${fileName}.zst`);
+    const packedFilePath = join(params.packedFolderPath, buildPackedArtifactFileName(fileName));
     const artifacts = packedArtifacts.map((entry) => entry.artifact);
 
     const packed = await readProverFile({

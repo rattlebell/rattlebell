@@ -5,12 +5,12 @@ import type { CrateList } from '../prover-job.ts';
 import { buildSpecIntegrity, specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { planArtifactEntry } from '@rattlebell/proof-system/artifact-entry-plan';
+import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 import { describe, expect, it } from 'vitest';
 
 import { checkIdentity, parserName, parserVersion, textName, textVersion } from '../checked-packages.fixtures.ts';
 import { parseCrateList } from '../prover-job.ts';
-import { planCheckEntry } from './plan-check-entry.ts';
+import { planCheckEntries } from './plan-check-entry.ts';
 
 const grammarName = packageNameSchema.parse('acme__grammar');
 
@@ -43,12 +43,12 @@ const parserCrates = {
   ],
 };
 
-const planSpecEntry = (
+const planSpecEntries = (
   packages: Parameters<typeof buildCrateList>[0],
-  changes: Partial<Parameters<typeof planCheckEntry>[0]> = {},
-): ReturnType<typeof planCheckEntry> =>
+  changes: Partial<Parameters<typeof planCheckEntries>[0]> = {},
+): ReturnType<typeof planCheckEntries> =>
 {
-  return planCheckEntry({
+  return planCheckEntries({
     crateList: buildCrateList(packages),
     // In another order than the list, which alone knows what depends on what.
     versions: [parserVersionEntry, textVersionEntry],
@@ -59,9 +59,9 @@ const planSpecEntry = (
   });
 };
 
-describe('planCheckEntry', () =>
+describe('planCheckEntries', () =>
 {
-  it('plans the entry of the version under check over the versions and the integrities of the runner', () =>
+  it('plans the entry of each package, that under check last, over the versions and the integrities of the runner', () =>
   {
     const [text, parser] = buildCrateList([textCrates, parserCrates]).packages;
 
@@ -70,9 +70,9 @@ describe('planCheckEntry', () =>
       throw new Error('The crate list of the spec names two packages.');
     }
 
-    const plan = planSpecEntry([textCrates, parserCrates]);
+    const plans = planSpecEntries([textCrates, parserCrates]);
 
-    expect(plan).toEqual(planArtifactEntry({
+    expect(plans).toEqual(planArtifactEntries({
       packages: [
         { ...textVersionEntry, crates: text.crates },
         { ...parserVersionEntry, crates: parser.crates },
@@ -80,11 +80,14 @@ describe('planCheckEntry', () =>
       compiler: checkIdentity.compiler,
       provenance: entryProvenance,
     }));
-    expect(plan).toMatchObject({
+    expect(plans).toMatchObject({
       success: true,
-      value: { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
+      value: [
+        { inputs: { name: textName, version: textVersion, integrity: buildSpecIntegrity('b') } },
+        { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
+      ],
     });
-    expect(JSON.stringify(plan)).not.toContain('bellVersion');
+    expect(JSON.stringify(plans)).not.toContain('bellVersion');
   });
 
   it.each<{ title: string; packages: Parameters<typeof buildCrateList>[0]; error: unknown; }>([
@@ -112,6 +115,6 @@ describe('planCheckEntry', () =>
     },
   ])('has no plan for a list that $title', (testCase) =>
   {
-    expect(planSpecEntry(testCase.packages)).toEqual({ success: false, error: testCase.error });
+    expect(planSpecEntries(testCase.packages)).toEqual({ success: false, error: testCase.error });
   });
 });

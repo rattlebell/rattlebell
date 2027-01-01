@@ -7,6 +7,10 @@ export type CheckerLogEvent =
   | 'step-ended'
   | 'crate-list-stderr'
   | 'prover-stderr'
+  | 'entry-left-out'
+  | 'entry-hash-mismatch'
+  | 'entries-taken'
+  | 'proof-discarded'
   | 'check-answered'
   | 'check-undecided'
   | 'program-not-saved'
@@ -16,7 +20,8 @@ export type CheckerLogEvent =
   | 'toolchain-prepared'
   | 'toolchain-not-prepared';
 
-// Never a credential, never a value of the environment but the identifiers of the check, never the body of an answer.
+// Never a credential or a signed address, never a value of the environment but the identifiers of the check, and never
+// the body of an answer but that of a discarded proof, which stands nowhere else.
 export type CheckerLogFacts = Record<string, string | number | string[]>;
 
 export type CheckerLog = (event: CheckerLogEvent, facts: CheckerLogFacts) => void;
@@ -32,6 +37,10 @@ const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
   'step-ended': ['step', 'durationMs'],
   'crate-list-stderr': null,
   'prover-stderr': null,
+  'entry-left-out': [],
+  'entry-hash-mismatch': [],
+  'entries-taken': ['count'],
+  'proof-discarded': [],
   'check-answered': ['state'],
   'check-undecided': null,
   'program-not-saved': null,
