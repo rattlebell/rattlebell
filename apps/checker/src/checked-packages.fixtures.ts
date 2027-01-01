@@ -40,6 +40,29 @@ export const acceptedAnswer: CheckAnswer = {
   cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
 };
 
+export const refusedAnswer: CheckAnswer = {
+  state: 'refused',
+  cause: {
+    kind: 'goals-unproved',
+    goals: [{
+      place: { path: 'src/lib.rt', line: 1, column: 1 },
+      functionName: 'acme__parser::parse',
+      message: 'a goal',
+    }],
+    goalCount: 1,
+  },
+};
+
+// Of a check whose proof took files of entries and ended in any other way than accepted.
+export const discardedAnswer: CheckAnswer = {
+  state: 'undecided',
+  cause: {
+    kind: 'no-verdict',
+    message:
+      'the proof took files of earlier proofs and did not end accepted, so the check has to be made without them',
+  },
+};
+
 export type CheckedPackage = {
   name: PackageName;
   version: Version;

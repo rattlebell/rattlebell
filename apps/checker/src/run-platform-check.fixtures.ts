@@ -195,6 +195,9 @@ export const buildCrateListLine = (...packages: SpecPackageCrates[]): string =>
 export type SpecCheckParams = {
   // Left out, those of the own user with a clean end.
   processes?: SpecProcesses;
+  // Starts a real program in the place of the fake one, so the check starts now, by the clock that program reads. The
+  // run then answers neither its crate list nor its prover, and never calls onProcessesEnd.
+  programCommand?: string[];
   // The answer the prover process prints.
   answer?: unknown;
   // What it prints beside its answer.
@@ -225,7 +228,7 @@ export type SpecCheckParams = {
   assignment?: SpecAssignment;
   // Whether the tool of the toolchain takes built crates; left out, it does.
   canTakeBuiltCrates?: BellResult<boolean>;
-  // Left out, the clock stands at STARTED_AT_MS.
+  // Left out, the clock stands at the start of the check, which is STARTED_AT_MS for the fake program.
   now?: () => number;
 };
 
@@ -443,6 +446,17 @@ export const listSavedTexts = (run: SpecCheckEnd): { path: string; text: string;
     .map((object) => ({ path: object.path, text: object.bytes.toString('utf8') }));
 };
 
+// The crates of the entries the prover process was handed.
+export const listBuiltCrateNames = (run: SpecCheckEnd): string[] =>
+{
+  return run.prover?.job.builtCrates.map((crate) => crate.name) ?? [];
+};
+
+export const listFactsOf = (run: SpecCheckEnd, event: CheckerLogEvent): CheckerLogFacts[] =>
+{
+  return run.logEntries.filter((entry) => entry.event === event).map((entry) => entry.facts);
+};
+
 // As the runner plans them, so a handed entry fits unless a spec changes it.
 const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: string): ArtifactEntryPlan[] =>
 {
@@ -518,20 +532,38 @@ const buildSpecAssignmentFiles = (params: {
   return files;
 };
 
+type SpecPlace = {
+  place: string;
+  bytes: Buffer;
+};
+
+const listCommandPlaces = (processText: string, command: SpecConfinedCommand | null): SpecPlace[] =>
+{
+  return command === null ? [] : [
+    { place: `the environment of ${processText}`, bytes: Buffer.from(command.environmentText) },
+    { place: `the arguments of ${processText}`, bytes: Buffer.from(command.argumentsText) },
+    { place: `the stdin of ${processText}`, bytes: Buffer.from(command.stdinText) },
+    { place: `the job of ${processText}`, bytes: Buffer.from(command.jobText) },
+  ];
+};
+
+// What a process that reads the packages gets of the runner.
+export const listConfinedPlaces = (run: SpecCheckEnd): SpecPlace[] =>
+{
+  return [
+    ...listCommandPlaces('the crate list', run.crateList),
+    ...listCommandPlaces('the prover process', run.prover),
+    ...run.homeFiles.map((file) => ({ place: file.path, bytes: file.bytes })),
+  ];
+};
+
 // What opens or places a file reaches neither the log nor a document, and no process that reads a package.
 const assertSecretsKept = (run: SpecCheckEnd, secretTexts: string[]): void =>
 {
-  const confinedTexts = [run.prover, run.crateList].flatMap((command) =>
-  {
-    return command === null
-      ? []
-      : [command.environmentText, command.argumentsText, command.stdinText, command.jobText];
-  });
   const places = [
     { place: 'the log', bytes: Buffer.from(JSON.stringify(run.logEntries)) },
     { place: 'the documents', bytes: Buffer.from(JSON.stringify(run.savedDocuments)) },
-    { place: 'a process of the checker user', bytes: Buffer.from(confinedTexts.join('\n')) },
-    ...run.homeFiles.map((file) => ({ place: file.path, bytes: file.bytes })),
+    ...listConfinedPlaces(run),
   ];
 
   for (const secretText of secretTexts)
@@ -567,8 +599,9 @@ export const runSpecCheckAgainst = async (
     : buildOwnUser(homeFolder.path);
 
   await chown(programFolder.path, checkerUser.uid, checkerUser.gid);
-  // As in the image: the home belongs to the runner, and the user only enters it.
+  // As in the image: both belong to the runner, and the user only enters them.
   await chmod(homeFolder.path, 0o755);
+  await chmod(toolchainsFolder.path, 0o755);
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
 
   const savesArtifacts = params.savesArtifacts ?? false;
@@ -634,9 +667,11 @@ export const runSpecCheckAgainst = async (
     answerFile: params.assignment?.answerFile,
   });
 
+  const startedAtMs = params.programCommand === undefined ? STARTED_AT_MS : Date.now();
+
   const end = await runPlatformCheck({
     environment: environment,
-    startedAtMs: STARTED_AT_MS,
+    startedAtMs: startedAtMs,
     storage: {
       loadRegistryObject: (key, signal) =>
       {
@@ -649,7 +684,7 @@ export const runSpecCheckAgainst = async (
     fetch: fileHost.fetch,
     checkerUser: checkerUser,
     pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
-    programCommand: ['/bin/sh', programPath, programFolder.path],
+    programCommand: params.programCommand ?? ['/bin/sh', programPath, programFolder.path],
     toolchainsFolderPath: toolchainsFolder.path,
     bellVersion: versionSchema.parse('0.9.0'),
     canTakeBuiltCrates: () => Promise.resolve(params.canTakeBuiltCrates ?? { success: true, value: true }),
@@ -674,7 +709,7 @@ export const runSpecCheckAgainst = async (
 
       return hasProverRun ? processes.end : processes.endAfterCrateList ?? cleanEnd;
     },
-    now: params.now ?? (() => STARTED_AT_MS),
+    now: params.now ?? (() => startedAtMs),
     log: createCheckLog(environment.memberAccess, recordLogEntry),
   });
 

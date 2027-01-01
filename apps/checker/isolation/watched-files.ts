@@ -26,7 +26,7 @@ export const watchedPaths: string[] = [
 // the one exception, which isSourceSpec holds.
 export const watchExemptions: WatchExemption[] = [
   {
-    reason: 'The cases of the runner hold its order, and the case of the image that runs it holds its drop.',
+    reason: 'The cases of the runner hold what it takes from checker, and that it takes it only after the proof.',
     paths: ['apps/checker/src/run-platform-check.ts'],
   },
   {
@@ -34,6 +34,8 @@ export const watchExemptions: WatchExemption[] = [
     paths: [
       'apps/checker/src/aws-platform-check-storage.ts',
       'apps/checker/src/check/deadline.ts',
+      'apps/checker/src/check/listed-check.ts',
+      'apps/checker/src/check/load-assignment.ts',
       'apps/checker/src/check/result-document.ts',
       'apps/checker/src/check/versions.ts',
       'apps/checker/src/checker/environment.ts',
@@ -45,6 +47,7 @@ export const watchExemptions: WatchExemption[] = [
       'apps/checker/src/platform-check-storage.ts',
       'apps/checker/src/proving-toolchain.ts',
       'apps/checker/src/route-package-source.ts',
+      'apps/checker/src/signed-file.ts',
       'apps/checker/src/stdout-log.ts',
     ],
   },

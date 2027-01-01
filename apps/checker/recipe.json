@@ -1,11 +1,14 @@
 {
-  "recipe": "sha256-rdDrBeQNQYD+Cwhz1dgHdUHkN7KvTjL+wlWnboX1o8U=",
+  "recipe": "sha256-pJk8Gb0CtOef1s3IVoSMQcNSWXxQxwGMT4aouFcgp2o=",
   "imageCases": [
-    "checker-can-change-nothing-root-runs",
+    "checker-can-change-neither-what-root-runs-nor-its-home",
+    "checker-can-neither-change-nor-replace-what-it-is-handed",
     "checker-cannot-read-the-environment-of-root",
+    "checker-finds-no-address-the-check-is-handed",
     "checker-has-its-own-ids-and-no-other-group",
     "image-holds-no-setuid-or-setgid-binary",
     "no-child-takes-the-network-filter-off",
+    "no-file-of-an-entry-unpacks-to-more-than-its-document-says",
     "no-process-of-checker-outlives-its-end",
     "no-proof-starts-without-its-network-filter",
     "prover-finds-no-way-around-its-network-filter",
@@ -18,15 +21,20 @@
   "runnerCases": [
     "no-file-above-the-bound-is-taken-for-a-program",
     "no-file-above-the-bound-is-taken-for-an-artifact",
+    "no-file-of-an-entry-is-taken-with-another-hash",
     "no-file-of-another-owner-is-taken-for-a-program",
     "no-file-of-another-owner-is-taken-for-an-artifact",
     "no-link-is-taken-for-a-program",
     "no-link-is-taken-for-an-artifact",
+    "no-process-of-checker-gets-an-address-the-check-is-handed",
     "no-prover-starts-while-processes-live-on",
     "nothing-is-taken-while-processes-live-on",
+    "nothing-of-a-proof-over-entries-is-taken-unless-it-is-accepted",
     "processes-end-before-anything-is-taken",
     "prover-gets-an-allowlisted-environment",
     "prover-gets-no-secret-of-a-private-check"
   ],
-  "retiredCases": []
+  "retiredCases": [
+    "checker-can-change-nothing-root-runs"
+  ]
 }

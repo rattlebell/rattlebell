@@ -19,7 +19,11 @@ import { findProvingToolchain } from './proving-toolchain.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export const toolchainArchives = {
-  'build': buildZstdArchive(compilerBuildFixtureEntries),
+  'build': buildZstdArchive([
+    ...compilerBuildFixtureEntries,
+    // An empty file stands for the released tool, whose bytes no spec holds.
+    { path: 'cargo_rattle.py', type: 'File', mode: 0o644, body: '' },
+  ]),
   'proof-kit': buildZstdArchive(compilerProofKitFixtureEntries),
 };
 

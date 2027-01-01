@@ -33,7 +33,9 @@ import {
   buildCheckedPackage,
   buildParserPackages,
   checkIdentity,
+  discardedAnswer,
   parserName,
+  refusedAnswer,
   textName,
 } from './checked-packages.fixtures.ts';
 import {
@@ -49,6 +51,8 @@ import {
   buildCrateListLine,
   buildReportedProgram,
   compilerKey,
+  listBuiltCrateNames,
+  listFactsOf,
   listSavedTexts,
   runningCheck,
   runSpecCheck,
@@ -703,31 +707,7 @@ const changeTextEntry = (
   return { changeEntry: (entry, plan) => plan.inputs.name === textName ? change(entry, plan) : entry };
 };
 
-const listBuiltCrateNames = (run: SpecCheckEnd): string[] =>
-{
-  return run.prover?.job.builtCrates.map((crate) => crate.name) ?? [];
-};
-
-const listFactsOf = (run: SpecCheckEnd, event: string): unknown[] =>
-{
-  return run.logEntries.filter((entry) => entry.event === event).map((entry) => entry.facts);
-};
-
-const refusedAnswer: CheckAnswer = {
-  state: 'refused',
-  cause: {
-    kind: 'goals-unproved',
-    goals: [{
-      place: { path: 'src/lib.rt', line: 1, column: 1 },
-      functionName: 'acme__parser::parse',
-      message: 'a goal',
-    }],
-    goalCount: 1,
-  },
-};
-const discardedDocument = buildNoVerdictDocument(
-  'the proof took files of earlier proofs and did not end accepted, so the check has to be made without them',
-);
+const discardedDocument = buildSavedDocument(discardedAnswer);
 
 describe('runPlatformCheck that is handed entries', () =>
 {
