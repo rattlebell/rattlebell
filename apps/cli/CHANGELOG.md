@@ -28,6 +28,10 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   Where a security advisory reaches the version `bell` would keep or take, `bell` now takes the nearest newer version none reaches, even one younger than `minimumReleaseAgeHours`. This holds in every command that chooses versions, such as `bell update`, `bell audit --fix`, `bell x`, and a `bell install` without a lockfile. An install from a lockfile moves nothing. The output names each version that skipped the age, and `--json` lists it in `youngFixes`. No option turns this off: to decide on each new version yourself, commit `rattlebell.lock` and install with `--frozen-lockfile`; see the [docs](https://rattlebell.com/docs/dependencies#the-fix-of-a-security-advisory).
 
+- count folders toward the package limit and cap the depth of a path and the size of the packed manifest (#398)
+
+  A package can hold up to 20,000 files and folders together. For example, `src/a.rt` and `src/b.rt` count as three entries because they share the folder `src/`. A path can have up to 64 parts, including the file name, and the packed `rattlebell.json` can take up to 256 KiB. Run `bell pack` before publishing. If you exceed a limit, shorten the paths, trim the manifest or split the package.
+
 - change the text of `bell search`, `bell diff`, and `bell tree --depth` (#230, #309, #338)
 
   This concerns only a script that reads this text. The text of `bell search` starts with a line of column names and has the columns Score and Likes before the description. In `bell diff`, a change in your project starts with its file, line, and column. In `bell tree --depth`, a package that several paths reach stands at its shortest one, so lines can move. Read the output of `--json` instead: it holds every field it had before.
@@ -106,6 +110,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - show `bell docs` faster for packages with many types (#235, #256)
 - suggest similar names faster (#255)
 - ask the registry for its toolchains only once per install (#325)
+- unpack packages faster when many files share the same folders (#406)
 
 ### Fixes
 
@@ -118,6 +123,8 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - keep `bell mutate` working on very large functions, such as generated ones (#319)
 - keep the options and filters of `bell test` in the command an error suggests (#340)
 - keep a stored package read-only when `bell` fails to move it (#246)
+- report missing standard library crates and missing permission to run `rattle` when `bell doctor` checks a Mac compiler with `--compiler` (#404, #408)
+- skip files you cannot execute on Unix when `bell add -g` and `bell doctor` look for a command on `PATH` (#423)
 - explain why rootless Podman cannot read a toolchain (#245)
 - keep tables readable in narrow terminals (#242)
 - handle Ctrl-C while a program is starting (#241)
