@@ -150,11 +150,20 @@ An install needs room for an archive and its unpacked files at once. It checks t
 
 `bell` can download the toolchains and the [packages in the store](/docs/installing#the-store) again. So it marks `<RATTLEBELL_HOME>/compilers/` and `<RATTLEBELL_HOME>/store/` as caches with a file [CACHEDIR.TAG](https://bford.info/cachedir/), written after the first download into each folder. Backup programs that know this file can skip both folders: restic, Borg and GNU tar do so with `--exclude-caches`.
 
-Time Machine ignores the file. On a Mac, exclude the folders once by hand:
+Time Machine ignores the file. On a Mac, you can exclude each cache folder that already exists.
 
 ```sh
-tmutil addexclusion ~/.rattlebell/compilers ~/.rattlebell/store
+bell_home="${RATTLEBELL_HOME:-$HOME/.rattlebell}"
+for cache in "$bell_home/compilers" "$bell_home/store"
+do
+  if [ -d "$cache" ]; then
+    tmutil addexclusion "$cache"
+    tmutil isexcluded "$cache"
+  fi
+done
 ```
+
+Check that each folder shows as `[Excluded]`. The exclusion belongs to the folder. Run the commands again when the other folder first appears or after you delete and recreate either one.
 
 After you restore a backup without them, run `bell install` in each project. The mark leaves out `<RATTLEBELL_HOME>/programs/`, since the commands you kept with [bell add -g](/docs/published-programs) start from there.
 
