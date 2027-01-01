@@ -52,9 +52,12 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && find / -xdev -type f -perm /06000 -exec chmod a-s {} +
 
-# The prover process and all it starts run as checker, started by start-confined.py; the runner alone stays root.
+# The prover process and all it starts run as checker, started by start-confined.py; the runner alone stays root. The home
+# belongs to root too, so checker replaces nothing the runner puts there. It writes to the folders work and tmp alone,
+# which the runner makes in it for each check.
 RUN groupadd --gid 10001 checker \
-  && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/checker --shell /usr/sbin/nologin checker
+  && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /home/checker --shell /usr/sbin/nologin checker \
+  && mkdir --mode 0755 /home/checker
 
 COPY --from=build /stage/ /
 

@@ -13,9 +13,8 @@ import { listenOnFreePort } from '@rattlebell/child-process/free-port';
 import { z } from 'zod';
 
 import { runSpecCheck } from '../src/run-platform-check.fixtures.ts';
-import { loadCommandLines } from './image-commands.ts';
+import { loadCommandLines, PYTHON_PATH } from './image-commands.ts';
 
-const PYTHON_PATH = '/usr/bin/python3';
 const PROBES_PATH = join(import.meta.dirname, 'network-probes.py');
 const RESOLVER_SETTINGS_PATH = '/etc/resolv.conf';
 

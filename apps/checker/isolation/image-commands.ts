@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 
 import { runAsCheckerUser } from '../src/checker/user.ts';
 
+export const CHECKER_BUNDLE_PATH = '/opt/rattlebell/checker.mjs';
+export const PYTHON_PATH = '/usr/bin/python3';
+
 type ImageCommandRun = CheckerCommandRun & {
   stderrLines: string[];
 };
@@ -43,4 +46,20 @@ export const loadCommandLines = async (user: CheckerUser, command: string[]): Pr
   assert.ok(run.stdoutLines !== null);
 
   return run.stdoutLines;
+};
+
+// Of the folder and all below it on its file system, each path whose content or mode the user can change. In a folder
+// that is none of them, the user can neither rename nor remove what stands there.
+export const findChangeablePaths = async (user: CheckerUser, folderPath: string): Promise<string[]> =>
+{
+  // Every link has the mode 0777, and find would not exit 0 at a folder the user cannot read.
+  const paths = await loadCommandLines(user, [
+    '/usr/bin/find',
+    folderPath,
+    '-xdev',
+    ...['!', '-type', 'l', '(', '-writable', '-o', '-uid', String(user.uid), ')', '-print'],
+    ...['-o', '-type', 'd', '!', '-readable', '-prune'],
+  ]);
+
+  return paths.toSorted();
 };
