@@ -6,6 +6,7 @@ import { setTimeout } from 'node:timers/promises';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { gatherChildProcess } from '@rattlebell/child-process/child-process';
+import { specSourceCommand } from '@rattlebell/child-process/source-command.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
@@ -167,7 +168,7 @@ describe('spoolVerifiedFile', () =>
 
     const gathered = await gatherChildProcess({
       command: [
-        process.execPath,
+        ...specSourceCommand,
         '--input-type=module',
         '-e',
         buildFailingSpoolScript(path.join(folderPath, 'program')),
