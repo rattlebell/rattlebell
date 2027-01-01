@@ -188,7 +188,9 @@ Save the project and choose **rattlebell: Show changes the proof accepts in Prob
 - Choose **undecided-mutation** to see why a build or proof ended without an answer.
 - If changes were left untried, none compiled or there was nothing to change, see **bell mutate** in **Output**.
 
-A run proves many versions of your code and can take up to 30 minutes for each project. You can cancel it in its notification, which drops what it found so far. For a shorter run, [choose functions](/docs/mutating#choose-the-functions) in the terminal. Editing a file clears its results. Lints, proofs, coverage and contract strength keep their own.
+A run proves many versions of your code and can take up to 30 minutes for each project. You can cancel it in its notification, which drops what it found so far. Editing a file clears its results. Lints, proofs, coverage and contract strength keep their own.
+
+For a shorter run, open and save a `.rt` or `.rs` file of the project and choose **rattlebell: Show changes the proof accepts in the open file (bell mutate)**. It tries only the functions in that file and keeps what an earlier run found in other files. To try a single function, [name it](/docs/mutating#choose-the-functions) in the terminal.
 
 ## Test Explorer
 

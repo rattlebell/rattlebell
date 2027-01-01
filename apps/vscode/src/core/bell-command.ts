@@ -19,6 +19,9 @@ export type ProblemCommand = (typeof problemCommands)[number];
 
 export const FORMAT_DOCUMENT_COMMAND = 'rattlebell.formatDocument';
 
+// The findings of rattlebell.mutateProjects, for the open file alone.
+export const MUTATE_FILE_COMMAND = 'rattlebell.mutateFile';
+
 export const DISCOVER_TESTS_COMMAND = 'rattlebell.discoverTests';
 
 export type BellCommandKind = (typeof bellCommandKinds)[number];
