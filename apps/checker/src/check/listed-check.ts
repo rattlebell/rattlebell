@@ -69,15 +69,6 @@ export const getHardStopDistance = (check: ListedCheck): HardStopDistance =>
   return { hardStopMs: check.deadlines.hardStopMs, nowMs: check.run.now() };
 };
 
-// The signal ends the request and the body of its answer.
-export const bindFetchToSignal = (fetchFile: typeof fetch, signal: AbortSignal): typeof fetch =>
-{
-  return (input, init) =>
-  {
-    return fetchFile(input, { ...init, signal: signal });
-  };
-};
-
 // An entry never costs a verdict, so an error nobody expects of one is a reason too.
 export const attemptEntry = async <T>(
   makeEntry: () => Promise<Result<T, string>> | Result<T, string>,

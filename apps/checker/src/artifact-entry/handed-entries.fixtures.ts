@@ -1,11 +1,10 @@
 import type { ArtifactEntry, ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { HandedEntry } from '@rattlebell/contract/check-assignment';
-import type { SizedIntegrity } from '@rattlebell/contract/versions';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
 import { zstdCompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import {
   ARTIFACT_ENTRY_FORMAT_VERSION,
   artifactEntryInputsSchema,
@@ -105,11 +104,6 @@ export const waitForAbort = (url: string, signal: AbortSignal | null): Promise<R
   });
 };
 
-const buildSizedIntegrity = (bytes: Buffer): SizedIntegrity =>
-{
-  return { integrity: computeIntegrity(bytes), sizeBytes: bytes.length };
-};
-
 // Of version 1.0.0 of a package above no other, with the key its inputs have.
 export const buildSpecPlan = (name: string, crates: Record<string, string[]>): ArtifactEntryPlan =>
 {
@@ -135,12 +129,20 @@ export const buildSpecPlan = (name: string, crates: Record<string, string[]>): A
 
 export type SpecHandedEntry = {
   handed: HandedEntry;
+  // As it stands before changeDocument, so a spec that changes it finds the changed one in the files alone.
+  document: ArtifactEntry;
   files: SpecSignedFiles;
 };
 
 export const getSpecArtifactUrl = (fileName: string): string =>
 {
   return buildSpecSignedUrl(buildPackedArtifactFileName(fileName));
+};
+
+// The entry with other bytes behind the address of a file, of which its document says what it said before.
+export const putSpecArtifact = (entry: SpecHandedEntry, fileName: string, packedBytes: Buffer): SpecHandedEntry =>
+{
+  return { ...entry, files: new Map(entry.files).set(getSpecArtifactUrl(fileName), packedBytes) };
 };
 
 // The entry a check of the package of the plan saved, as an assignment hands it over, with every kind of file.
@@ -165,28 +167,30 @@ export const buildSpecHandedEntry = (
       return {
         crateName: crate.name,
         kind: kind,
-        plain: buildSizedIntegrity(plain),
-        packed: buildSizedIntegrity(packed),
+        plain: computeSizedIntegrity(plain),
+        packed: computeSizedIntegrity(packed),
       };
     });
   });
-  const document = Buffer.from(JSON.stringify(changeDocument({
+  const document: ArtifactEntry = {
     formatVersion: ARTIFACT_ENTRY_FORMAT_VERSION,
     kind: 'proof',
     key: plan.key,
     inputs: plan.inputs,
     artifacts: artifacts,
-  })));
+  };
+  const documentBytes = Buffer.from(JSON.stringify(changeDocument(document)));
   const documentUrl = buildSpecSignedUrl(`${plan.inputs.name}/entry.json`);
 
-  files.set(documentUrl, document);
+  files.set(documentUrl, documentBytes);
 
   return {
     handed: {
       key: plan.key,
-      document: { ...buildSizedIntegrity(document), url: documentUrl },
+      document: { ...computeSizedIntegrity(documentBytes), url: documentUrl },
       artifactUrls: artifactUrls,
     },
+    document: document,
     files: files,
   };
 };

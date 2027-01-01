@@ -3,7 +3,7 @@ import type { CheckObject, PlatformCheckStorage } from './platform-check-storage
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeIntegrity, computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildPlatformCheckObjectKey, platformCheckResultFolderSchema } from '@rattlebell/contract/checks';
@@ -116,12 +116,7 @@ const buildFileObject = (filePath: string): CheckObject =>
 {
   return {
     buildKey: (task) => buildPlatformCheckObjectKey(task, 'artifacts/acme__http.rti.zst'),
-    body: {
-      kind: 'file',
-      filePath: filePath,
-      integrity: computeIntegrity(Buffer.from(packedText)),
-      sizeBytes: packedText.length,
-    },
+    body: { kind: 'file', filePath: filePath, ...computeSizedIntegrity(Buffer.from(packedText)) },
     contentType: 'application/zstd',
   };
 };

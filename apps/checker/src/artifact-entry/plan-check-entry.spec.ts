@@ -3,16 +3,20 @@ import type { CheckProvenance } from '@rattlebell/contract/checks';
 import type { CrateList } from '../prover-job.ts';
 
 import { buildSpecIntegrity, specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 import { describe, expect, it } from 'vitest';
 
-import { checkIdentity, parserName, parserVersion, textName, textVersion } from '../checked-packages.fixtures.ts';
+import {
+  checkIdentity,
+  grammarName,
+  parserName,
+  parserVersion,
+  textName,
+  textVersion,
+} from '../checked-packages.fixtures.ts';
 import { parseCrateList } from '../prover-job.ts';
 import { planCheckEntries } from './plan-check-entry.ts';
-
-const grammarName = packageNameSchema.parse('acme__grammar');
 
 const entryProvenance = { ...specIntegrities, proofSystem: { name: 'cargo-rattle', methodVersion: 3 } };
 const provenance: CheckProvenance = { ...entryProvenance, bellVersion: versionSchema.parse('0.9.0') };

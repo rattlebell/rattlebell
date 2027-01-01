@@ -9,6 +9,7 @@ import type { ConfinedRun, ConfinedRunFault, ProverReport } from '../prover-job.
 import type { EntryPlanning, ListedCheck } from './listed-check.ts';
 import type { CheckedVersion } from './versions.ts';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey } from '@rattlebell/contract/registry-layout';
@@ -25,13 +26,7 @@ import {
 } from '../prover-job.ts';
 import { prepareToolchainFolder } from '../toolchain-folder.ts';
 import { getHandedCrateListTimeout, getOwnCrateListTimeout, getProverTimeout } from './deadline.ts';
-import {
-  attemptEntry,
-  bindFetchToSignal,
-  getHardStopDistance,
-  measureStep,
-  NO_ENTRY_TIME_REASON,
-} from './listed-check.ts';
+import { attemptEntry, getHardStopDistance, measureStep, NO_ENTRY_TIME_REASON } from './listed-check.ts';
 import { loadAssignment } from './load-assignment.ts';
 import { prepareProverInput, replaceProverJob } from './prover-input.ts';
 import { decideTakenReport, listTakeableEntries, takeHandedEntries } from './taken-entries.ts';
@@ -44,7 +39,7 @@ const loadCheckAssignment = async (check: ListedCheck): Promise<Result<CheckAssi
 
   return assignment === null
     ? { success: true, value: null }
-    : loadAssignment(bindFetchToSignal(check.run.fetch, check.signal), assignment);
+    : loadAssignment(buildEndingFetch(check.run.fetch, check.signal), assignment);
 };
 
 const loadListedRun = async (check: ListedCheck): Promise<Result<CheckRun, string>> =>

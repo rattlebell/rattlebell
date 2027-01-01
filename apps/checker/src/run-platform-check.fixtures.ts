@@ -486,7 +486,8 @@ const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: strin
   return plans.value;
 };
 
-const listVersionsBelow = (checkedPackages: CheckedPackage[]): Record<string, string> =>
+// The dependencies of the run of a check, whose own package stands first.
+export const listVersionsBelow = (checkedPackages: CheckedPackage[]): Record<string, string> =>
 {
   return Object.fromEntries(checkedPackages.slice(1).map((entry) => [entry.name, entry.version]));
 };

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeIntegrity, computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import {
   buildArtifactFileName,
   buildPackedArtifactFileName,
@@ -22,7 +22,7 @@ import { z } from 'zod';
 
 import {
   buildSpecHandedEntry,
-  getSpecArtifactUrl,
+  putSpecArtifact,
   specAddressParts,
 } from '../src/artifact-entry/handed-entries.fixtures.ts';
 import { discardedAnswer, parserName, textName } from '../src/checked-packages.fixtures.ts';
@@ -205,14 +205,14 @@ const putHugeFile = (_entry: SpecHandedEntry, plan: ArtifactEntryPlan): SpecHand
     const artifacts = document.artifacts.map((artifact) =>
     {
       return artifact.kind === 'rti'
-        ? { ...artifact, packed: { integrity: computeIntegrity(packed), sizeBytes: packed.length } }
+        ? { ...artifact, packed: computeSizedIntegrity(packed) }
         : artifact;
     });
 
     return { ...document, artifacts: artifacts };
   });
 
-  return { ...changedEntry, files: new Map(changedEntry.files).set(getSpecArtifactUrl(hugeFileName), packed) };
+  return putSpecArtifact(changedEntry, hugeFileName, packed);
 };
 
 const holdUnpackedSize = async (user: CheckerUser): Promise<void> =>

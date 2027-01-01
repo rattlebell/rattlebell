@@ -3,7 +3,7 @@ import { open, readFile, stat, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 import { describe, expect, it } from 'vitest';
@@ -52,8 +52,8 @@ describe('packOpenFile', () =>
     expect(packed).toEqual({
       success: true,
       value: {
-        plain: { integrity: computeIntegrity(plainBytes), sizeBytes: plainBytes.byteLength },
-        packed: { integrity: computeIntegrity(packedBytes), sizeBytes: packedBytes.byteLength },
+        plain: computeSizedIntegrity(plainBytes),
+        packed: computeSizedIntegrity(packedBytes),
       },
     });
   });
