@@ -1,4 +1,3 @@
-import type { PackageSort } from '@rattlebell/contract/package-search';
 import type { MemberPackageListing } from '@rattlebell/contract/routes/members';
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
 import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
@@ -10,7 +9,7 @@ import { toKeyword } from '@rattlebell/contract/keywords';
 import { membersRoutes } from '@rattlebell/contract/routes/members';
 import { packageListingSchema } from '@rattlebell/contract/routes/packages';
 
-import type { SearchResult } from './search.ts';
+import type { SearchResult, SearchSort } from './search.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -30,7 +29,7 @@ import { searchCommand } from './search.ts';
 // A listing as bell search prints it.
 const searchListingSchema = packageListingSchema.omit({ totalWeeklyDownloads: true }).transform((listing) =>
 {
-  return { ...listing, bellCount: listing.starCount };
+  return { ...listing, likeCount: listing.starCount };
 });
 
 const fileListing = searchListingSchema.parse({
@@ -200,7 +199,7 @@ describe('the private packages of bell search', () =>
 
   it('are left out of a ranking, with no request to a member route', async () =>
   {
-    expect(getSpecValue(await runMemberSearch({ sort: 'bells' })).privatePackages).toEqual([]);
+    expect(getSpecValue(await runMemberSearch({ sort: 'likes' })).privatePackages).toEqual([]);
     expect(listSpecRequestedPaths()).toEqual([RANKINGS_PATH]);
   });
 
@@ -267,16 +266,16 @@ describe('bell search', () =>
     firstPublishedAt: firstPublishedAt,
     score: 88,
     scoreTenths: 882,
-    bellCount: 6,
+    likeCount: 6,
     starCount: 6,
   };
 
   it.each([
     { sort: 'newest', ranking: 'newest', column: 'First published', figure: '2025-03-09' },
     { sort: 'weekly-downloads', ranking: 'weekly-downloads', column: 'Downloads (7d)', figure: '42' },
-    { sort: 'bells', ranking: 'stars', column: 'Bells', figure: '6' },
-    // The older name of bells, which scripts pass.
-    { sort: 'stars', ranking: 'stars', column: 'Bells', figure: '6' },
+    { sort: 'likes', ranking: 'stars', column: 'Likes', figure: '6' },
+    // The older name of likes, which scripts pass.
+    { sort: 'stars', ranking: 'stars', column: 'Likes', figure: '6' },
     { sort: 'score', ranking: 'score', column: 'Score', figure: '88.2' },
   ])('shows the first page by $sort with its deciding column in either form', async (example) =>
   {
@@ -315,10 +314,10 @@ describe('bell search', () =>
     }
   });
 
-  it.each<{ ranking: PackageSort; column: string; }>([
+  it.each<{ ranking: SearchSort; column: string; }>([
     { ranking: 'score', column: 'Score' },
-    { ranking: 'bells', column: 'Bells' },
-    { ranking: 'stars', column: 'Bells' },
+    { ranking: 'likes', column: 'Likes' },
+    { ranking: 'stars', column: 'Likes' },
   ])('keeps the column $column of the ranking $ranking when no package has the figure', ({ ranking, column }) =>
   {
     const result = buildSearchResult({
@@ -365,9 +364,11 @@ describe('bell search', () =>
   });
 
   it.each([
-    { sort: 'name', positionals: [], fix: 'Write one of bells, score, newest, or weekly-downloads after --sort.' },
+    { sort: 'name', positionals: [], fix: 'Write one of likes, score, newest, or weekly-downloads after --sort.' },
+    // The contract takes it for the website alone.
+    { sort: 'bells', positionals: [], fix: 'Write one of likes, score, newest, or weekly-downloads after --sort.' },
     {
-      sort: 'bells',
+      sort: 'likes',
       positionals: ['file'],
       fix: 'Leave out --sort to search by word, or use --keyword to limit a ranking to one keyword.',
     },
@@ -498,7 +499,7 @@ describe('bell search', () =>
 
   it.each([
     { input: { positionals: ['file'] }, first: buildFoundAnswer({ packages: [fileListing], nextCursor: '20' }) },
-    { input: { positionals: [], sort: 'bells' }, first: Response.json({ packages: [ranked], nextCursor: '50' }) },
+    { input: { positionals: [], sort: 'likes' }, first: Response.json({ packages: [ranked], nextCursor: '50' }) },
   ])(
     'passes on the error of a later page without a partial result ($input)',
     async ({ input, first }) =>
@@ -706,11 +707,11 @@ Similar names:
     expect(writes).toBe(0);
   });
 
-  it('uses the score and bells of each listing without asking for them separately', async () =>
+  it('uses the score and likes of each listing without asking for them separately', async () =>
   {
     const packages = [
-      { ...fileListing, score: 87, scoreTenths: 874, bellCount: 1234, starCount: 1234 },
-      { ...fileListing, score: 0, scoreTenths: 0, bellCount: 0, starCount: 0 },
+      { ...fileListing, score: 87, scoreTenths: 874, likeCount: 1234, starCount: 1234 },
+      { ...fileListing, score: 0, scoreTenths: 0, likeCount: 0, starCount: 0 },
       { ...fileListing, score: 87 },
       fileWatchListing,
     ];
@@ -722,7 +723,7 @@ Similar names:
 
     for (const text of [drawn.plain, drawn.person])
     {
-      expect(text).toMatch(/Package +Version +Score +Bells +Description/u);
+      expect(text).toMatch(/Package +Version +Score +Likes +Description/u);
       expect(text).toMatch(/1\.2\.3 +87\.4 +1,234 +Paths/u);
       expect(text).toMatch(/1\.2\.3 +0\.0 +0 +Paths/u);
       expect(text).toMatch(/1\.2\.3 +87 +- +Paths/u);
@@ -733,14 +734,14 @@ Similar names:
   it('shows the same facts in a narrow terminal and leaves the table of a pipe unchanged', () =>
   {
     const result = buildSearchResult({
-      packages: [{ ...fileListing, scoreTenths: 874, bellCount: 1234, starCount: 1234 }],
+      packages: [{ ...fileListing, scoreTenths: 874, likeCount: 1234, starCount: 1234 }],
     });
     const narrow = drawSpecResult(searchCommand, result, { columns: 40 });
 
     expect(narrow.person).toContain(`  Package       @acme/file_path
   Version       1.2.3
   Score         87.4
-  Bells         1,234
+  Likes         1,234
   Description   Paths of files.`);
     expect(narrow.plain).toBe(drawSpecResult(searchCommand, result).plain);
   });
@@ -749,7 +750,7 @@ Similar names:
   {
     const result = buildSearchResult({
       packages: [{ ...fileListing, score: 100, scoreTenths: 1000 }],
-      similarPackages: [{ ...fileWatchListing, bellCount: 5, starCount: 5 }],
+      similarPackages: [{ ...fileWatchListing, likeCount: 5, starCount: 5 }],
     });
     const drawn = drawSpecResult(searchCommand, result);
 
@@ -757,7 +758,7 @@ Similar names:
     {
       expect(text).toMatch(/Package +Version +Score +Description/u);
       expect(text).toMatch(/1\.2\.3 +100\.0 +Paths/u);
-      expect(text).toMatch(/Package +Version +Bells +Description/u);
+      expect(text).toMatch(/Package +Version +Likes +Description/u);
       expect(text).toMatch(/no version to add +5 +Watches/u);
     }
   });

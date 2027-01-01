@@ -1510,7 +1510,7 @@ export const commandCatalogue = {
       stats: {
         type: 'boolean',
         default: false,
-        description: 'Ask for the bells of the package and the contract score of its newest accepted version.',
+        description: 'Ask for the likes of the package and the contract score of its newest accepted version.',
       },
     },
     allowPositionals: true,

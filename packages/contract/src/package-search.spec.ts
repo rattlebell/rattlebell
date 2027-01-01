@@ -16,9 +16,9 @@ import {
 
 describe('packageSorts', () =>
 {
-  it('offers bells in the place of stars', () =>
+  it('offers likes in the place of stars', () =>
   {
-    expect(packageSorts).toEqual(['bells', 'score', 'newest', 'weekly-downloads']);
+    expect(packageSorts).toEqual(['likes', 'score', 'newest', 'weekly-downloads']);
   });
 
   it('leads to each ranking of the registry', () =>
@@ -29,9 +29,9 @@ describe('packageSorts', () =>
 
 describe('packageSortSchema', () =>
 {
-  it('takes stars, the older name of bells, for the same ranking', () =>
+  it.each(['likes', 'bells', 'stars'])('takes %s for the ranking by stars', (sort) =>
   {
-    expect(toPackageRanking(packageSortSchema.parse('stars'))).toBe('stars');
+    expect(toPackageRanking(packageSortSchema.parse(sort))).toBe('stars');
   });
 
   it('refuses a name that is no ranking', () =>

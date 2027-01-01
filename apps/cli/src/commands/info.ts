@@ -59,9 +59,9 @@ type InfoDocument = Omit<PackageDocument, 'versions'> & {
 type PackageStats = {
   // Each null means the registry did not answer that request or the command ran offline.
   score: PackageScoreReading | null;
-  // null for a private package too, which has no bells.
-  bellCount: number | null;
-  // Follows from bellCount, and stays because scripts read it from the --json result.
+  // null for a private package too, which has no likes.
+  likeCount: number | null;
+  // Follows from likeCount, and stays because scripts read it from the --json result.
   starCount: number | null;
 };
 
@@ -145,7 +145,7 @@ const listStatsRows = (result: InfoResult): string[][] =>
 
   return result.visibility === 'private'
     ? [scoreRow]
-    : [scoreRow, ['Package bells', stats.bellCount === null ? 'unavailable' : formatNumber(stats.bellCount)]];
+    : [scoreRow, ['Package likes', stats.likeCount === null ? 'unavailable' : formatNumber(stats.likeCount)]];
 };
 
 const buildPackageTable = (result: InfoResult): Block =>
@@ -478,7 +478,7 @@ const listLatestCheckBlocks = (run: CheckRun | null): Block[] =>
 // A search can also match descriptions and keywords. Only the similar names answer a spelling mistake.
 const loadPackageError = async (context: CommandContext, name: PackageName, error: BellError): Promise<BellError> =>
 {
-  if (error.code !== 'not-found' || context.offline !== null)
+  if (error.code !== 'not-found')
   {
     return error;
   }
@@ -507,18 +507,13 @@ const loadPackageError = async (context: CommandContext, name: PackageName, erro
 
 const loadPackageStats = async (context: CommandContext, name: PackageName): Promise<PackageStats> =>
 {
-  if (context.offline !== null)
-  {
-    return { score: null, bellCount: null, starCount: null };
-  }
-
   const [score, stars] = await Promise.all([
     context.registry.packages.getPackageScore({ name: name }),
     context.registry.stars.getPackageStars({ name: name }),
   ]);
-  const bellCount = stars.success ? stars.value.starCount : null;
+  const likeCount = stars.success ? stars.value.starCount : null;
 
-  return { score: score.success ? score.value : null, bellCount: bellCount, starCount: bellCount };
+  return { score: score.success ? score.value : null, likeCount: likeCount, starCount: likeCount };
 };
 
 export const infoCommand: Command<'info', InfoResult> = {

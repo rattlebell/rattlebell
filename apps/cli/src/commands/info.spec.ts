@@ -38,6 +38,7 @@ import {
 } from '../testing/command-context.ts';
 import { specLockedRelease, specLockedTestingRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
 import {
   buildSpecCrateManifest,
@@ -255,7 +256,7 @@ describe('bell info', () =>
     const info = getSpecValue(
       await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
         ...withSpecVisibility(spec.context, null),
-        offline: { getOldestLoadTime: () => null },
+        offline: specOfflineRun,
       }),
     );
 
@@ -562,28 +563,17 @@ describe('bell info', () =>
     expect(run.requestedUrls).toHaveLength(3);
   });
 
-  it('skips the search offline or when the registry refused the request', async () =>
+  it('skips the search when the registry refused the request', async () =>
   {
-    for (const offline of [true, false])
-    {
-      const error = offline
-        ? { code: 'not-found', message: 'No package.', fix: 'Check the name.' }
-        : { code: 'unauthenticated', message: 'No access.', fix: 'Log in.' };
-      const spec = buildRecordingSpecContext({
-        cwd: '/project',
-        answers: [Response.json(error, { status: offline ? 404 : 401 }), Response.json(downloads)],
-      });
-      const outcome = await infoCommand.run({ options: { stats: false }, positionals: [exact] }, {
-        ...spec.context,
-        offline: offline ? { getOldestLoadTime: () => null } : null,
-      });
+    const error = { code: 'unauthenticated', message: 'No access.', fix: 'Log in.' };
+    const spec = buildRecordingSpecContext({
+      cwd: '/project',
+      answers: [Response.json(error, { status: 401 }), Response.json(downloads)],
+    });
+    const outcome = await infoCommand.run({ options: { stats: false }, positionals: [exact] }, spec.context);
 
-      expect(getSpecError(outcome)).toEqual({
-        ...error,
-        fix: offline ? `Check the name. ${buildPrivatePackageHint(SPEC_LOGIN_CALL)}` : 'Log in.',
-      });
-      expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
-    }
+    expect(getSpecError(outcome)).toEqual(error);
+    expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
   });
 
   it('refuses a name parsePackageDisplayName refuses as invalid-package-name, and calls no route', async () =>
@@ -670,14 +660,14 @@ describe('bell info --stats', () =>
       'https://r.test/api/v1/packages/acme__file_path/score',
       'https://r.test/api/v1/packages/acme__file_path/stars',
     ]);
-    expect(info.stats).toEqual({ score: score, bellCount: 1234, starCount: 1234 });
+    expect(info.stats).toEqual({ score: score, likeCount: 1234, starCount: 1234 });
     expect(info.versionDetail?.version).toBe('1.2.3');
     const drawn = drawSpecResult(infoCommand, info);
 
     for (const text of [drawn.plain, drawn.person])
     {
       expect(text).toMatch(/Contract score +87\.4 \(1\.2\.0\)/u);
-      expect(text).toMatch(/Package bells +1,234/u);
+      expect(text).toMatch(/Package likes +1,234/u);
     }
   });
 
@@ -695,12 +685,12 @@ describe('bell info --stats', () =>
     const info = getSpecValue(await infoCommand.run(input, spec.context));
     const plain = drawSpecResult(infoCommand, info).plain;
 
-    expect(info.stats).toEqual({ score: reading, bellCount: null, starCount: null });
+    expect(info.stats).toEqual({ score: reading, likeCount: null, starCount: null });
     expect(plain).toContain(text);
-    expect(plain).toMatch(/Package bells +unavailable/u);
+    expect(plain).toMatch(/Package likes +unavailable/u);
   });
 
-  it('keeps zero bells when the score cannot be read', async () =>
+  it('keeps zero likes when the score cannot be read', async () =>
   {
     const spec = buildRecordingSpecContext({
       cwd: '/project',
@@ -708,11 +698,11 @@ describe('bell info --stats', () =>
     });
     const info = getSpecValue(await infoCommand.run(input, spec.context));
 
-    expect(info.stats).toEqual({ score: null, bellCount: 0, starCount: 0 });
-    expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package bells +0\n/u);
+    expect(info.stats).toEqual({ score: null, likeCount: 0, starCount: 0 });
+    expect(drawSpecResult(infoCommand, info).plain).toMatch(/Package likes +0\n/u);
   });
 
-  it('marks a private package, and names neither downloads nor bells, which it does not have', async () =>
+  it('marks a private package, and names neither downloads nor likes, which it does not have', async () =>
   {
     const spec = buildRecordingSpecContext({
       cwd: '/project',
@@ -742,7 +732,7 @@ describe('bell info --stats', () =>
     expect(info).toMatchObject({
       visibility: 'private',
       weeklyDownloads: null,
-      stats: { score: score, bellCount: null, starCount: null },
+      stats: { score: score, likeCount: null, starCount: null },
     });
     const drawn = drawSpecResult(infoCommand, info);
 
@@ -750,25 +740,8 @@ describe('bell info --stats', () =>
     {
       expect(text).toMatch(/Owner +acme\n +Visibility +private\n|Owner +acme\nVisibility +private\n/u);
       expect(text).toMatch(/Contract score +87\.4/u);
-      expect(text).not.toMatch(/downloads|bells|unavailable/u);
+      expect(text).not.toMatch(/downloads|likes|unavailable/u);
     }
-  });
-
-  it('does not request the optional readings offline', async () =>
-  {
-    const spec = buildRecordingSpecContext({
-      cwd: '/project',
-      answers: [Response.json(document), Response.json(downloads)],
-    });
-    const info = getSpecValue(
-      await infoCommand.run(input, {
-        ...spec.context,
-        offline: { getOldestLoadTime: () => null },
-      }),
-    );
-
-    expect(info.stats).toEqual({ score: null, bellCount: null, starCount: null });
-    expect(spec.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
   });
 });
 
