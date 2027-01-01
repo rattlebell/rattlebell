@@ -122,6 +122,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
     async () => (await import('./advisory.ts')).advisoryInfoCommand,
   ),
   search: bindCatalogueCommand('search', async () => (await import('./search.ts')).searchCommand),
+  functions: bindCatalogueCommand('functions', async () => (await import('./functions.ts')).functionsCommand),
   info: bindCatalogueCommand('info', async () => (await import('./info.ts')).infoCommand),
   doctor: bindCatalogueCommand('doctor', async () => (await import('./doctor.ts')).buildDoctorCommand(release())),
   // bell completion reads the list when it runs, after the list is built.

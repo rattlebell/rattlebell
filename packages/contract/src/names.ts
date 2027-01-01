@@ -223,6 +223,12 @@ export const splitInternalCrateName = (name: InternalCrateName): InternalCrateNa
   return { packageName: packageName, folderName: folderName };
 };
 
+// Whether the crate is the main one of the package or an internal one.
+export const isCrateOfPackage = (crateName: CrateName, packageName: PackageName): boolean =>
+{
+  return crateName === packageName || crateName.startsWith(`${packageName}${INTERNAL_CRATE_SEPARATOR}`);
+};
+
 // The program of a package whose root is one: http for acme__http.
 export const getRootProgramName = (packageName: PackageName): ProgramName =>
 {
@@ -244,6 +250,12 @@ export const listPackageEntries = <TValue>(record: Record<PackageName, TValue>):
 export const listSortedPackageEntries = <TValue>(record: Record<PackageName, TValue>): [PackageName, TValue][] =>
 {
   return listPackageEntries(record).toSorted((left, right) => compareCodeUnits(left[0], right[0]));
+};
+
+// The same record with its keys by code unit, so every machine writes the same bytes of it.
+export const sortPackageEntries = <TValue>(record: Record<PackageName, TValue>): Record<PackageName, TValue> =>
+{
+  return Object.fromEntries(listSortedPackageEntries(record));
 };
 
 export const listSortedPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>

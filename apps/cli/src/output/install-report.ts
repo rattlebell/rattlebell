@@ -1,6 +1,7 @@
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { YankedVersion } from '@rattlebell/contract/package-document';
+import type { VersionAdvisory, YankedVersion } from '@rattlebell/contract/package-document';
+import type { YoungFix } from '@rattlebell/resolver/version-refusals';
 
 import { toVersionNoticeLine } from '@rattlebell/contract/foreign-text';
 import {
@@ -9,7 +10,8 @@ import {
   listPackageEntries,
 } from '@rattlebell/contract/names';
 import { DEPRECATED_VERSION_INSTALLS_TEXT, formatDeprecationLine } from '@rattlebell/contract/version-notice-text';
-import { formatRefusedVersions, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
+import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
+import { formatRefusedVersions, formatTakenFrom, formatVersionRefusal } from '@rattlebell/resolver/version-refusals';
 
 import type { BroughtPackages, InstallReport, InstallResult } from '../commands/install.ts';
 import type {
@@ -20,7 +22,7 @@ import type {
   WaivedLockedVersion,
 } from '../resolve/locked-versions.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import type { PassedOverPackage } from '../resolve/resolve.ts';
+import type { PassedOverPackage, WaitingFix } from '../resolve/resolve.ts';
 import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
 
 import { formatWaivingListNote } from '../lib/dependency-lists.ts';
@@ -69,6 +71,29 @@ export const formatAffectedLine = (affected: AffectedVersion): string =>
   return `${versionText}: ${id} (${severity}), ${fixedText}: ${toVersionNoticeLine(message)}`;
 };
 
+const formatClosedAdvisories = (advisories: VersionAdvisory[]): string =>
+{
+  return `closes ${advisories.map(({ id, severity }) => `${id} (${severity})`).join(', ')}`;
+};
+
+// The summaries stand last, as in formatAffectedLine.
+export const formatYoungFix = (fix: YoungFix): string =>
+{
+  const versionText = formatPackageVersionDisplayName(fix.name, fix.version);
+  const ageText = `published ${formatRelativeTime(-fix.ageMs)}`;
+  const summariesText = fix.closedAdvisories.map(({ message }) => toVersionNoticeLine(message)).join('; ');
+
+  return `${versionText}, ${ageText}, ${formatClosedAdvisories(fix.closedAdvisories)}: ${summariesText}`;
+};
+
+export const formatWaitingFix = (fix: WaitingFix): string =>
+{
+  const versionText = formatPackageVersionDisplayName(fix.name, fix.version);
+  const takenFromText = formatTakenFrom(fix.name, fix.youngVersions);
+
+  return `${versionText} ${formatClosedAdvisories(fix.closedAdvisories)}. ${takenFromText}`;
+};
+
 // Two findings of one package count once.
 export const formatNamedPackageCount = (items: { name: PackageName; }[]): string =>
 {
@@ -85,6 +110,28 @@ const listAffectedBlocks = ({ affected, fixCommand }: AdvisoryReport): Block[] =
     note: fixCommand === null
       ? null
       : parseAsideProse(`\`${fixCommand}\` moves to a version no advisory reaches, where the ranges allow one`),
+  });
+};
+
+export const listYoungFixBlocks = (fixes: YoungFix[]): Block[] =>
+{
+  return listFindingBlocks({
+    state: 'attention',
+    items: fixes,
+    formatTitle: (count) => `Skipped the minimum release age to close an advisory: ${formatPackageCount(count)}`,
+    buildLines: (fix) => [formatYoungFix(fix)],
+    note: null,
+  });
+};
+
+export const listWaitingFixBlocks = (fixes: WaitingFix[]): Block[] =>
+{
+  return listFindingBlocks({
+    state: 'attention',
+    items: fixes,
+    formatTitle: (count) => `Closes an advisory, but waits for the minimum release age: ${formatPackageCount(count)}`,
+    buildLines: (fix) => [formatWaitingFix(fix)],
+    note: null,
   });
 };
 
@@ -180,6 +227,8 @@ export const listInstallAttentionBlocks = (report: InstallReport): Block[] =>
       note: buildAside('A locked version stays installed, but a new resolution does not take it'),
     }),
     ...listAffectedBlocks(report.advisories),
+    ...listWaitingFixBlocks(report.waitingFixes),
+    ...listYoungFixBlocks(report.youngFixes),
     ...listDeprecatedBlocks(report.deprecated),
     ...listUncheckedBlocks(report.yanks.unchecked),
     ...listFindingBlocks({

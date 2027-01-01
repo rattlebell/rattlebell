@@ -51,7 +51,7 @@ const listPartBlocks = (title: string, body: Block[]): Block[] =>
   return body.length === 0 ? [] : [{ kind: 'section', title: title, body: body }];
 };
 
-const listContractBlocks = (entry: DocsEntry): Block[] =>
+const listContractBlocks = (entry: Pick<DocsEntry, 'bounds' | 'clauses' | 'marks' | 'findings'>): Block[] =>
 {
   return [
     ...listContractParts(entry).flatMap((part) =>
@@ -65,6 +65,22 @@ const listContractBlocks = (entry: DocsEntry): Block[] =>
 
 // The signature and the comment of a stranger stand as quotes below titles of bell, so no line of them passes for one of
 // the contract.
+export const listEntryPartBlocks = (
+  entry: Pick<DocsEntry, 'kind' | 'bounds' | 'clauses' | 'marks' | 'findings' | 'comment'> & {
+    code: { text: string; } | null;
+  },
+): Block[] =>
+{
+  return [
+    ...listPartBlocks(
+      entry.kind === 'function' ? 'Signature' : 'Declaration',
+      listQuoteBlocks(entry.code?.text ?? null),
+    ),
+    ...listPartBlocks('Contract', listContractBlocks(entry)),
+    ...listPartBlocks('Comment', listQuoteBlocks(entry.comment)),
+  ];
+};
+
 const buildEntryBlock = (entry: DocsEntry): Block =>
 {
   return {
@@ -72,12 +88,7 @@ const buildEntryBlock = (entry: DocsEntry): Block =>
     title: toOneLine(`${entry.kind} ${entry.path}`),
     body: [
       ...listAsideBlocks(entry.implOf === null ? [] : [entry.implOf]),
-      ...listPartBlocks(
-        entry.kind === 'function' ? 'Signature' : 'Declaration',
-        listQuoteBlocks(entry.code?.text ?? null),
-      ),
-      ...listPartBlocks('Contract', listContractBlocks(entry)),
-      ...listPartBlocks('Comment', listQuoteBlocks(entry.comment)),
+      ...listEntryPartBlocks(entry),
     ],
   };
 };

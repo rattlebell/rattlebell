@@ -161,7 +161,7 @@
     },
     "minimumReleaseAgeHours": {
       "default": 72,
-      "description": "The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package.",
+      "description": "The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package or the version closes a security advisory.",
       "type": "integer",
       "minimum": 0,
       "maximum": 2329610472

@@ -34,6 +34,7 @@ import { toLockedBuild } from '../lib/compiler-store.ts';
 import { saveLockfile } from '../lib/lockfile.ts';
 import { saveManifest } from '../lib/project.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
+import { lockToolchains } from '../resolve/toolchain-lock.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
@@ -58,9 +59,14 @@ vi.mock('../resolve/locked-versions.ts', () =>
   return { listUnprovedLockedVersions: vi.fn() };
 });
 
+vi.mock('../resolve/load-documents.ts', () =>
+{
+  return { loadAnsweredLockedVersions: vi.fn(() => Promise.resolve([])) };
+});
+
 vi.mock('./install.ts', () =>
 {
-  return { buildRunDocumentLoader: vi.fn(), loadAnsweredLockedVersions: vi.fn(() => Promise.resolve([])) };
+  return { buildRunDocumentLoader: vi.fn() };
 });
 
 const LIST_PATH = '/api/v1/toolchain-list';
@@ -150,23 +156,16 @@ const writeLockfile = async (
   macToolchain: LockedCompilerToolchain | null = null,
 ): Promise<void> =>
 {
-  const fields: Record<string, unknown> = {
-    formatVersion: macToolchain === null ? 2 : 3,
+  const graph = lockfileFormat2Schema.parse({
+    formatVersion: 2,
     packages: Object.fromEntries(packageNames.map((name) => [name, buildSpecRegistryEntry([])])),
-  };
-
-  if (toolchain !== null)
-  {
-    fields['toolchain'] = toolchain;
-  }
-
-  if (macToolchain !== null)
-  {
-    fields['macToolchain'] = macToolchain;
-  }
+  });
 
   getSpecValue(
-    await saveLockfile({ projectFolderPath: world.folderPath, lockfile: lockfileFormat2Schema.parse(fields) }),
+    await saveLockfile({
+      projectFolderPath: world.folderPath,
+      lockfile: lockToolchains(graph, { toolchain: toolchain, macToolchain: macToolchain }),
+    }),
   );
 };
 

@@ -2,7 +2,7 @@
 
 This page explains trusted publishing: how a workflow of GitHub Actions publishes a package without a stored token, who may add a trusted publisher, and what a job must match.
 
-A trusted publisher of a package names a repository on GitHub, a workflow file in it, and optionally an environment of GitHub Actions. Any run of that workflow in that repository, in that environment when one is named, may publish new versions of the package. It may do nothing else: it cannot unpublish a version, publish another package, or act for your account in any other way.
+A trusted publisher of a package names a repository on GitHub, a workflow file in it, and optionally an environment of GitHub Actions. Any run of that workflow in that repository, in that environment when one is named, may publish new versions of the package. It may do nothing else: it cannot unpublish a version, publish another package, read a [private package](/docs/publishing#private-packages), or act for your account in any other way. A job that also installs private packages needs [a read token](/docs/ci#private-packages) beside it.
 
 Instead of a CI token kept as a secret, the job asks GitHub Actions for an OIDC token, a signed statement of the repository, the workflow, and the environment it runs in, and exchanges it with the registry for a token that publishes the one package and lives 15 minutes. The repository keeps no secret, and a run leaks nothing that lasts.
 
@@ -22,7 +22,7 @@ When the [check of your organizations](/docs/package-names#the-scope-of-an-organ
 
 ## The repository must be public
 
-The registry accepts a trusted publisher only for a public repository, and checks again at every exchange, so a repository that turned private gets no more tokens. To publish from a private repository, use a CI token; see [CI](/docs/ci).
+The registry accepts a trusted publisher only for a public repository, and checks again at every exchange, so a repository that turned private gets no more tokens. To publish from a private repository, use a CI token; see [CI](/docs/ci). That is mostly the way for a [private package](/docs/publishing#private-packages) too, whose source would else stand in a public repository.
 
 ## Add a trusted publisher
 

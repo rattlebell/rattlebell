@@ -229,6 +229,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
             findings: { entries: [], isComplete: true },
             ...outcome.value,
             programs: [],
+            takenCrates: [],
           },
         }
         : outcome;

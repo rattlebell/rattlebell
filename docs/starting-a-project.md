@@ -116,6 +116,8 @@ With `--json`, both commands answer these fields:
       "kept": [".gitignore"]
     },
     "installError": null,
+    "youngFixes": [],
+    "waitingFixes": [],
     "rattle": "rattle-foundation@0.1.0-preview.3",
     "hasProofKit": true,
     "pinError": null
@@ -127,6 +129,7 @@ With `--json`, both commands answer these fields:
 - `rattle` and `pinError`: the pin and `null`, or `null` and the error that says why the project has no pin.
 - `hasProofKit`: whether the registry lists the pinned release with a proof kit; `false` also without a pin.
 - `installError`: the error that ended the install, or `null`. The command succeeds with either error.
+- `youngFixes` and `waitingFixes`: the [fixes of advisories](/docs/json-output#fixes-that-skip-the-minimum-release-age) the install took although they are young, and those that still wait. Both are empty where the install failed.
 
 The result of `bell init` also holds `imported`: what `bell init --from` read and what it left to decide, and `null` without `--from`; see [An import](/docs/json-output#an-import).
 

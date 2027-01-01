@@ -8,8 +8,8 @@ This page explains how `bell mcp` lets an AI agent work on your project: how to 
 
 The registry has an MCP server of its own, `https://rattlebell.com/mcp`. The two share no tool, so an agent can have both:
 
-- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here.
-- **`https://rattlebell.com/mcp`** answers for published packages: search, README, files, and score. See [For AI agents](/docs/getting-started#the-mcp-server).
+- **`bell mcp`**, on your machine, answers for your project: its manifest, its locked packages and their contracts, its open goals, its check, and why a package is there. It sees what no registry can, such as a proof that fails here. It also searches the functions of every public package by their contracts.
+- **`https://rattlebell.com/mcp`** answers for public packages: search, README, files, and score. See [For AI agents](/docs/getting-started#the-mcp-server).
 
 ## Set it up
 
@@ -76,7 +76,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 
 - **The folder.** Where the client starts a server in another folder than the project, add `--folder` and the absolute path of the project.
 - **The time limit of a call.** A proof takes from seconds to minutes, and the first one also downloads the toolchain. Allow 30 minutes where the client has a limit.
-- **The variables.** Some clients hand a server few variables of your shell. Name each one it needs in the `env` of the server: one that [`bell` reads](/docs/environment-variables), such as `RATTLEBELL_HOME`, or one your network needs, such as `HTTPS_PROXY`.
+- **The variables.** Some clients hand a server few variables of your shell. Name each one it needs in the `env` of the server: one that [`bell` reads](/docs/environment-variables), such as `RATTLEBELL_HOME`, or one your network needs, such as `HTTPS_PROXY`. Write no token into a file you commit, such as `.mcp.json`; to read private packages, a `bell login` on the machine is enough.
 
 ## The tools
 
@@ -91,6 +91,7 @@ A client that starts an MCP server over stdio takes the command `bell` with the 
 | `lint`                  | Contract and code lints with locations and suggestions                                                            | [bell lint](/docs/linting)                                                        |
 | `measure_strength`      | Whether a public contract determines the outcome for each input                                                   | [bell strength](/docs/contract-strength)                                          |
 | `list_mutations`        | Proposed edits for testing the contracts of the project, without trying them                                      | [bell mutate --list](/docs/mutating#preview-the-changes)                          |
+| `search_functions`      | Functions of public packages, found by their contracts, names, and types                                          | [bell functions](/docs/finding-packages#bell-functions)                           |
 | `why_package`           | The chains that bring a package into the graph                                                                    | [bell why](/docs/dependencies#why-a-package-is-in-the-graph)                      |
 | `get_capabilities`      | What the packages may do, such as any IO                                                                          | [bell capabilities](/docs/capabilities)                                           |
 | `audit`                 | The advisories and the yanked versions that reach the project                                                     | [bell audit](/docs/installing#bell-audit)                                         |
@@ -138,6 +139,14 @@ The `counts` and `exitStatus` cover all matching functions before paging. As wit
 Call `list_mutations` with `{ "selector": "codec::encode", "kinds": ["comparison", "condition"] }` to find comparisons and conditions that a mutation run could change. This needs the compiler alone. It never writes an edit into the project or tries a proof.
 
 Each entry in `mutants` names the function, kind and place. The original source and suggested replacement are under `untrusted`. The `availableCount` covers every page. The `unmutatedFunctionCount` counts selected functions for which `bell` generated no change of any kind. Use [`bell mutate`](/docs/mutating) to find which changes survive.
+
+### Find a published function
+
+Call `search_functions` before you write a function that may exist, for example with `{ "query": "closest", "returns": "Option<usize>" }`. `query`, `takes`, `returns`, and `within` ask as the words and the options of [bell functions](/docs/finding-packages#bell-functions) do, and one of the first three has to stand there. The answer comes from the registry, so it needs a network, but no compiler.
+
+Each entry in `functions` names the function, its package, and the `standing` of its contract, `none`, `proved`, `declared`, or `on-trust`. The signature, the comment, and up to three of its `clauseCount` clauses are under `untrusted`. The tool answers the 20 closest matches, and each call is one of the 60 searches a minute the registry allows an address. Where `hasMoreFunctions` is `true`, add a word or a type, or set `within` to `clause`.
+
+The search [compares texts](/docs/finding-packages#what-the-search-cannot-do) and decides nothing about what a contract implies. Read the whole contract before you rely on it: with `bell docs`, or with `get_contracts` once the package is in the project.
 
 ### An answer has a bound
 
@@ -228,13 +237,16 @@ Not every goal has a text that proves it. [Proving](/docs/proving#read-the-outpu
 `add_package` does what [bell add](/docs/dependencies#declaring-a-dependency) does without a person at a terminal. It asks nothing, and it holds no option that lifts a rule:
 
 - A version below the [minimum release age](/docs/dependencies#minimum-release-age), or one the platform [has not accepted](/docs/platform-checks#what-an-install-takes), is passed over for an older one. Where no other version fits, the tool ends with the error and changes nothing.
+- [The fix of a security advisory](/docs/dependencies#the-fix-of-a-security-advisory) skips that age here too. The answer names it in `youngFixes`, with its age and the advisory, so the agent can tell you. `audit` answers with the same field.
 - A [gained capability](/docs/capabilities#the-warning-of-a-gained-capability) and a deprecation refuse nothing, as for the command. The answer names them, so the agent can tell you.
 
 The fix of such an error can name a command with an option such as `--allow-young`. No tool takes it, so that choice stays with you, at your terminal.
 
 ## What it never does
 
-No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`. No call of a tool gets your token: its requests to the registry go out without one, so nothing a tool does can write to your account.
+No tool publishes, yanks, deprecates, unpublishes, logs in, or changes a trusted publisher or a token. No tool takes `--unsafe`, `--allow-failed-proof`, or any other option that lowers a check, and none passes free arguments on to `bell`.
+
+The tools read the [private packages](/docs/publishing#private-packages) you may read, with [the token that reads for you](/docs/logging-in#tokens-that-read-private-packages). They use it to read alone, so nothing a tool does can write to your account. What a tool answers about a private package goes to your agent, and so to the model behind it.
 
 An agent that also has a shell can run any command there. What it may run is up to the permissions of its client.
 

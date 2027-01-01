@@ -12,7 +12,6 @@ import type { CommandOwnerRecord, ForeseenPackage, PackagePlan } from './keep-pr
 import type { LoadedPackage } from './published-program.ts';
 
 import { formatPackageCall } from '../lib/package-arguments.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { foreseePackagePrograms, loadPackageToKeep, planPackagePrograms } from './keep-programs.ts';
@@ -38,7 +37,7 @@ export const buildUpdateRun = (
 {
   // A preview reads the registry without replacing the answers a later offline run will use.
   const reader = options.isDryRun && context.offline === null
-    ? { ...context, registry: buildRegistryClient(context, context.token) }
+    ? { ...context, registry: context.registryReading.openClient(context.fetch) }
     : context;
 
   return {

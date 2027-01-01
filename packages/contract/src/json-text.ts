@@ -11,6 +11,11 @@ export const parseJsonText = (text: string): unknown =>
   }
 };
 
+export const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+{
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+};
+
 // The size of the value as JSON without white space, in UTF-8 bytes, by which a bound on a document measures it.
 export const getJsonByteCount = (value: unknown): number =>
 {

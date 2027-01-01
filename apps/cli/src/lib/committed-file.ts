@@ -1,20 +1,12 @@
-import { z } from 'zod';
+import type { ChildProcessOutcome, GatheredChildProcess } from '@rattlebell/child-process/child-process';
+import type { GitObjectId } from '@rattlebell/contract/git-source';
 
-import type {
-  ChildProcessOutcome,
-  ChildProcessTimeout,
-  GatheredChildProcess,
-} from '@rattlebell/child-process/child-process';
+import { hasSucceeded } from '@rattlebell/child-process/child-process';
+import { gitObjectIdSchema } from '@rattlebell/contract/git-source';
 
-import { buildChildProcessEnv, gatherChildProcess, hasSucceeded } from '@rattlebell/child-process/child-process';
+import type { GitCommand, GitPlace } from './git-command.ts';
 
-// Git answers from the disk alone; one that hangs, such as on a network share, must not hold the command.
-const gitTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
-
-// The full id of an object of a git repository, by SHA-1 or by SHA-256.
-export const gitObjectIdSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).brand<'GitObjectId'>();
-
-export type GitObjectId = z.infer<typeof gitObjectIdSchema>;
+import { runGitCommand } from './git-command.ts';
 
 // Git exits with 128 for every fatal fault, so only this text tells a missing repository from another one, such as a
 // repository of another user. The rest of the line names the folders git looked in.
@@ -60,42 +52,6 @@ export type CommittedFileUnsuccessful =
   | CommittedFileGitFailed;
 
 export type CommittedFile = CommittedFileFound | CommittedFileUnsuccessful;
-
-type GitPlace = {
-  folderPath: string;
-  env: Record<string, string>;
-};
-
-type GitCommand = {
-  name: 'rev-parse' | 'cat-file' | 'ls-tree';
-  arguments: string[];
-};
-
-// Git reads these before the folder it runs in. A hook of git sets GIT_DIR alone, and then takes the folder for the top
-// of the repository.
-const repositoryVariableNames = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
-
-const removeRepositoryVariables = (env: Record<string, string>): Record<string, string> =>
-{
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !repositoryVariableNames.includes(name)));
-};
-
-const runGitCommand = (place: GitPlace, command: GitCommand): Promise<GatheredChildProcess> =>
-{
-  return gatherChildProcess({
-    command: ['git', command.name, ...command.arguments],
-    folderPath: place.folderPath,
-    env: {
-      ...removeRepositoryVariables(buildChildProcessEnv(place.env)),
-      // The untranslated messages.
-      LC_ALL: 'C',
-      // A partial clone would download a missing object into the repository.
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_OPTIONAL_LOCKS: '0',
-    },
-    timeout: gitTimeout,
-  });
-};
 
 const hasExitedWith = (run: GatheredChildProcess, exitCode: number): boolean =>
 {

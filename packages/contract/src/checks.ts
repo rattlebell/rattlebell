@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ProgramName } from './names.ts';
 
 import { archivePathSchema } from './archive-paths.ts';
+import { buildBoundedListSchema } from './bounded-collections.ts';
 import { compilerIdentitySchema, compilerTargetSchema, knownCompilerMarkerSchema } from './compilers.ts';
 import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
@@ -16,8 +17,9 @@ import {
 } from './limits.ts';
 import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
+import { hasUniqueNames } from './unique-texts.ts';
 import { versionIdentitySchema } from './version-identity.ts';
-import { integritySchema, versionSchema } from './versions.ts';
+import { integritySchema, sizedIntegritySchema, versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, in a fresh task per check, by a proof with one compiler. It reads
 // apart from the proof a publisher declares, which nobody verifies. A version has at most one check per compiler: a
@@ -62,7 +64,7 @@ const reportedNameSchema = z.string()
   .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
   .refine((name) => name.search(reportedNameRefusedCharacters) === -1, 'holds a character a name refuses');
 
-const reportedNamesSchema = z.array(reportedNameSchema).max(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
+const reportedNamesSchema = buildBoundedListSchema(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT, z.array(reportedNameSchema));
 
 export const unprovedGoalSchema = z.object({
   place: sourcePlaceSchema,
@@ -93,7 +95,7 @@ const buildRefusedCauseSchema = <TGoal extends z.ZodType<UnprovedGoal>>(goal: TG
       kind: z.literal('goals-unproved'),
       // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
       // its bound.
-      goals: z.array(goal).min(1).max(CHECK_GOAL_MAX_COUNT),
+      goals: buildBoundedListSchema(CHECK_GOAL_MAX_COUNT, z.array(goal).min(1)),
       // Only the local and checker schemas refuse a lower count. A released bell still reads an older run.
       goalCount: z.number().int().positive(),
     }),
@@ -119,7 +121,10 @@ const undecidedCauseSchema = z.discriminatedUnion('kind', [
 
 const uncheckableCauseSchema = z.discriminatedUnion('kind', [
   // The package asks for something no proof system checks, such as an axiom or an unproved module.
-  z.object({ kind: z.literal('setting-unsupported'), settings: reportedNamesSchema.min(1) }),
+  z.object({
+    kind: z.literal('setting-unsupported'),
+    settings: reportedNamesSchema.refine((settings) => settings.length > 0, 'names no setting'),
+  }),
   // A program calls functions of another language; empty where the proof system does not name them.
   z.object({ kind: z.literal('foreign-call'), functionNames: reportedNamesSchema }),
   // A package below is uncheckable itself.
@@ -257,11 +262,6 @@ export const checkedProgramSchema = z.object({
 
 export type CheckedProgram = z.infer<typeof checkedProgramSchema>;
 
-export const hasUniqueProgramNames = (programs: Pick<CheckedProgram, 'name'>[]): boolean =>
-{
-  return new Set(programs.map((program) => program.name)).size === programs.length;
-};
-
 // The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most
 // PLATFORM_CHECK_RESULT_MAX_BYTES. Closed, since the registry stores what stands here: it learns a new field before a
 // checker writes one.
@@ -276,9 +276,17 @@ export const checkResultDocumentSchema = buildClosedSchema(
     // The other proved programs of the version, whose files the checker could not save, such as one above
     // PACKAGE_PROGRAM_MAX_BYTES. Absent where it saved each.
     unsavedPrograms: z.array(programNameSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT).optional(),
+    // The document of the artifact entry of an accepted version, at the key of buildPlatformCheckArtifactEntryKey. The
+    // checker saves every file of the entry before it. Absent where it saved none.
+    artifactEntry: sizedIntegritySchema.optional(),
   }),
 ).superRefine((document, context) =>
 {
+  if (document.artifactEntry !== undefined && document.answer.state !== 'accepted')
+  {
+    context.addIssue('an artifact entry stands beside an answer that is not accepted');
+  }
+
   const programs = [
     ...document.programs ?? [],
     ...(document.unsavedPrograms ?? []).map((name) => ({ name: name })),
@@ -289,7 +297,7 @@ export const checkResultDocumentSchema = buildClosedSchema(
     context.addIssue('programs stand beside an answer that is not accepted');
   }
 
-  if (!hasUniqueProgramNames(programs))
+  if (!hasUniqueNames(programs))
   {
     context.addIssue('two programs have one name');
   }
@@ -314,23 +322,27 @@ export const platformCheckResultFolderSchema = z.string()
 
 export type PlatformCheckResultFolder = z.infer<typeof platformCheckResultFolderSchema>;
 
-// The key of the result document of one checker task in the results bucket.
-export const buildPlatformCheckResultKey = (params: {
+// What names the one folder of the results bucket a checker task writes to.
+export type PlatformCheckTask = {
   resultFolder: PlatformCheckResultFolder;
   callerId: PlatformCheckCallerId;
-}): string =>
+};
+
+export const buildPlatformCheckObjectKey = (task: PlatformCheckTask, path: string): string =>
 {
-  return `${params.resultFolder}/${params.callerId}/result.json`;
+  return `${task.resultFolder}/${task.callerId}/${path}`;
+};
+
+// The key of the result document of one checker task in the results bucket.
+export const buildPlatformCheckResultKey = (task: PlatformCheckTask): string =>
+{
+  return buildPlatformCheckObjectKey(task, 'result.json');
 };
 
 // The key of one proved program beside that document.
-export const buildPlatformCheckProgramKey = (params: {
-  resultFolder: PlatformCheckResultFolder;
-  callerId: PlatformCheckCallerId;
-  programName: ProgramName;
-}): string =>
+export const buildPlatformCheckProgramKey = (params: PlatformCheckTask & { programName: ProgramName; }): string =>
 {
-  return `${params.resultFolder}/${params.callerId}/programs/${params.programName}`;
+  return buildPlatformCheckObjectKey(params, `programs/${params.programName}`);
 };
 
 // A path below the origin of the registry, never one that names another host. A query may follow it. A released bell

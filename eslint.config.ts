@@ -4,7 +4,8 @@ import path from 'node:path';
 import tseslint from 'typescript-eslint';
 
 type ImportPattern =
-  | { group: string[]; message: string; }
+  // With importNames, it refuses these names of the module alone.
+  | { group: string[]; message: string; importNames?: string[]; }
   | { regex: string; message: string; allowTypeImports?: boolean; };
 
 type ImportPath = {
@@ -221,14 +222,15 @@ const dockerUserPattern: ImportPattern = {
 };
 
 type HeldImport = {
-  // The one file of apps/cli/src that may import it, with its spec.
-  holderFiles: string;
+  // The files of apps/cli/src that may import it, each entry with its spec. An entry starts with the folder of its files,
+  // by which they take the patterns of that folder too.
+  holderFiles: string[];
   pattern: ImportPattern;
 };
 
 const heldImports: HeldImport[] = [
   {
-    holderFiles: 'apps/cli/src/toolchain/proof-system{,.spec}.ts',
+    holderFiles: ['apps/cli/src/toolchain/proof-system{,.spec}.ts'],
     pattern: {
       group: ['@rattlebell/proof-system/cargo-rattle', '@rattlebell/proof-system/rattle-project'],
       message:
@@ -236,12 +238,25 @@ const heldImports: HeldImport[] = [
     },
   },
   {
-    holderFiles: 'apps/cli/src/commands/mcp/serve{,.spec}.ts',
+    holderFiles: ['apps/cli/src/commands/mcp/serve{,.spec}.ts'],
     pattern: {
       regex: '^@modelcontextprotocol/server(/|$)|/mcp/serve\\.ts$|^\\./serve\\.ts$',
       message:
         'The SDK of MCP costs every start of bell that loads it: commands/mcp/serve.ts alone imports it, and commands/mcp.ts loads that file by import(). Any other file takes only types of the two.',
       allowTypeImports: true,
+    },
+  },
+  {
+    holderFiles: [
+      'apps/cli/src/private-packages/registry-reading{,.spec}.ts',
+      // Its type offers no call that reads a package.
+      'apps/cli/src/private-packages/token-client{,.spec}.ts',
+    ],
+    pattern: {
+      group: ['@rattlebell/contract/client'],
+      importNames: ['createRegistryClient'],
+      message:
+        'A client built beside registryReading asks the public routes for a private package: take context.registry, open one with context.registryReading.openClient, or take openTokenClient of private-packages/token-client.ts for a call that carries another token and reads no package.',
     },
   },
 ];
@@ -260,7 +275,13 @@ const belowToolchainPattern: ImportPattern = {
 const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
   message:
-    'The commands build on the folders lib, manifest-import, resolve, scaffold, and toolchain, so these import nothing of commands.',
+    'The commands build on the folders lib, manifest-import, private-packages, resolve, scaffold, and toolchain, so these import nothing of commands.',
+};
+
+// The specs of the folder take the fakes of testing.
+const belowEveryFolderPattern: ImportPattern = {
+  regex: '^\\.\\./(?!testing/)',
+  message: 'The folder private-packages stands below every other folder of apps/cli/src, so it imports none of them.',
 };
 
 // The files of the folder import each other by paths that never name manifest-import, so the expression matches none.
@@ -313,6 +334,7 @@ const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/manifest-import/', patterns: [belowToolchainPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/private-packages/', patterns: [belowEveryFolderPattern] },
   { path: 'apps/cli/src/resolve/', patterns: [belowToolchainPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/scaffold/', patterns: [belowToolchainPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
@@ -336,7 +358,7 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return patterns;
   }
 
-  const heldPatterns = heldImports.filter((held) => held.holderFiles !== file).map((held) => held.pattern);
+  const heldPatterns = heldImports.filter((held) => !held.holderFiles.includes(file)).map((held) => held.pattern);
 
   return [...patterns, terminalFolderPattern, manifestImportSurfacePattern, ...heldPatterns];
 };
@@ -404,6 +426,10 @@ const pureFiles: PureFile[] = [
     // The functions of posix compute on the text of a path and read no file system.
     nodeImports: { moduleName: 'node:path', importNames: ['posix'] },
   },
+  {
+    file:
+      'apps/cli/src/private-packages/{member-scopes,missing-package,reading-token,searched-names,signed-programs}.ts',
+  },
   { file: 'apps/cli/src/resolve/**' },
   // A spec holds the workflow against the docs, which it reads from the disk.
   { file: 'apps/cli/src/scaffold/!(*.spec).ts' },
@@ -418,6 +444,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/terminal-picture/timeline.ts' },
   { file: 'apps/checker/isolation/recipe.ts' },
   { file: 'apps/checker/isolation/watched-files.ts' },
+  { file: 'apps/checker/src/artifact-entry/plan-check-entry.ts' },
   { file: 'apps/checker/src/check/deadline.ts' },
   { file: 'apps/checker/src/check/result-document.ts' },
   { file: 'apps/checker/src/check/versions.ts' },
@@ -474,6 +501,10 @@ export default defineConfig(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    rules: {
+      // A field named beside a rest is there to leave it out of the rest.
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
@@ -491,7 +522,7 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   ...restrictedFolders.map((folder) => restrictImports([`${folder.path}**`], getFilePatterns(`${folder.path}**`))),
-  ...heldImports.map((held) => restrictImports([held.holderFiles], getFilePatterns(held.holderFiles))),
+  ...heldImports.flatMap((held) => held.holderFiles).map((files) => restrictImports([files], getFilePatterns(files))),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,

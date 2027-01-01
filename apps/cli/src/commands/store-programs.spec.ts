@@ -42,6 +42,7 @@ const cache = async (context: CommandContext, file: SpecProgramFile): Promise<st
       program: { name: programNameSchema.parse(file.program.name), integrity: file.integrity },
       sizeBytes: file.bytes.length,
       content: Readable.from([file.bytes]),
+      canBePrivate: false,
     }),
   );
 };

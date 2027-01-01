@@ -12,6 +12,7 @@ import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/c
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createManifest, loadManifest } from '../lib/project.ts';
@@ -27,6 +28,7 @@ import {
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
+import { buildSpecDocumentRoute, serveSpecReleases } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
@@ -77,6 +79,14 @@ const createSpecProjectFolder = async (name: string): Promise<string> =>
   return folderPath;
 };
 
+// An import also asks for the name within the scope of the owner.
+const answerNoScopedPackage = (name: string): void =>
+{
+  fakeRegistry.answerRoute(buildSpecDocumentRoute(`acme__${name}`), [
+    buildJsonAnswer(404, { code: 'not-found', message: 'No such package.', fix: 'Name another.' }),
+  ]);
+};
+
 // Without what bell keeps for itself below .rattlebell/.
 const listSpecProjectFiles = async (folderPath: string): Promise<string[]> =>
 {
@@ -122,6 +132,8 @@ describe('bell init in a folder without sources', () =>
       root: 'src/lib.rt',
       files: { written: [...SCAFFOLD_PATHS, ...PROJECT_FILE_PATHS], kept: [] },
       installError: null,
+      youngFixes: [],
+      waitingFixes: [],
       rattle: SPEC_PIN,
       hasProofKit: true,
       pinError: null,
@@ -250,6 +262,7 @@ describe('bell init in a folder without sources', () =>
 
     expect(result.installError?.code).toBe('file-system-failed');
     expect(result.files.written).toEqual([...SCAFFOLD_PATHS, 'rattlebell.json']);
+    expect(result).toMatchObject({ youngFixes: [], waitingFixes: [] });
 
     const drawn = drawSpecResult(initCommand, result);
 
@@ -465,6 +478,63 @@ Took 0 dependencies
   Part of the toolchain: std
 warning  Left out until you decide: 1 dependency
   paths: the files name no owner on GitHub, and a name alone proves no package
+`);
+  });
+
+  it('takes the young fix of an advisory, and names it and a fix that waits in both forms of its result', async () =>
+  {
+    const advisory = buildSpecVersionAdvisory();
+    const folderPath = await createSpecProjectFolder('my_thing');
+
+    // bits 1.0.1 is a young fix. paths 1.0.1 would be one, but needs a young version of text.
+    serveSpecReleases('bits', [
+      { version: '1.0.0', advisories: [advisory] },
+      { version: '1.0.1', publishedAt: '2025-12-31T21:00:00.000Z' },
+    ]);
+    serveSpecReleases('paths', [
+      { version: '1.0.0', advisories: [advisory] },
+      { version: '1.0.1', publishedAt: '2025-12-31T21:00:00.000Z', dependencies: { text: '^1.1.0' } },
+    ]);
+    serveSpecReleases('text', [{ version: '1.0.0' }, { version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' }]);
+    answerNoScopedPackage('bits');
+    answerNoScopedPackage('paths');
+    await writeFolderFiles(folderPath, {
+      'maraca.toml': `[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+bits = { git = "https://github.com/acme/bits" }
+paths = { git = "https://github.com/acme/paths", version = "1.0.0" }
+`,
+      'src/lib.rt': '',
+    });
+
+    const result = getSpecValue(await runSpecInit(await buildSpecContext(folderPath), { from: true, positionals: [] }));
+
+    expect(getSpecValue(await loadManifest(folderPath)).dependencies).toEqual({ bits: '^1.0.1', paths: '^1.0.0' });
+    expect(result).toMatchObject({
+      installError: null,
+      youngFixes: [{ name: 'bits', version: '1.0.1', ageMs: 10_800_000, closedAdvisories: [advisory] }],
+      waitingFixes: [{ name: 'paths', version: '1.0.1', youngVersions: [{ name: 'text', version: '1.1.0' }] }],
+    });
+
+    const drawn = drawSpecResult(initCommand, result);
+
+    expect(drawn.person).toContain(`
+  ▲ Closes an advisory, but waits for the minimum release age: 1 package
+    paths 1.0.1 closes RATTLEBELL-2026-0001 (high). An install takes it together with text 1.1.0,
+    which is too young, from 2026-01-03T22:00:00.000Z, in 3 days.
+
+  ▲ Skipped the minimum release age to close an advisory: 1 package
+    bits 1.0.1, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes
+    the folder it is joined to.
+`);
+    expect(drawn.plain).toContain(`
+warning  Closes an advisory, but waits for the minimum release age: 1 package
+  paths 1.0.1 closes RATTLEBELL-2026-0001 (high). An install takes it together with text 1.1.0, which is too young, from 2026-01-03T22:00:00.000Z, in 3 days.
+warning  Skipped the minimum release age to close an advisory: 1 package
+  bits 1.0.1, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.
 `);
   });
 

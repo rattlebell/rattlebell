@@ -22,7 +22,7 @@ import {
   isPreviousVersionWithoutContracts,
   isWeakerMove,
 } from '../resolve/contracts/contract-review.ts';
-import { findLeftOutEntry, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
+import { buildLeftOutPredicate, listHeldBackPackages } from '../resolve/contracts/held-back-packages.ts';
 import { loadDocuments } from '../resolve/load-documents.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { loadReviewedMoves } from './review-contracts.ts';
@@ -88,8 +88,8 @@ const loadMovesBetween = async (params: {
       compiler: params.round.plan.lockfile.toolchain?.compiler ?? null,
       now: params.planning.now,
       locked: params.planning.previousLockfile,
+      isVersionHidden: buildLeftOutPredicate(params.round.leftOut),
     }),
-    name: params.reviewed.name,
     document: document.value,
   });
   const admitted = listVersionsSatisfyingAll(
@@ -106,13 +106,7 @@ const loadMovesBetween = async (params: {
       };
     });
 
-  return {
-    success: true,
-    value: moves.filter((move) =>
-    {
-      return findLeftOutEntry({ leftOut: params.round.leftOut, name: move.name, version: move.version }) === null;
-    }),
-  };
+  return { success: true, value: moves };
 };
 
 // What the next round leaves out: the versions taken, and those before them that weaken too, so a package far behind

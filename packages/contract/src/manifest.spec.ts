@@ -5,10 +5,18 @@ import type { DependencyListName, ManifestAddition } from './manifest.ts';
 import { SPEC_PIN } from './compilers.fixtures.ts';
 import { COMPILER_PIN_FIX } from './compilers.ts';
 import { MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
-import { packagePathTexts, scriptCommands, scriptNameTexts, specManifestFields } from './manifest.fixtures.ts';
 import {
+  packagePathTexts,
+  scriptCommands,
+  scriptNameTexts,
+  specManifestFields,
+  unsupportedManifestForms,
+} from './manifest.fixtures.ts';
+import {
+  findDeclaredRange,
   findDependencyList,
   findManifestPinError,
+  findUnsupportedManifestError,
   getDirectDependencies,
   getEffectiveRange,
   installedManifestSchema,
@@ -20,6 +28,7 @@ import {
   setManifestDependencies,
 } from './manifest.ts';
 import { packageNameSchema } from './names.ts';
+import { UPDATE_FIX } from './site.ts';
 import { rangeSchema, versionSchema } from './versions.ts';
 
 const RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
@@ -73,6 +82,32 @@ describe('findManifestPinError', () =>
   ])('leaves $case to the schema', (testCase) =>
   {
     expect(findManifestPinError({ json: testCase.json, filePath: 'rattlebell.json' })).toBeNull();
+  });
+});
+
+describe('findUnsupportedManifestError', () =>
+{
+  it.each(unsupportedManifestForms)('refuses $keyText by its name while bell does not act on it', (testCase) =>
+  {
+    const { keyText, fields } = testCase;
+    const json = { ...specManifestFields, ...fields };
+
+    expect(projectManifestSchema.safeParse(json).success).toBe(false);
+    expect(findUnsupportedManifestError({ json: json, filePath: 'demo/rattlebell.json' })).toEqual({
+      code: 'invalid-manifest',
+      message: `demo/rattlebell.json holds ${keyText}, which this version of bell does not support yet.`,
+      fix:
+        `${UPDATE_FIX} If the newest version does not support it either, remove it from demo/rattlebell.json until one does.`,
+    });
+  });
+
+  it.each([
+    { case: 'a manifest without such a form', json: specManifestFields },
+    { case: 'a mistyped key', json: { ...specManifestFields, devDependency: {} } },
+    { case: 'a range in unsafeDependencies', json: { ...specManifestFields, unsafeDependencies: { json: '1.0.0' } } },
+  ])('leaves $case to the schema', (testCase) =>
+  {
+    expect(findUnsupportedManifestError({ json: testCase.json, filePath: 'rattlebell.json' })).toBeNull();
   });
 });
 
@@ -321,6 +356,23 @@ describe('getDirectDependencies', () =>
       text_utf8: '^2.0.0',
       json: '3.1.0',
     });
+  });
+});
+
+describe('findDeclaredRange', () =>
+{
+  it('answers the range of a dependency, and null for a path without one', () =>
+  {
+    const { dependencies } = projectManifestSchema.parse({
+      ...specManifestFields,
+      dependencies: {
+        file_path: '^1.0.0',
+        text_case: { path: '../text_case', version: '^2.1.0' },
+        text_utf8: { path: '../text_utf8' },
+      },
+    });
+
+    expect(Object.values(dependencies).map(findDeclaredRange)).toEqual(['^1.0.0', '^2.1.0', null]);
   });
 });
 

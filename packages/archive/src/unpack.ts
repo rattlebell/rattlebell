@@ -1,9 +1,10 @@
+import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { link, mkdir, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 
-import { extract } from 'tar';
+import { extract, Parser } from 'tar';
 import type { ReadEntry } from 'tar';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -13,8 +14,9 @@ import type { ArchiveEntrySiblingLink, ArchiveRefusal, ArchiveRules } from './ru
 
 import { createArchiveDecompressor } from './decompress.ts';
 import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
-import { buildArchiveRefusalError } from './rules.ts';
+import { buildArchiveRefusalError, packageArchiveRules } from './rules.ts';
 import { attemptFileWrite, spoolServedFile } from './served-file.ts';
+import { writePackageFiles } from './unpack-package.ts';
 import { toArchiveEntry } from './walk.ts';
 
 const UNPACKED_ARCHIVE_TEXT = 'the unpacked archive';
@@ -31,54 +33,68 @@ const isFileOrDirectory = (readEntry: ReadEntry): boolean =>
   return kind === 'file' || kind === 'directory';
 };
 
+// The decompressor already inflated the archive. Keep the two readers on the same plain tar as the admission walk.
+const plainTar = { strict: true, zstd: false, brotli: false } as const;
+
 // Writes the files and the folders alone: tar reserves the target of a link as a path of its own and waits for ever
 // when that name is the first folder of the path of the link, ignoring case.
-const extractArchiveFile = (params: {
+const createExtraction = (folderPath: string): Parser =>
+{
+  return extract({
+    ...plainTar,
+    cwd: folderPath,
+    preservePaths: false,
+    preserveOwner: false,
+    fmode: 0o644,
+    dmode: 0o755,
+    processUmask: 0o022,
+    umask: 0o022,
+    filter: (_, entry) => 'type' in entry && isFileOrDirectory(entry),
+  });
+};
+
+const extractArchiveFile = async (params: {
   archiveFilePath: string;
   targetFolderPath: string;
   rules: ArchiveRules;
+  packageFiles: Set<string> | null;
 }): Promise<void> =>
 {
-  return new Promise((resolve, reject) =>
+  const source = createReadStream(params.archiveFilePath);
+  const decompressor = createArchiveDecompressor(params.rules.compression);
+  const extraction = params.packageFiles === null ? createExtraction(params.targetFolderPath) : new Parser(plainTar);
+  const stopReading = (): void =>
   {
-    const source = createReadStream(params.archiveFilePath);
-    const decompressor = createArchiveDecompressor(params.rules.compression);
-    const extraction = extract({
-      cwd: params.targetFolderPath,
-      strict: true,
-      preservePaths: false,
-      preserveOwner: false,
-      fmode: 0o644,
-      dmode: 0o755,
-      processUmask: 0o022,
-      umask: 0o022,
-      // The decompressor above already inflated the archive, so the tar below it is plain. Left to sniff, tar inflates a
-      // second time when those plain bytes begin with the magic of zstd or brotli, and writes the entries of that inner
-      // archive, which the walk that validated the same bytes with zstd and brotli off never saw. Off here too, so the
-      // files written are the files validated.
-      zstd: false,
-      brotli: false,
-      filter: (_, entry) => 'type' in entry && isFileOrDirectory(entry),
-    });
-    // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
-    // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
-    extraction.on('eof', () =>
-    {
-      source.unpipe(decompressor);
-      source.destroy();
-      decompressor.unpipe(extraction);
-      decompressor.destroy();
-      extraction.end();
-    });
-    source.on('error', reject);
-    decompressor.on('error', reject);
-    extraction.on('error', reject);
-    extraction.on('close', () =>
-    {
-      resolve();
-    });
-    source.pipe(decompressor).pipe(extraction);
+    source.unpipe(decompressor);
+    source.destroy();
+    decompressor.unpipe(extraction);
+    decompressor.destroy();
+  };
+
+  // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
+  // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
+  extraction.on('eof', () =>
+  {
+    stopReading();
+    extraction.end();
   });
+  source.on('error', (error) => extraction.abort(error));
+  decompressor.on('error', (error) => extraction.abort(error));
+  extraction.on('error', stopReading);
+
+  try
+  {
+    const written = params.packageFiles === null
+      ? once(extraction, 'close')
+      : writePackageFiles(extraction, params.targetFolderPath, params.packageFiles);
+
+    source.pipe(decompressor).pipe(extraction);
+    await written;
+  }
+  finally
+  {
+    stopReading();
+  }
 };
 
 // The folder of each link exists, because its target stands in it. Windows lets most users make no symbolic link, so
@@ -184,11 +200,16 @@ export const unpackArchive = async (
     return created;
   }
 
+  // What bell packs is a list of regular files. In a fresh tree they can share the work of making their folders.
+  // Keep tar's checks for existing trees, its Windows name handling and its treatment of explicit directories.
+  const filesOnly = params.rules === packageArchiveRules && contents.value.entryCount === contents.value.filePaths.size;
+  const freshTree = created.value !== undefined && process.platform !== 'win32';
   const extracted = await attemptArchiveWrite(() =>
     extractArchiveFile({
       archiveFilePath: params.archiveFilePath,
       targetFolderPath: params.targetFolderPath,
       rules: params.rules,
+      packageFiles: freshTree && filesOnly ? contents.value.filePaths : null,
     })
   );
 

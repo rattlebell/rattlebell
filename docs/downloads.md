@@ -16,6 +16,8 @@ A partial answer (206), a not-modified answer (304), and a HEAD request do not c
 
 An install that `bell` serves from its [store](/docs/installing#the-store) downloads nothing, so it does not count.
 
+A [private package](/docs/publishing#private-packages) has no download numbers. `bell` loads it from a signed address, not from one of these paths, in CI too.
+
 ## Downloads of CI
 
 A CI run without a cache downloads every package of its lockfile again, every time. So the registry counts the downloads of CI apart, and [The numbers](#the-numbers) says which numbers hold them.

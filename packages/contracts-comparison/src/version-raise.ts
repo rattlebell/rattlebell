@@ -1,13 +1,15 @@
 import type { Version, VersionRaiseLevel } from '@rattlebell/contract/versions';
-import type { ContractChange, ContractChangeTier } from '@rattlebell/contracts-comparison/contract-change';
 
 import {
   buildCaretRange,
   compareVersions,
+  isPrerelease,
   isVersionSatisfying,
   raiseVersion,
   VERSION_RAISE_LEVELS,
 } from '@rattlebell/contract/versions';
+
+import type { ContractChange, ContractChangeTier } from './contract-change.ts';
 
 export type RaiseTarget = {
   level: VersionRaiseLevel;
@@ -49,11 +51,10 @@ const listAskedRaises = (tier: ContractChangeTier): Record<'least' | 'most', Ask
   }
 };
 
-// The release a prerelease leads to, and every other version itself. A Version holds no build metadata, so a hyphen
-// starts the name of a prerelease.
+// The release a prerelease leads to, and every other version itself.
 const toRelease = (version: Version): Version =>
 {
-  return version.includes('-') ? raiseVersion(version, 'patch') ?? version : version;
+  return isPrerelease(version) ? raiseVersion(version, 'patch') ?? version : version;
 };
 
 type Raise = Omit<RaiseTarget, 'isReached'>;

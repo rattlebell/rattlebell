@@ -258,7 +258,13 @@ describe('openProofRun', () =>
       title: 'holds a routine line back when the run answers',
       answer: {
         success: true,
-        value: { programs: [], crates: [], findings: { entries: [], isComplete: true }, proofInputDigest: null },
+        value: {
+          programs: [],
+          crates: [],
+          findings: { entries: [], isComplete: true },
+          proofInputDigest: null,
+          takenCrates: [],
+        },
       },
       lines: ['warning: unused'],
     },
@@ -414,7 +420,7 @@ describe('openBuildRun', () =>
 
   it('answers toolchain-not-installed with bell install for a pin the lockfile does not hold', async () =>
   {
-    const project = await setUp({ lockfile: { formatVersion: 2, packages: specAppLockfile.packages } });
+    const project = await setUp({ lockfile: { packages: specAppLockfile.packages } });
 
     const error = getSpecError(await openSpecBuildRun(project.context));
 
@@ -428,7 +434,7 @@ describe('openBuildRun', () =>
   it('answers not-installed for a crate the lockfile does not hold, before it asks the machine', async () =>
   {
     const project = await setUp({
-      lockfile: { formatVersion: 2, packages: {}, toolchain: specLockedRelease },
+      lockfile: { packages: {}, toolchain: specLockedRelease },
       host: SPEC_UNSUPPORTED_HOST,
     });
 
@@ -868,7 +874,7 @@ describe('openStoredBuildRun', () =>
 
   it('refuses a target this machine does not run before it asks for an install', async () =>
   {
-    const project = await setUp({ lockfile: { formatVersion: 2, packages: {}, toolchain: specLockedRelease } });
+    const project = await setUp({ lockfile: { packages: {}, toolchain: specLockedRelease } });
 
     const error = getSpecError(await openSpecStoredRun(project, 'aarch64-darwin'));
 
@@ -898,7 +904,7 @@ describe('openStoredToolchain', () =>
 
   it('opens the toolchain of the files it is given, whatever the project holds', async () =>
   {
-    const project = await setUp({ lockfile: { formatVersion: 2, packages: {} } });
+    const project = await setUp({ lockfile: { packages: {} } });
 
     const opened = getSpecValue(await openSpecToolchain(project));
 

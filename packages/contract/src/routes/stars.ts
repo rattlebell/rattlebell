@@ -5,6 +5,9 @@ import { packageListingCursorSchema, packageListingPageSchema, starCountSchema }
 
 import type { RouteGroup } from './entry.ts';
 
+// A reader knows the stars of a package as its likes. The routes and their fields keep the older word, because released
+// clients call them.
+
 // The star of the account that asks, and the count over every account. No answer names another account that gave one.
 const ownPackageStarSchema = z.object({
   isStarred: z.boolean(),

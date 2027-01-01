@@ -15,7 +15,14 @@ import type { RangeJudgment } from './range-judgment.ts';
 import type { CandidateRefusal, RefusedVersion, SearchRoot, VersionRefusalTooYoung } from './version-refusals.ts';
 
 import { buildSpecAnsweredVersion, SPEC_NOW } from './range-judgment.fixtures.ts';
-import { findFirstToComeOfAge, formatHeldBackVersions, judgeRange, orderCandidates } from './range-judgment.ts';
+import {
+  findFirstToComeOfAge,
+  formatHeldBackVersions,
+  judgeRange,
+  orderCandidates,
+  orderMoves,
+  putPrereleasesLast,
+} from './range-judgment.ts';
 import { buildCandidateContext, projectlessRoot } from './version-refusals.ts';
 
 const FILE_PATH = packageNameSchema.parse('file_path');
@@ -33,7 +40,6 @@ const judge = (range: string, versions: SpecAnsweredVersion[], lists: Partial<Se
       compiler: specCompiler,
       now: SPEC_NOW,
     }),
-    name: FILE_PATH,
     document: buildSpecPackageDocumentFromVersions({ name: FILE_PATH, versions: versions.map(buildVersion) }),
     range: rangeSchema.parse(range),
   });
@@ -118,7 +124,6 @@ describe('judgeRange', () =>
     {
       return judgeRange({
         context: buildCandidateContext({ now: SPEC_NOW, yanked: 'take' }),
-        name: FILE_PATH,
         document: buildSpecPackageDocumentFromVersions({
           name: FILE_PATH,
           versions: [
@@ -134,6 +139,27 @@ describe('judgeRange', () =>
     expect(getTakenVersion(judgeTakingYanked('^1.0.0'))).toBe('1.0.0');
     expect(getTakenVersion(judgeTakingYanked('1.1.0'))).toBe('1.1.0');
     expect(judgeTakingYanked('1.2.0')).toMatchObject({ kind: 'held-back', heldBack: { kind: 'not-accepted' } });
+  });
+
+  it('reads no version the caller hides, neither as one to take nor as one that is held back', () =>
+  {
+    const judgeHiding = (hiddenVersion: string): RangeJudgment =>
+    {
+      return judgeRange({
+        context: buildCandidateContext({
+          now: SPEC_NOW,
+          isVersionHidden: (_, { version }) => version === hiddenVersion,
+        }),
+        document: buildSpecPackageDocumentFromVersions({
+          name: FILE_PATH,
+          versions: [buildVersion({ version: '1.0.0' }), buildVersion({ version: '1.1.0' })],
+        }),
+        range: rangeSchema.parse('^1.1.0'),
+      });
+    };
+
+    expect(getTakenVersion(judgeHiding('1.0.0'))).toBe('1.1.0');
+    expect(judgeHiding('1.1.0')).toEqual({ kind: 'unsatisfied' });
   });
 });
 
@@ -179,6 +205,70 @@ describe('orderCandidates', () =>
     const ordered = orderCandidates({ candidates: candidates, keptLockedVersion: null, compiler: specCompiler });
 
     expect(ordered.map((candidate) => candidate.version)).toEqual(['3.0.0', '2.0.0', '1.0.0', '4.0.0']);
+  });
+});
+
+describe('orderMoves', () =>
+{
+  const order = (versions: SpecAnsweredVersion[]): { newer: string[]; older: string[]; } =>
+  {
+    const moves = orderMoves({
+      context: { root: projectlessRoot, compiler: specCompiler, now: SPEC_NOW },
+      name: FILE_PATH,
+      versions: versions.map(buildVersion),
+      heldVersion: versionSchema.parse('2.0.0'),
+    });
+
+    return {
+      newer: moves.newer.map((version) => version.version),
+      older: moves.older.map((version) => version.version),
+    };
+  };
+
+  it('puts the versions on each side of the held one nearest first, without the held one', () =>
+  {
+    expect(order([
+      { version: '3.0.0' },
+      { version: '1.0.0' },
+      { version: '2.0.0' },
+      { version: '2.1.0' },
+      { version: '1.9.0' },
+    ])).toEqual({ newer: ['2.1.0', '3.0.0'], older: ['1.9.0', '1.0.0'] });
+  });
+
+  it('puts the newer versions that are too young after the others, also one that closes an advisory', () =>
+  {
+    expect(order([
+      { version: '1.8.0' },
+      { version: '1.9.0', isYoung: true },
+      { version: '2.0.0', advisories: [buildSpecVersionAdvisory()] },
+      { version: '2.0.1', isYoung: true },
+      { version: '2.0.2', isYoung: true },
+      { version: '2.1.0' },
+    ])).toEqual({ newer: ['2.1.0', '2.0.1', '2.0.2'], older: ['1.9.0', '1.8.0'] });
+  });
+
+  it('puts the platform tier before the age and the distance', () =>
+  {
+    expect(order([
+      { version: '1.8.0' },
+      { version: '1.9.0', platform: 'pending' },
+      { version: '2.0.1', platform: 'pending' },
+      { version: '2.0.2', platform: specAcceptedElsewhere },
+      { version: '2.1.0', isYoung: true },
+    ])).toEqual({ newer: ['2.1.0', '2.0.2', '2.0.1'], older: ['1.8.0', '1.9.0'] });
+  });
+});
+
+describe('putPrereleasesLast', () =>
+{
+  it('keeps the order among the releases and among the prereleases', () =>
+  {
+    const versions = ['2.0.0-rc.1', '1.0.0', '1.1.0-rc.1', '3.0.0'];
+    const ordered = putPrereleasesLast(versions.map((version) => buildVersion({ version: version })));
+
+    expect(ordered.map((version) => version.version))
+      .toEqual(['1.0.0', '3.0.0', '2.0.0-rc.1', '1.1.0-rc.1']);
   });
 });
 

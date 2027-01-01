@@ -4,6 +4,11 @@ export const ARCHIVE_FILE_MAX_COUNT = 20_000;
 // The longest path of an archive entry in UTF-16 code units, as a JavaScript string counts them: the pack and the
 // admission refuse a longer one, and the reads of a stored version list and read none.
 export const ARCHIVE_PATH_MAX_LENGTH = 4096;
+// The names in the path of an archive entry, its own included. The deepest published package of December 2026 has 7, and
+// the deepest file of a toolchain 11.
+export const ARCHIVE_PATH_MAX_DEPTH = 64;
+// The rattlebell.json of an archive. The largest published one of December 2026 has 1 kB.
+export const ARCHIVE_MANIFEST_MAX_BYTES = 256 * 1024;
 
 // Above the build archive of rattle-foundation@0.1.0-preview.3: 73 MB, unpacked 236 MB in 1885 files and folders.
 export const TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES = 512 * 1024 * 1024;
@@ -92,6 +97,24 @@ export const BUILT_CONTRACTS_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 // the bound of the built document by the room for every claim of every function, so the registry leaves out no finding:
 // where a counterexample would pass this bound, it writes null in its place.
 export const CONTRACTS_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
+// The document of an artifact entry in UTF-8 bytes. An artifact takes about 350 of them and a package below about 200, so
+// it holds 264 artifacts, the 8 kinds of 33 crates, and 4000 packages.
+export const ARTIFACT_ENTRY_MAX_BYTES = 1024 * 1024;
+// Every artifact a document lists, the ones of a kind the reader does not know included. The 264 above leave room for
+// kinds to come.
+export const ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT = 512;
+// The main crate and the internal ones, since the check of a published package refuses more.
+export const ARTIFACT_ENTRY_CRATE_MAX_COUNT = PACKAGE_INTERNAL_CRATE_MAX_COUNT + 1;
+// The dependencies of one crate: the ones of the manifest and the internal crates beside it.
+export const ARTIFACT_ENTRY_CRATE_DEPENDENCY_MAX_COUNT = MANIFEST_DEPENDENCY_MAX_COUNT
+  + PACKAGE_INTERNAL_CRATE_MAX_COUNT;
+// Every package below the version, the count ARTIFACT_ENTRY_MAX_BYTES has room for.
+export const ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT = 4000;
+// All artifacts of one entry together, plain and packed; a single one has no bound of its own. The largest package
+// measured in December 2026 has 983 MB, packed 99 MB, and the files grow with the packages below, so both bounds leave
+// room for many times that.
+export const ARTIFACT_ENTRY_PLAIN_MAX_BYTES = 16 * 1024 * 1024 * 1024;
+export const ARTIFACT_ENTRY_PACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 // The functions the answer of getVersionCapabilities names per capability, beside the number of all: a binding to a C
 // library can hold thousands of foreign ones. No schema enforces the bound, since a released client would refuse the whole
 // answer once it rises.
@@ -153,3 +176,14 @@ export const PACKAGE_SEARCH_OFFSET_MAX = 200;
 export const PACKAGE_RANKING_PAGE_SIZE = 50;
 // Where the last page of a ranking starts, so no request makes the registry skip more.
 export const PACKAGE_RANKING_OFFSET_MAX = 10_000;
+
+export const FUNCTION_SEARCH_TEXT_MAX_LENGTH = 200;
+export const FUNCTION_SEARCH_WORD_MAX_COUNT = 8;
+export const FUNCTION_TYPE_TEXT_MAX_LENGTH = 100;
+// The functions in one answer of findFunctions and the clauses of each, bound by no schema either.
+export const FUNCTION_SEARCH_PAGE_SIZE = 20;
+export const FOUND_CLAUSE_MAX_COUNT = 3;
+// Where the last page of a search starts, so no request makes the registry rank and skip more.
+export const FUNCTION_SEARCH_OFFSET_MAX = 200;
+// Every match the pages of one search offer. The last page names no next one, also where more functions match.
+export const FUNCTION_SEARCH_MATCH_MAX_COUNT = FUNCTION_SEARCH_OFFSET_MAX + FUNCTION_SEARCH_PAGE_SIZE;

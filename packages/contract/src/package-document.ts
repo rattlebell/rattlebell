@@ -326,6 +326,24 @@ export const listVersionAdvisories = (version: Version, advisories: Advisory[]):
   });
 };
 
+// False also where the registry sent no word on advisories, which says nothing about the version.
+export const isVersionAffected = (version: Pick<PackageVersion, 'advisories'>): boolean =>
+{
+  return (version.advisories ?? []).length > 0;
+};
+
+// The advisories a move from one version to another leaves behind, in their order. null is a version the project does
+// not hold or the document does not list, which no advisory reaches.
+export const listAdvisoriesLeftBehind = (
+  left: Pick<PackageVersion, 'advisories'> | null,
+  took: Pick<PackageVersion, 'advisories'> | null,
+): VersionAdvisory[] =>
+{
+  const remainingIds = new Set((took?.advisories ?? []).map((advisory) => advisory.id));
+
+  return (left?.advisories ?? []).filter((advisory) => !remainingIds.has(advisory.id));
+};
+
 // The version a reader sees as the current one of a package, null when no version is published and not yanked. It is
 // the rule of latestVersion in the package list of the API, so the list, the package page, and bell info name the
 // same version.

@@ -15,6 +15,7 @@ import {
   githubLoginToScope,
   internalCrateFolderNameSchema,
   internalCrateNameSchema,
+  isCrateOfPackage,
   isLibraryCrateName,
   libraryCrateNameSchema,
   listPackageEntries,
@@ -27,6 +28,7 @@ import {
   programNameSchema,
   removePackageScope,
   scriptNameSchema,
+  sortPackageEntries,
   splitInternalCrateName,
   testFileNameSchema,
   toPackageNamePrefix,
@@ -190,7 +192,7 @@ describe('listPackageNames and listPackageEntries', () =>
   });
 });
 
-describe('listSortedPackageNames and listSortedPackageEntries', () =>
+describe('listSortedPackageNames, listSortedPackageEntries, and sortPackageEntries', () =>
 {
   it('order by code unit, whatever the order of the record: an underscore after a digit and before a letter', () =>
   {
@@ -202,6 +204,7 @@ describe('listSortedPackageNames and listSortedPackageEntries', () =>
 
     expect(listSortedPackageNames(record)).toEqual(['map2', 'map_set', 'mapper']);
     expect(listSortedPackageEntries(record)).toEqual([['map2', 3], ['map_set', 2], ['mapper', 1]]);
+    expect(JSON.stringify(sortPackageEntries(record))).toBe('{"map2":3,"map_set":2,"mapper":1}');
   });
 });
 
@@ -373,6 +376,26 @@ describe('the name of an internal crate', () =>
     {
       return crateNameSchema.safeParse(text).success;
     })).toEqual([true, true, false]);
+  });
+});
+
+describe('isCrateOfPackage', () =>
+{
+  it.each([
+    { crateName: 'acme__http', packageName: 'acme__http', isOfPackage: true },
+    { crateName: 'acme__http___codec', packageName: 'acme__http', isOfPackage: true },
+    { crateName: 'ratgrep___file_walk', packageName: 'ratgrep', isOfPackage: true },
+    { crateName: 'acme__json', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__https', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__https___codec', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'acme__http_two___codec', packageName: 'acme__http', isOfPackage: false },
+    { crateName: 'ratgrep_two___codec', packageName: 'ratgrep', isOfPackage: false },
+    { crateName: 'acme__http___codec', packageName: 'acme', isOfPackage: false },
+    { crateName: 'http___codec', packageName: 'acme__http', isOfPackage: false },
+  ])('answers $isOfPackage for $crateName and the package $packageName', (testCase) =>
+  {
+    expect(isCrateOfPackage(crateNameSchema.parse(testCase.crateName), packageNameSchema.parse(testCase.packageName)))
+      .toBe(testCase.isOfPackage);
   });
 });
 

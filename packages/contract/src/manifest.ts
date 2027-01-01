@@ -2,10 +2,16 @@ import parseSpdxExpression from 'spdx-expression-parse';
 import { z } from 'zod';
 
 import type { BellError } from './errors.ts';
+import type { ManifestFeature } from './feature-support.ts';
 import type { PackageName } from './names.ts';
+import type { PlannedKey } from './planned-forms.ts';
 import type { Range, Version } from './versions.ts';
 
+import { capabilitySchema } from './capability-names.ts';
 import { compilerCommitSchema, compilerPinSchema, parseCompilerPin } from './compilers.ts';
+import { featureSupport } from './feature-support.ts';
+import { formatChoices } from './format-choices.ts';
+import { gitObjectIdSchema, gitRefNameSchema, gitRepositoryUrlSchema } from './git-source.ts';
 import {
   MANIFEST_DEPENDENCY_MAX_COUNT,
   MANIFEST_DESCRIPTION_MAX_LENGTH,
@@ -14,7 +20,8 @@ import {
   SCRIPT_NAME_MAX_LENGTH,
 } from './limits.ts';
 import { findOwnEntry, listPackageEntries, packageNameSchema, scopeSchema, scriptNameSchema } from './names.ts';
-import { PRODUCTION_ORIGIN } from './site.ts';
+import { chooseForm, findUnsupportedKeysFault } from './planned-forms.ts';
+import { PRODUCTION_ORIGIN, UPDATE_FIX } from './site.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 import { WEB_MANIFEST_SCHEMA_PATH } from './web-paths.ts';
 
@@ -60,6 +67,59 @@ const pathDependencySchema = z.strictObject({
 
 export type PathDependency = z.infer<typeof pathDependencySchema>;
 
+const rangeOrPathSchema = z.union([rangeSchema, pathDependencySchema], {
+  error: 'neither a range, such as "^2.1.0", nor a path, such as { "path": "../foo" }',
+});
+
+const buildGitDependencySchema = <TReference extends z.core.$ZodLooseShape>(reference: TReference) =>
+{
+  return z.strictObject({
+    git: gitRepositoryUrlSchema.meta({
+      description:
+        'The `git` is the URL of the git repository that holds the package, over `https://` or `ssh://`, and never with a password.',
+      examples: ['https://github.com/acme/strings', 'ssh://git@github.com/acme/strings.git'],
+    }),
+    ...reference,
+    folder: packagePathSchema.optional().meta({
+      description:
+        'The `folder` is the folder of the package in the repository. Leave it out for a package at the root of its repository.',
+      examples: ['crates/strings'],
+    }),
+    version: rangeSchema.optional().meta({
+      description:
+        'The `version` is a range the package in the repository must satisfy, which `bell publish` publishes in place of the repository. A publish refuses a git dependency without a `version`.',
+      examples: ['^2.1.0'],
+    }),
+  });
+};
+
+// Exactly one of a tag, a branch, and a commit. Without any, the default branch of the repository would count, which its
+// owner can change with no trace in the manifest.
+const rangeOrGitSchema = z.union([
+  rangeSchema,
+  buildGitDependencySchema({
+    tag: gitRefNameSchema.meta({
+      description: 'The `tag` is the tag whose commit the project builds with.',
+      examples: ['v2.1.0'],
+    }),
+  }),
+  buildGitDependencySchema({
+    branch: gitRefNameSchema.meta({
+      description: 'The `branch` is the branch the project follows. The lockfile holds the commit it builds with.',
+      examples: ['main'],
+    }),
+  }),
+  buildGitDependencySchema({
+    commit: gitObjectIdSchema.meta({
+      description: 'The `commit` is the full id of the commit the project builds with.',
+      examples: ['0123456789abcdef0123456789abcdef01234567'],
+    }),
+  }),
+], {
+  error:
+    'neither a range, such as "^2.1.0", nor a git repository with one of "tag", "branch", and "commit", such as { "git": "https://github.com/acme/strings", "tag": "v2.1.0" }',
+});
+
 const proofDeclarationSchema = z.strictObject({
   proved: z.boolean().meta({
     description: 'Whether the publisher declares the crate proved, `true` or `false`.',
@@ -75,8 +135,8 @@ const proofDeclarationSchema = z.strictObject({
 
 export type ProofDeclaration = z.infer<typeof proofDeclarationSchema>;
 
-// A package the minimum release age does not hold back: one name, or every package of a scope as `scope__*`.
-const releaseAgeExclusionSchema = z.union([
+// One package by its name, or every package of a scope as `scope__*`.
+const packageSelectionSchema = z.union([
   packageNameSchema,
   z.templateLiteral([scopeSchema, '__*']),
 ]);
@@ -133,9 +193,9 @@ const manifestFields = {
     MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
   ).meta({
     description:
-      'The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package.',
+      'The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package or the version closes a security advisory.',
   }),
-  minimumReleaseAgeExclude: z.array(releaseAgeExclusionSchema).default([]).meta({
+  minimumReleaseAgeExclude: z.array(packageSelectionSchema).default([]).meta({
     description:
       'The packages the minimum release age does not hold back. Each entry is a package name, or `scope__*` for every package of a scope.',
     examples: [['acme__*']],
@@ -169,18 +229,45 @@ const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
   },
 });
 
+const devDependenciesSchema = z.record(packageNameSchema, rangeOrPathSchema).default({}).meta({
+  description:
+    'The dependencies only the tests of the package need, which `bell test` builds with. Each key is a package name, and each value is a semver range of the registry or a path, as in `dependencies`. They are never published, so a project that depends on the package never sees them.',
+  examples: [{ text_utf8: '^2.1.0', acme__samples: { path: '../samples' } }],
+});
+
+const unsafeDependencyForm = chooseForm(featureSupport.gitDependencies, {
+  supported: {
+    schema: rangeOrGitSchema,
+    text:
+      'either a semver range of the registry, such as `"^2.1.0"`, or a git repository, such as `{ "git": "https://github.com/acme/strings", "tag": "v2.1.0" }`',
+    example: {
+      text_utf8: '^2.1.0',
+      acme__strings: { git: 'https://github.com/acme/strings', tag: 'v2.1.0', version: '^2.1.0' },
+    },
+  },
+  unsupported: {
+    schema: rangeSchema,
+    text: 'a semver range of the registry, such as `"^2.1.0"`',
+    example: { text_utf8: '^2.1.0' },
+  },
+});
+
 const dependencyListsSchema = z.strictObject({
-  dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}).meta({
+  dependencies: z.record(packageNameSchema, rangeOrPathSchema).default({}).meta({
     description:
       `The dependencies of the package, at most ${MANIFEST_DEPENDENCY_MAX_COUNT} entries. Each key is a package name, and each value is either a semver range of the registry, such as \`"^2.1.0"\`, or a path for local work, such as \`{ "path": "../foo" }\`.`,
     examples: [{ text_utf8: '^2.1.0', acme__strings: { path: '../strings', version: '^2.1.0' } }],
   }),
+  ...chooseForm(featureSupport.devDependencies, {
+    supported: { devDependencies: devDependenciesSchema },
+    unsupported: {},
+  }),
   // Only the entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A
   // pack moves them into dependencies.
-  unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}).meta({
+  unsafeDependencies: z.record(packageNameSchema, unsafeDependencyForm.schema).default({}).meta({
     description:
-      'The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path.',
-    examples: [{ text_utf8: '^2.1.0' }],
+      `The dependencies the project builds with although the platform has not accepted them, or not with the pinned \`rattle\`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is ${unsafeDependencyForm.text}, never a path.`,
+    examples: [unsafeDependencyForm.example],
   }),
   // The entries of the root manifest count alone here too, and a project that holds one is not packed.
   failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}).meta({
@@ -198,7 +285,7 @@ export const dependencyListNames = dependencyListsSchema.keyof().options;
 export type DependencyListName = keyof ManifestDependencyLists;
 
 // The lists whose entries in the root manifest waive the platform check.
-export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
+export type WaivingListName = 'unsafeDependencies' | 'failedProofDependencies';
 
 const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.RefinementCtx): void =>
 {
@@ -223,6 +310,17 @@ const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.Refinem
     }
   }
 };
+
+// What a package needs trust for: what it may do to the machine, or that no proof stands behind it. A new kind is one more
+// name here, and a bell that does not know it refuses it, so none passes over a limit.
+const trustKindSchema = z.enum([...capabilitySchema.options, 'unproved']);
+
+const trustBudgetSchema = z.partialRecord(trustKindSchema, z.array(packageSelectionSchema)).default({}).meta({
+  description: `The trust the project gives its packages. Each key is a kind of trust, ${
+    formatChoices(trustKindSchema.options.map((kind) => `\`${kind}\``))
+  }, and each value lists the packages that may have it, by name or as \`scope__*\` for every package of a scope. An empty list allows no package, and a kind that is left out sets no limit. Only the manifest of the project itself counts.`,
+  examples: [{ 'any-io': ['acme__http'], 'foreign-code': [], 'unproved': ['acme__*'] }],
+});
 
 // rattlebell.json as it stands in a project of bell from 0.9.0 on. bell saves its keys in the order they stand here.
 export const projectManifestSchema = z.strictObject({
@@ -250,6 +348,7 @@ export const projectManifestSchema = z.strictObject({
       'Ranges that replace the ranges of the graph. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`.',
     examples: [{ text_utf8: '^2.1.0' }],
   }),
+  ...chooseForm(featureSupport.trustBudget, { supported: { trustBudget: trustBudgetSchema }, unsupported: {} }),
 }).superRefine(refuseNameInTwoLists).meta({
   $id: `${PRODUCTION_ORIGIN}${WEB_MANIFEST_SCHEMA_PATH}`,
   title: 'Manifest of a rattlebell package',
@@ -298,19 +397,56 @@ export const findManifestPinError = (params: {
   };
 };
 
-// Every dependency of a manifest, the waived ones among them: the crates its crate builds against.
-export const getDirectDependencies = (manifest: ManifestDependencyLists): ManifestDependencyLists['dependencies'] =>
+// The places of the keys whose feature this bell may not act on yet, which chooseForm leaves out of the schemas above.
+const plannedManifestKeys: Record<ManifestFeature, PlannedKey> = {
+  devDependencies: { isSupported: featureSupport.devDependencies, holder: null, key: 'devDependencies' },
+  gitDependencies: { isSupported: featureSupport.gitDependencies, holder: 'unsafeDependencies', key: 'git' },
+  trustBudget: { isSupported: featureSupport.trustBudget, holder: null, key: 'trustBudget' },
+};
+
+// The error for a rattlebell.json that holds a form this bell does not act on yet; null leaves the judgment to
+// projectManifestSchema, which refuses such a form too, as an unknown key.
+export const findUnsupportedManifestError = (params: {
+  // The content of the file, before any schema parsed it.
+  json: unknown;
+  filePath: string;
+}): BellError | null =>
 {
-  const failedProofEntries = listPackageEntries(manifest.failedProofDependencies).map(([name, version]) =>
-  {
-    return [name, buildExactRange(version)] as const;
+  const fault = findUnsupportedKeysFault({
+    json: params.json,
+    plannedKeys: Object.values(plannedManifestKeys),
+    filePath: params.filePath,
   });
+
+  return fault === null ? null : {
+    code: 'invalid-manifest',
+    message: fault,
+    fix:
+      `${UPDATE_FIX} If the newest version does not support it either, remove it from ${params.filePath} until one does.`,
+  };
+};
+
+// What the lists hold of a package the crate builds against; the exact version of a failed proof stands as its range.
+export type DirectDependency = ManifestDependencyLists['dependencies' | 'unsafeDependencies'][PackageName];
+
+// The crates the crate of a manifest builds against, the waived ones among them. Development dependencies are left out,
+// since only its tests build against them.
+export const getDirectDependencies = (manifest: ManifestDependencyLists): Record<PackageName, DirectDependency> =>
+{
+  const failedProofEntries = listPackageEntries(manifest.failedProofDependencies)
+    .map(([name, version]): [PackageName, DirectDependency] => [name, buildExactRange(version)]);
 
   return {
     ...manifest.dependencies,
     ...manifest.unsafeDependencies,
     ...Object.fromEntries(failedProofEntries),
   };
+};
+
+// null for a dependency from another source than the registry that names no range beside it.
+export const findDeclaredRange = (dependency: DirectDependency): Range | null =>
+{
+  return typeof dependency === 'string' ? dependency : dependency.version ?? null;
 };
 
 export const findDependencyList = (manifest: ManifestDependencyLists, name: PackageName): DependencyListName | null =>

@@ -179,17 +179,19 @@ const findingSchema = z.discriminatedUnion('state', [
 
 export type PublishedFinding = z.infer<typeof findingSchema>;
 
+// What a finding says, without the counterexample.
+export const findingStatementSchema = z.object({
+  claim: scoredDimensionSchema,
+  state: z.enum(findingSchema.options.map((option) => option.shape.state.value)),
+});
+
+export type FindingStatement = z.infer<typeof findingStatementSchema>;
+
 const publishedFunctionSchema = offeredFunctionSchema.extend({
   // What Rattle proved or refuted of the function, without the ones whose claim or state this reader does not know. The
   // registry states at most one per claim, which no schema enforces. A claim without a finding is open: nobody proved it
   // or its opposite.
-  findings: buildKnownListSchema({
-    entry: findingSchema,
-    marker: z.object({
-      claim: scoredDimensionSchema,
-      state: z.enum(findingSchema.options.map((option) => option.shape.state.value)),
-    }),
-  }).default([]),
+  findings: buildKnownListSchema({ entry: findingSchema, marker: findingStatementSchema }).default([]),
 });
 
 export type PublishedFunction = z.infer<typeof publishedFunctionSchema>;

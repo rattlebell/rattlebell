@@ -83,7 +83,6 @@ export const specPulledAppLockfile = buildSpecAppLockfile({ geometry: buildSpecR
 
 // The same once the project asked for the toolchain of a Mac.
 export const specAppMacLockfile: LockfileFormat2 = {
-  formatVersion: 3,
   toolchain: specLockedRelease,
   macToolchain: specLockedMacBuild,
   packages: specAppLockfile.packages,

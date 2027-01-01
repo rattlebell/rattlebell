@@ -266,6 +266,11 @@ ${LIMIT_LINES}`,
 
 describe('tierGroups', () =>
 {
+  it('stands in the order of the tiers, which the output follows', () =>
+  {
+    expect(Object.keys(tierGroups)).toEqual(contractChangeTiers);
+  });
+
   it.each(contractChangeTiers)('asks for care with the tier %s exactly where it weakens a contract', (tier) =>
   {
     expect(tierGroups[tier].state !== 'done').toBe(isWeakeningTier(tier));

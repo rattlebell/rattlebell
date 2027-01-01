@@ -110,15 +110,19 @@ const buildDocsFinding = (finding: PublishedFinding): DocsFinding =>
 const RAW_MEMORY_NOTE =
   'This is about the raw memory the function takes and gives back, so it states no fact about the arguments.';
 
+export const INCOMPLETE_CONTRACT_MARK = 'its contract is not whole, since a clause it inherits could not be read';
+
+export const TRUSTED_CONTRACT_MARK = 'its contract is taken on trust, since its body is of another language';
+
 // Each says what the source states. Only a finding says what Rattle proved.
 const listFunctionMarks = (offered: PublishedFunction): string[] =>
 {
   const marks = [
-    { holds: !offered.isComplete, text: 'its contract is not whole, since a clause it inherits could not be read' },
+    { holds: !offered.isComplete, text: INCOMPLETE_CONTRACT_MARK },
     { holds: offered.isTotal, text: 'its source says it always ends' },
     { holds: offered.isPanicFree, text: 'its source says it never panics' },
     { holds: offered.isUnconfined, text: 'it may do any IO, and no clause says which' },
-    { holds: offered.isAssumed, text: 'its contract is taken on trust, since its body is of another language' },
+    { holds: offered.isAssumed, text: TRUSTED_CONTRACT_MARK },
   ];
 
   return marks.filter((mark) => mark.holds).map((mark) => mark.text);

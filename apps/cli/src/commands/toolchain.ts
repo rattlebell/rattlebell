@@ -30,13 +30,14 @@ import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { loadLockfile } from '../lib/lockfile.ts';
+import { emptyLockfile, loadLockfile } from '../lib/lockfile.ts';
 import { findNotStoredError } from '../lib/offline.ts';
 import { findNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseAsideProse, shouldShowDetail } from '../output/blocks.ts';
 import { listToolchainRows } from '../output/toolchain-rows.ts';
 import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
   addListedProofKit,
@@ -55,7 +56,7 @@ import {
   findMissingArchiveTexts,
   installIntoStore,
 } from '../toolchain/project-toolchain.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunDocumentLoader } from './install.ts';
 import {
   buildRunToolchainLoader,
   loadKeptMacToolchainEntry,
@@ -504,7 +505,7 @@ const planProjectToolchain = (params: {
     success: true,
     value: {
       manifest: { ...params.current.project.manifest, rattle: params.wanted.pin },
-      lockfile: lockToolchains(params.current.lockfile ?? { formatVersion: 2, packages: {} }, params.wanted),
+      lockfile: lockToolchains(params.current.lockfile ?? emptyLockfile, params.wanted),
     },
   };
 };

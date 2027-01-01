@@ -1,10 +1,65 @@
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+
 import assert from 'node:assert/strict';
-import { symlink, truncate, writeFile } from 'node:fs/promises';
+import { rename, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
+
+import { saveSpecEntry } from '../src/artifact-entry/save-artifact-entry.fixtures.ts';
 import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
+import { getSpecArtifactPath } from '../src/proof-folder.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
-import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
+import { buildReportedProgram, listSavedTexts, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
+
+const processesLiveOnEnd: ChildProcessOutcome = { kind: 'timed-out', exitCode: null };
+
+const processesLiveOnAnswer: CheckAnswer = {
+  state: 'undecided',
+  cause: {
+    kind: 'no-verdict',
+    message: 'the end of the processes of the checker user was stopped by its timeout',
+  },
+};
+
+type ChangeFile = (filePath: string, folderPath: string) => Promise<void>;
+
+// What stands against a file the runner would take but for one thing.
+const buildTakenFileCases = (params: {
+  // As the names of the cases say it.
+  subject: 'a-program' | 'an-artifact';
+  // Changes such a file, and answers why the runner takes it no more; null where it does.
+  findFault: (change: ChangeFile, ownerUid: number) => Promise<string | null>;
+  maxBytes: number;
+  faults: { link: string; owner: string; size: string; };
+}): Record<string, () => Promise<void>> =>
+{
+  return {
+    [`no-link-is-taken-for-${params.subject}`]: async () =>
+    {
+      // To the file itself.
+      const fault = await params.findFault(async (filePath, folderPath) =>
+      {
+        await rename(filePath, join(folderPath, 'other'));
+        await symlink(join(folderPath, 'other'), filePath);
+      }, ownUid);
+
+      assert.equal(fault, params.faults.link);
+    },
+    // Such as one of root behind a link in the place of its folder.
+    [`no-file-of-another-owner-is-taken-for-${params.subject}`]: async () =>
+    {
+      assert.equal(await params.findFault(() => Promise.resolve(), ownUid + 1), params.faults.owner);
+    },
+    [`no-file-above-the-bound-is-taken-for-${params.subject}`]: async () =>
+    {
+      const fault = await params.findFault((filePath) => truncate(filePath, params.maxBytes + 1), ownUid);
+
+      assert.equal(fault, params.faults.size);
+    },
+  };
+};
 
 // What the runner promises of each check, on any machine and without root. A name goes into the recipe, so a case that
 // promises something else takes a new one.
@@ -45,57 +100,86 @@ export const runnerCases: Record<string, () => Promise<void>> = {
       onProcessesEnd: (programsFolderPath) => writeFile(join(programsFolderPath, 'serve'), 'the bytes after the end'),
     });
 
-    assert.deepEqual(run.atProcessesEnd, { hasProverRun: true, hasSavedDocument: false });
-    assert.deepEqual(run.savedPrograms, [
-      { name: 'serve', text: 'the bytes after the end', isAfterDocument: false },
-    ]);
+    assert.deepEqual(run.atProcessesEnd, { hasProverRun: true, hasSavedObject: false });
+    assert.deepEqual(listSavedTexts(run), [{ path: 'programs/serve', text: 'the bytes after the end' }]);
     assert.deepEqual(run.savedDocuments.map((document) => document.answer.state), ['accepted']);
   },
   'nothing-is-taken-while-processes-live-on': async () =>
   {
     const run = await runSpecCheck({
+      savesArtifacts: true,
       outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
       programTexts: { serve: 'a server' },
-      processes: { kind: 'own', end: { kind: 'timed-out', exitCode: null } },
+      processes: { kind: 'own', end: processesLiveOnEnd },
     });
 
-    assert.deepEqual(run.savedPrograms, []);
-    assert.deepEqual(run.savedDocuments.map((document) => document.answer), [
-      {
-        state: 'undecided',
-        cause: {
-          kind: 'no-verdict',
-          message: 'the end of the processes of the checker user was stopped by its timeout',
-        },
+    assert.deepEqual(listSavedTexts(run), []);
+    assert.deepEqual(run.savedDocuments.map((document) => document.answer), [processesLiveOnAnswer]);
+  },
+  // One of the crate list, which could take the prover process over.
+  'no-prover-starts-while-processes-live-on': async () =>
+  {
+    const run = await runSpecCheck({
+      savesArtifacts: true,
+      processes: {
+        kind: 'own',
+        endAfterCrateList: processesLiveOnEnd,
+        end: { kind: 'exited', exitCode: 0 },
       },
-    ]);
-  },
-  'no-link-is-taken-for-a-program': async () =>
-  {
-    // To the program itself, so nothing but the link stands against it.
-    const loaded = await loadSpecProgram(async (filePath, folderPath) =>
-    {
-      await writeFile(join(folderPath, 'other'), programBytes);
-      await symlink(join(folderPath, 'other'), filePath);
     });
 
-    assert.deepEqual(loaded, { success: false, error: 'its file could not be read: ELOOP' });
+    assert.ok(run.crateList !== null);
+    assert.equal(run.prover, null);
+    assert.deepEqual(listSavedTexts(run), []);
+    assert.deepEqual(run.savedDocuments.map((document) => document.answer), [processesLiveOnAnswer]);
+    assert.deepEqual(run.logEntries.filter((entry) => entry.event === 'artifact-entry-not-saved'), []);
   },
-  // Such as one of root behind a link in the place of its folder.
-  'no-file-of-another-owner-is-taken-for-a-program': async () =>
-  {
-    const loaded = await loadSpecProgram((filePath) => writeFile(filePath, programBytes), ownUid + 1);
-
-    assert.deepEqual(loaded, { success: false, error: 'its file belongs to another user' });
-  },
-  'no-file-above-the-bound-is-taken-for-a-program': async () =>
-  {
-    const loaded = await loadSpecProgram(async (filePath) =>
+  ...buildTakenFileCases({
+    subject: 'a-program',
+    findFault: async (change, ownerUid) =>
     {
-      await writeFile(filePath, programBytes);
-      await truncate(filePath, 52_428_801);
-    });
+      const loaded = await loadSpecProgram(async (filePath, folderPath) =>
+      {
+        await writeFile(filePath, programBytes);
+        await change(filePath, folderPath);
+      }, ownerUid);
 
-    assert.deepEqual(loaded, { success: false, error: 'its file has 52428801 bytes, not 1 to 52428800' });
-  },
+      return loaded.success ? null : loaded.error;
+    },
+    maxBytes: 52_428_800,
+    faults: {
+      link: 'its file could not be read: ELOOP',
+      owner: 'its file belongs to another user',
+      size: 'its file has 52428801 bytes, not 1 to 52428800',
+    },
+  }),
+  ...buildTakenFileCases({
+    subject: 'an-artifact',
+    findFault: async (change, ownerUid) =>
+    {
+      const { saved, askedPaths } = await saveSpecEntry({
+        leave: (proofFolderPath) =>
+        {
+          const filePath = getSpecArtifactPath({
+            proofFolderPath: proofFolderPath,
+            crateName: specMainCrateName,
+            kind: 'rti',
+          });
+
+          return change(filePath, proofFolderPath);
+        },
+        ownerUid: ownerUid,
+      });
+
+      assert.deepEqual(askedPaths, []);
+
+      return saved.success ? null : saved.error;
+    },
+    maxBytes: 17_179_869_184,
+    faults: {
+      link: 'acme__http.rti: its file could not be read: ELOOP',
+      owner: 'acme__http.rti: its file belongs to another user',
+      size: 'acme__http.rti: its file has 17179869185 bytes, not 0 to 17179869184',
+    },
+  }),
 };

@@ -58,7 +58,7 @@ The repository is a pnpm workspace.
 | `apps/kit-publisher`            | the hourly job that publishes the proof kits as GitHub releases   |
 | `apps/vscode`                   | the extension for VS Code: helps to edit `rattlebell.json`        |
 | `packages/contract`             | the formats that cross a boundary, and the client of the registry |
-| `packages/contracts-comparison` | what changed in the contracts from one version to another         |
+| `packages/contracts-comparison` | what changed in the contracts between two versions, and its words |
 | `packages/resolver`             | the search for dependency versions, and what a range takes        |
 | `packages/proof-system`         | the way to prove, build, test, format, and read a project         |
 | `packages/archive`              | the tarballs of packages: pack, inspect, unpack                   |
@@ -104,10 +104,10 @@ flowchart LR
 
 - **`packages/contract` is the ground.** Every app and every package but `child-process` imports it: the schema of `rattlebell.json` and `rattlebell.lock`, the routes of the registry with their client, the error codes, and the catalogue of the commands. What two programs have to agree on stands there once. So do the lexical rules of Rattle and AnTT, in `src/source-text.ts` and `src/logic-text.ts`, for every part that reads such a text: the comparison of contracts, the search for the crates a source uses, and in `apps/cli` the pages of docs, the paths of a function or a type, and the source `bell mutate` changes.
 - **`packages/proof-system` hides the tool.** `src/proof-system.ts` says in the terms of rattlebell what it is to prove, build, test, format, and read a project. Only the adapter beside it, `src/cargo-rattle.ts` with its folder `src/cargo-rattle`, knows how `cargo-rattle` and the two formatters, `rattle_format` and `antt fmt`, are called and what they print.
-- **`packages/contracts-comparison` needs neither the compiler nor the disk.** It takes the contracts of two versions as values, so a program other than `bell` can compare them by the same rules.
+- **`packages/contracts-comparison` needs neither the compiler nor the disk.** It takes the contracts of two versions as values, so a program other than `bell` can compare them by the same rules. The version number the changes ask for and the words of a comparison stand there too, in `src/version-raise.ts` and `src/comparison-text.ts`; what only a terminal needs, such as the marks `was:` and `now:`, stays in `apps/cli/src/output`.
 - **A `package.json` names every edge.** A part imports only the parts its own `package.json` lists, by their package name. The lint refuses the rest, and its message says why; `eslint.config.ts` also holds the finer rules, such as which files are pure. The `devDependencies` of a package serve its specs and fixtures alone.
 
-Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, `scaffold`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`, and `scaffold` holds the files of a new project. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen.
+Within `apps/cli/src`, a command in `commands` builds on `lib`, `manifest-import`, `resolve`, `scaffold`, and `toolchain`, which import nothing of `commands`; `manifest-import` reads the project files of other tools for `bell init --from`, and `scaffold` holds the files of a new project. A command returns data, and describes the text of it in the blocks of `output/blocks.ts`. The folder `terminal` alone draws them on the screen. The folder `private-packages` leads each read of a package to the routes of its members or to the public ones, and imports none of the other folders. A command takes its client from `context.registry`, or opens one with `context.registryReading.openClient`, so no read sends the name of a private package to a public route. What changes a package, such as `bell yank`, goes to the routes of `publish`, which answer nobody without a token.
 
 ## Add a command
 
@@ -157,6 +157,13 @@ Then run the specs again without `--update`, since one document has to hold for 
 
 To add a release, first give it an entry on top of the table `recordedCompilerIntegrities` in `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
+Two more specs need `RATTLE_RELEASE_PATH`, and have no recordings. The first holds `take-crates.py`, with which a proof takes crates from the files an earlier one built, against the real tool. The second does the same for the prover of the checker, and downloads a few published packages from the registry. Both fit one release alone, the one whose `cargo_rattle.py` has the hash `crateTakingToolIntegrity` in `src/cargo-rattle/built-crates.ts`; with any other tool, a proof takes no crate. For a new release, compare the method `take-crates.py` replaces with the one of the new tool, set the hash to that of the new tool, and commit the change only once both specs pass against it. Each takes some minutes:
+
+```sh
+RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/taken-crates.conformance.spec.ts
+RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/checker exec vitest run src/prove-package.conformance.spec.ts
+```
+
 The specs named `*.end-to-end.spec.ts` in `apps/cli` run `bell` against the real compiler, with the toolchain of the real registry; the comment at the top of each says what it does. `pnpm test` leaves them out, and CI runs them for the tag of a release. To run them yourself:
 
 ```sh
@@ -165,11 +172,15 @@ pnpm --filter rattlebell run test:real-toolchain
 
 They need a machine that [runs the compiler](https://rattlebell.com/docs/building#where-the-compiler-runs) and take about 3.3 GB of toolchain, which the first run downloads into `RATTLEBELL_HOME`, by default `~/.rattlebell`, where that folder lacks it. They publish nothing.
 
-On a Mac with Apple silicon, set `RATTLE_MAC_PATH` to the [folder of a trusted compiler](docs/building.md#with-a-compiler-from-a-folder) to include native source checks, a build and run in both modes, and a run and install from a local test registry. The source checks include a failing sibling program and check that earlier outputs stay in place. To run that spec on its own without downloading a toolchain:
+On a Mac with Apple silicon, set `RATTLE_MAC_PATH` to the [folder of a trusted compiler](docs/building.md#with-a-compiler-from-a-folder) to include native source checks, a build and run in both modes, and a run and install from a local test registry. The source checks include a failing sibling program and check that earlier outputs stay in place.
+
+The default `pnpm test` skips these cases even with `RATTLE_MAC_PATH` set. To run that spec on its own without downloading a toolchain:
 
 ```sh
 RATTLE_MAC_PATH=~/rattle-aarch64-macos pnpm --filter rattlebell exec vitest run --config vitest.real-toolchain.config.ts src/commands/local-compiler.end-to-end.spec.ts
 ```
+
+Where a sandbox disallows local servers, append `-t 'links the offline example'` to that command. This case packs the two example libraries into a temporary store, restores the links from a frozen lockfile and runs `bell_example_app` in both modes. Its exit code of 10 comes from the two libraries together.
 
 ## Changing the manifest
 
@@ -182,6 +193,12 @@ pnpm --filter @rattlebell/contract exec vitest run src/manifest-json-schema.spec
 The description of a key stands word for word in the section of its top-level key in `docs/manifest.md`, and a spec of the docs holds the two together, so change both.
 
 [The docs](docs/manifest.md#completion-in-an-editor) point editors at the file on `main`. So a change reaches them with the merge, before a release of `bell` knows it, and the file keeps its path, which stands in the settings of the people who use it.
+
+### A key for a feature to come
+
+Every released `bell` refuses a key it does not know, in `rattlebell.json` and in `rattlebell.lock` alike. So the form of a new key can be laid down before the feature behind it is built. `packages/contract/src/feature-support.ts` lists each such feature and whether `bell` acts on it. While its line is `false`, `bell` refuses the key with an error that says that this version does not support it yet, the types do not hold it, and the JSON Schema does not offer it.
+
+The change that builds the feature sets the line to `true`, and nothing else switches the form on. The type check then names code that has to decide over the new form, and the specs ask for the JSON Schema and for the passage in `docs/manifest.md`. Neither finds code that passes over the form in silence, so also read each place that walks the dependencies of a manifest or the packages of a lockfile.
 
 ## Changing the platform checker
 

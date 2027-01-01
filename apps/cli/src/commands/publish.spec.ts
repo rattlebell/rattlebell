@@ -5,6 +5,7 @@ import type * as PackModule from '@rattlebell/archive/pack';
 import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { MockInstance } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/folder-files';
@@ -21,15 +22,17 @@ import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { Project } from '../lib/project.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
+import type { SpecPerson } from '../testing/command-context.ts';
 import type { PublishResult } from './publish.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { buildSpecCommandContextFromFetch, buildSpecPerson, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
+import { buildSpecMemberDocumentPath, SPEC_MEMBER_SCOPES_PATH } from '../testing/private-packages.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { publishCommand } from './publish.ts';
 
@@ -49,6 +52,7 @@ vi.mock('@rattlebell/archive/pack', () =>
 const actualPackModule = await vi.importActual<typeof PackModule>('@rattlebell/archive/pack');
 
 const TOKEN = 'bell_cli_secret';
+const READ_TOKEN = 'bell_read_not_for_eyes';
 const GITHUB_OIDC_URL = 'https://pipelines.actions.test/oidc/token?api-version=2.0';
 const GITHUB_REQUEST_TOKEN = 'actions_request_token_not_for_eyes';
 const OIDC_TOKEN = 'oidc.jwt.not_for_eyes';
@@ -65,6 +69,8 @@ const PUBLISHED_AT = '2026-01-01T00:00:05.000Z';
 const START_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/upload`;
 const FINALIZE_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/versions/1.2.0/finalize`;
 const DOCUMENT_URL = `${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/document`;
+const MEMBER_DOCUMENT_URL = `${SPEC_REGISTRY_URL}${buildSpecMemberDocumentPath('acme__file_path')}`;
+const SCOPES_URL = `${SPEC_REGISTRY_URL}${SPEC_MEMBER_SCOPES_PATH}`;
 
 const packageName = packageNameSchema.parse('acme__file_path');
 const version = versionSchema.parse('1.2.0');
@@ -101,7 +107,7 @@ type SpecLogEntry =
   | { kind: 'request'; request: RecordedRequest; }
   | { kind: 'event'; event: CommandEvent; };
 
-type SpecStep = 'github' | 'exchange' | 'start' | 'upload' | 'finalize' | 'document';
+type SpecStep = 'github' | 'exchange' | 'scopes' | 'start' | 'upload' | 'finalize' | 'document' | 'memberDocument';
 
 type SpecAnswers = Record<SpecStep, () => Promise<Response>>;
 
@@ -135,8 +141,19 @@ const answerDocument = (platform: VersionCheckState): Promise<Response> =>
   }));
 };
 
+const answerStart = (visibility: PackageVisibility): Promise<Response> =>
+{
+  return buildJsonResponse({
+    uploadId: UPLOAD_ID,
+    upload: { url: UPLOAD_URL, headers: uploadHeaders },
+    visibility: visibility,
+  });
+};
+
 const defaultAnswers: SpecAnswers = {
+  scopes: () => buildJsonResponse({ scopes: [] }),
   document: () => answerDocument('accepted'),
+  memberDocument: () => answerDocument('accepted'),
   github: () =>
   {
     return buildJsonResponse({ value: OIDC_TOKEN });
@@ -169,6 +186,16 @@ const findSpecStep = (method: string, url: string): SpecStep =>
   if (method === 'GET' && url === DOCUMENT_URL)
   {
     return 'document';
+  }
+
+  if (url === MEMBER_DOCUMENT_URL)
+  {
+    return 'memberDocument';
+  }
+
+  if (url === SCOPES_URL)
+  {
+    return 'scopes';
   }
 
   if (method === 'PUT')
@@ -267,9 +294,25 @@ const arrangeSpecProject = (folderPath: string, ownFields: Record<string, unknow
   });
 };
 
+const runPublishWith = (
+  run: SpecRun,
+  options: Partial<Parameters<typeof publishCommand.run>[0]['options']>,
+): Promise<BellResult<PublishResult>> =>
+{
+  return publishCommand.run(
+    { options: { 'private': false, 'public': false, 'dry-run': false, 'wait': false, ...options }, positionals: [] },
+    run.context,
+  );
+};
+
 const runPublish = (run: SpecRun, isDryRun: boolean, wait = false): Promise<BellResult<PublishResult>> =>
 {
-  return publishCommand.run({ options: { 'dry-run': isDryRun, 'wait': wait }, positionals: [] }, run.context);
+  return runPublishWith(run, { 'dry-run': isDryRun, 'wait': wait });
+};
+
+const listSpecUrls = (run: SpecRun): string[] =>
+{
+  return run.requests().map((request) => request.url);
 };
 
 const buildSpecError = (code: BellErrorCode): BellError =>
@@ -329,6 +372,7 @@ describe('publishCommand', () =>
         version: version,
         integrity: integrity,
         sizeBytes: packedBytes.length,
+        visibility: null,
         entryPaths: entryPaths,
       },
     });
@@ -391,7 +435,7 @@ describe('publishCommand', () =>
       expect(getSpecValue(await runPublish(dry, true, true)).isDryRun).toBe(true);
       expect(dry.requests()).toEqual([]);
       expect(getSpecError(await runPublish(failed, false, true)).code).toBe('version-exists');
-      expect(failed.requests().map((request) => request.url)).toEqual([START_URL, UPLOAD_URL, FINALIZE_URL]);
+      expect(listSpecUrls(failed)).toEqual([SCOPES_URL, START_URL, UPLOAD_URL, FINALIZE_URL]);
     });
 
     it('polls only the package document after finalizing once, until this version is accepted', async () =>
@@ -409,7 +453,8 @@ describe('publishCommand', () =>
       expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: 'accepted' } });
       expect(publishCommand.exitStatus?.(result)).toBe(0);
       expect(drawSpecResult(publishCommand, result).plain).toContain('The platform accepted this version');
-      expect(run.requests().map((request) => request.url)).toEqual([
+      expect(listSpecUrls(run)).toEqual([
+        SCOPES_URL,
         START_URL,
         UPLOAD_URL,
         FINALIZE_URL,
@@ -434,7 +479,7 @@ describe('publishCommand', () =>
         expect(plain).toContain('Published @acme/file_path 1.2.0');
         expect(plain).toContain('bell info --registry https://r.test @acme/file_path@1.2.0');
         expect(person).toContain('b info --registry https://r.test @acme/file_path@1.2.0');
-        expect(run.requests()).toHaveLength(4);
+        expect(run.requests()).toHaveLength(5);
       },
     );
 
@@ -488,7 +533,7 @@ describe('publishCommand', () =>
 
       expect(result).toMatchObject({ publishedAt: PUBLISHED_AT, platformCheck: { state: 'mismatch' } });
       expect(publishCommand.exitStatus?.(result)).toBe(2);
-      expect(run.requests()).toHaveLength(3);
+      expect(listSpecUrls(run)).toEqual([SCOPES_URL, START_URL, UPLOAD_URL, FINALIZE_URL]);
     });
 
     it('reads the public document without the token exchanged for a trusted publish', async () =>
@@ -571,7 +616,20 @@ describe('publishCommand', () =>
   {
     const archive = { name: packageName, version: version, integrity: integrity, sizeBytes: 34_120 };
 
-    expect(drawSpecResult(publishCommand, { ...archive, isDryRun: false, publishedAt: PUBLISHED_AT })).toEqual({
+    const published = { ...archive, isDryRun: false as const, publishedAt: PUBLISHED_AT };
+
+    expect(drawSpecResult(publishCommand, { ...published, visibility: 'private' }).plain).toContain(
+      'Published @acme/file_path 1.2.0 as private\n',
+    );
+    expect(
+      drawSpecResult(publishCommand, {
+        ...archive,
+        isDryRun: true,
+        visibility: 'private',
+        entryPaths: entryPaths,
+      }).person,
+    ).toMatch(/Packed @acme\/file_path 1\.2\.0 as private and published nothing[^]*b publish --private/u);
+    expect(drawSpecResult(publishCommand, { ...published, visibility: 'public' })).toEqual({
       person: `
   ✓ Published @acme/file_path 1.2.0
     34 kB
@@ -582,7 +640,9 @@ describe('publishCommand', () =>
   ${integrity}
 `,
     });
-    expect(drawSpecResult(publishCommand, { ...archive, isDryRun: true, entryPaths: entryPaths })).toEqual({
+    expect(
+      drawSpecResult(publishCommand, { ...archive, isDryRun: true, visibility: null, entryPaths: entryPaths }),
+    ).toEqual({
       person: `
   ✓ Packed @acme/file_path 1.2.0 and published nothing
     34 kB · 2 files
@@ -614,6 +674,7 @@ describe('publishCommand', () =>
         version: version,
         integrity: integrity,
         sizeBytes: packedBytes.length,
+        visibility: 'public',
         publishedAt: PUBLISHED_AT,
       },
     });
@@ -625,6 +686,15 @@ describe('publishCommand', () =>
     };
 
     expect(run.log).toEqual([
+      {
+        kind: 'request',
+        request: {
+          method: 'GET',
+          url: SCOPES_URL,
+          headers: { accept: 'application/json', authorization: `Bearer ${TOKEN}` },
+          body: null,
+        },
+      },
       {
         kind: 'request',
         request: {
@@ -883,8 +953,8 @@ describe('publishCommand', () =>
     const run = buildSpecRun({ token: TOKEN, env: OIDC_OFFER_ENV });
 
     expect(await runPublish(run, false)).toMatchObject({ success: true, value: { isDryRun: false } });
-    expect(run.requests().map((request) => request.url)).toEqual([START_URL, UPLOAD_URL, FINALIZE_URL]);
-    expect(run.requests()[0]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
+    expect(listSpecUrls(run)).toEqual([SCOPES_URL, START_URL, UPLOAD_URL, FINALIZE_URL]);
+    expect(run.requests()[1]?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
   });
 
   it('exchanges the OIDC token of the job without a token and publishes with the exchanged secret', async () =>
@@ -900,6 +970,7 @@ describe('publishCommand', () =>
         version: version,
         integrity: integrity,
         sizeBytes: packedBytes.length,
+        visibility: 'public',
         publishedAt: PUBLISHED_AT,
       },
     });
@@ -1017,7 +1088,7 @@ describe('publishCommand', () =>
     const run = buildSpecRun({ token: TOKEN, answers: { start: buildErrorResponse('version-exists') } });
 
     expect(await runPublish(run, false)).toMatchObject({ success: false, error: { code: 'version-exists' } });
-    expect(run.requests().map((request) => request.url)).toEqual([START_URL]);
+    expect(listSpecUrls(run)).toEqual([SCOPES_URL, START_URL]);
   });
 
   it('answers registry-unreachable for a rejected upload, names only the origin, and sends no finalize', async () =>
@@ -1037,7 +1108,7 @@ describe('publishCommand', () =>
     expect(outcome).toMatchObject({ success: false, error: { code: 'registry-unreachable' } });
     expect(JSON.stringify(outcome)).toContain('https://bucket.rattlebell.test');
     expect(JSON.stringify(outcome)).not.toContain('presigned_secret');
-    expect(run.requests().map((request) => request.method)).toEqual(['POST', 'PUT']);
+    expect(run.requests().map((request) => request.method)).toEqual(['GET', 'POST', 'PUT']);
   });
 
   it('names the clock where a certificate on the way to the upload is not valid by it', async () =>
@@ -1070,7 +1141,7 @@ describe('publishCommand', () =>
     expect(outcome).toMatchObject({ success: false, error: { code: 'upload-failed' } });
     expect(outcome.success ? null : outcome.error.message).toContain('403');
     expect(JSON.stringify(outcome)).not.toContain('presigned_secret');
-    expect(run.requests().map((request) => request.method)).toEqual(['POST', 'PUT']);
+    expect(run.requests().map((request) => request.method)).toEqual(['GET', 'POST', 'PUT']);
   });
 
   it('passes on dependency-unsatisfied of the finalize', async () =>
@@ -1078,6 +1149,281 @@ describe('publishCommand', () =>
     const run = buildSpecRun({ token: TOKEN, answers: { finalize: buildErrorResponse('dependency-unsatisfied') } });
 
     expect(await runPublish(run, false)).toMatchObject({ success: false, error: { code: 'dependency-unsatisfied' } });
-    expect(run.requests().map((request) => request.url)).toEqual([START_URL, UPLOAD_URL, FINALIZE_URL]);
+    expect(listSpecUrls(run)).toEqual([SCOPES_URL, START_URL, UPLOAD_URL, FINALIZE_URL]);
+  });
+
+  describe('the visibility', () =>
+  {
+    const publishedUrls = [START_URL, UPLOAD_URL, FINALIZE_URL];
+    const publicBodies = [
+      { sizeBytes: packedBytes.length, integrity: integrity },
+      packedBytes,
+      { uploadId: UPLOAD_ID },
+    ];
+
+    const newPackageAnswers = {
+      scopes: () => buildJsonResponse({ scopes: [{ scope: 'acme' }] }),
+      document: buildErrorResponse('not-found'),
+      memberDocument: buildErrorResponse('not-found'),
+    } satisfies Partial<SpecAnswers>;
+
+    const askSpecPerson = (run: SpecRun, answer: string | null): SpecPerson =>
+    {
+      const person = buildSpecPerson(answer);
+
+      run.context.askPerson = person.askPerson;
+
+      return person;
+    };
+
+    const listBodies = (run: SpecRun): unknown[] =>
+    {
+      return run.requests().flatMap((request) => request.method === 'GET' ? [] : [request.body]);
+    };
+
+    it('publishes with --private without a look or a question, and carries it from the start to the finalize', async () =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: { ...newPackageAnswers, start: () => answerStart('private') },
+      });
+      const person = askSpecPerson(run, 'public');
+      const result = getSpecValue(await runPublishWith(run, { private: true }));
+
+      expect(result.visibility).toBe('private');
+      expect(person.questions).toEqual([]);
+      expect(listSpecUrls(run)).toEqual(publishedUrls);
+      expect(listBodies(run)).toEqual([
+        { sizeBytes: packedBytes.length, integrity: integrity, visibility: 'private' },
+        packedBytes,
+        { uploadId: UPLOAD_ID, visibility: 'private' },
+      ]);
+    });
+
+    it('takes a registry that answers no visibility as public, and sends its finalize the request it knows', async () =>
+    {
+      const run = buildSpecRun({ token: TOKEN });
+
+      expect(getSpecValue(await runPublishWith(run, { public: true })).visibility).toBe('public');
+      expect(listSpecUrls(run)).toEqual(publishedUrls);
+      expect(run.requests().at(0)?.body).toMatchObject({ visibility: 'public' });
+      expect(run.requests().at(-1)?.body).toEqual({ uploadId: UPLOAD_ID });
+    });
+
+    it.each([
+      { options: { private: true }, start: defaultAnswers.start },
+      { options: { private: true }, start: () => answerStart('public') },
+      { options: { public: true }, start: () => answerStart('private') },
+    ])('uploads nothing where the registry would publish otherwise than $options', async ({ options, start }) =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: { start: start } });
+      const error = getSpecError(await runPublishWith(run, options));
+
+      expect(error.code).toBe('not-implemented');
+      expect(JSON.stringify(error)).not.toContain('presigned_secret');
+      expect(listSpecUrls(run)).toEqual([START_URL]);
+    });
+
+    it.each(['private', 'public'] as const)('asks for a new package and publishes it %s', async (visibility) =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: { ...newPackageAnswers, start: () => answerStart(visibility) },
+      });
+      const person = askSpecPerson(run, ` ${visibility.toUpperCase()} `);
+
+      expect(getSpecValue(await runPublish(run, false)).visibility).toBe(visibility);
+      expect(person.questions).toHaveLength(1);
+      expect(person.questions[0]).toMatch(
+        /@acme\/file_path is new in the registry[^]*Publish it private or public\? \[private\/public\]$/u,
+      );
+      expect(listSpecUrls(run)).toEqual([SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL, ...publishedUrls]);
+      expect(run.requests().at(3)?.body).toMatchObject({ visibility: visibility });
+      expect(run.requests().at(-1)?.body).toEqual({ uploadId: UPLOAD_ID, visibility: visibility });
+    });
+
+    it.each([
+      { title: 'nobody answers', answer: null, hasPerson: false },
+      { title: 'the input ends', answer: null, hasPerson: true },
+      { title: 'the answer is empty', answer: '', hasPerson: true },
+      { title: 'the answer names neither', answer: 'yes', hasPerson: true },
+    ])('starts no publish of a new package where $title', async ({ answer, hasPerson }) =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: newPackageAnswers });
+
+      if (hasPerson)
+      {
+        askSpecPerson(run, answer);
+      }
+
+      const error = getSpecError(await runPublish(run, false));
+
+      expect(error.code).toBe('confirmation-required');
+      expect(error.fix).toContain('--private');
+      expect(error.fix).toContain('--public');
+      expect(listSpecUrls(run)).toEqual([SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL]);
+    });
+
+    it.each([
+      {
+        title: 'the package exists',
+        answers: { ...newPackageAnswers, document: defaultAnswers.document },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL],
+      },
+      {
+        title: 'the document cannot be read',
+        answers: { ...newPackageAnswers, document: buildErrorResponse('unauthenticated') },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL, DOCUMENT_URL],
+      },
+      {
+        title: 'the members get no answer for the document',
+        answers: { ...newPackageAnswers, memberDocument: buildErrorResponse('unauthenticated') },
+        looks: [SCOPES_URL, MEMBER_DOCUMENT_URL],
+      },
+      {
+        title: 'the token reads another scope',
+        answers: { ...newPackageAnswers, scopes: () => buildJsonResponse({ scopes: [{ scope: 'other' }] }) },
+        looks: [SCOPES_URL],
+      },
+      {
+        title: 'the registry lets the token read no scopes, as for a ci token',
+        answers: { ...newPackageAnswers, scopes: buildErrorResponse('token-kind-refused') },
+        looks: [SCOPES_URL],
+      },
+    ])('asks nothing and sends the requests of a public publish where $title', async ({ answers, looks }) =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: answers });
+      const person = askSpecPerson(run, 'private');
+
+      expect(getSpecValue(await runPublish(run, false)).visibility).toBe('public');
+      expect(person.questions).toEqual([]);
+      expect(listSpecUrls(run)).toEqual([...looks, ...publishedUrls]);
+      expect(listBodies(run)).toEqual(publicBodies);
+    });
+
+    it('asks nothing for the OIDC token of a job, even beside a read token of the scope', async () =>
+    {
+      const env = { ...OIDC_OFFER_ENV, RATTLEBELL_READ_TOKEN: READ_TOKEN };
+      const run = buildSpecRun({ token: null, env: env, answers: newPackageAnswers });
+
+      expect(getSpecValue(await runPublish(run, false)).visibility).toBe('public');
+      expect(listSpecUrls(run).slice(2)).toEqual(publishedUrls);
+    });
+
+    it('names a later version of a private package as private without a flag', async () =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: { scopes: newPackageAnswers.scopes, start: () => answerStart('private') },
+      });
+
+      expect(getSpecValue(await runPublish(run, false)).visibility).toBe('private');
+      expect(run.requests().at(2)?.body).toEqual({ sizeBytes: packedBytes.length, integrity: integrity });
+      expect(run.requests().at(-1)?.body).toEqual({ uploadId: UPLOAD_ID, visibility: 'private' });
+    });
+
+    describe('of a name without a scope', () =>
+    {
+      const flatFields = { ...manifestFields, name: 'file_path' };
+
+      beforeEach(() =>
+      {
+        arrangeSpecProject(project.folderPath, { name: 'file_path' });
+        vi.mocked(packPackageFolder).mockResolvedValue({
+          success: true,
+          value: { ...packedArchive, manifest: publishedManifestSchema.parse(flatFields) },
+        });
+      });
+
+      it('sends the requests of a public publish alone', async () =>
+      {
+        const run = buildSpecRun({
+          token: TOKEN,
+          answers: {
+            ...newPackageAnswers,
+            finalize: () =>
+              buildJsonResponse({
+                name: 'file_path',
+                version: version,
+                integrity: integrity,
+                publishedAt: PUBLISHED_AT,
+              }),
+          },
+        });
+
+        expect(getSpecValue(await runPublish(run, false)).visibility).toBe('public');
+        expect(listSpecUrls(run)).toEqual(publishedUrls.map((url) => url.replace('/acme__file_path/', '/file_path/')));
+        expect(listBodies(run)).toEqual(publicBodies);
+      });
+
+      it.each([false, true])('refuses --private before the pack with --dry-run %s', async (isDryRun) =>
+      {
+        const run = buildSpecRun({ token: TOKEN });
+        const error = getSpecError(await runPublishWith(run, { 'private': true, 'dry-run': isDryRun }));
+
+        expect(error.code).toBe('invalid-request');
+        expect(packPackageFolder).not.toHaveBeenCalled();
+        expect(run.log).toEqual([]);
+      });
+    });
+
+    it('refuses both flags before the pack', async () =>
+    {
+      const run = buildSpecRun({ token: TOKEN });
+
+      expect(getSpecError(await runPublishWith(run, { private: true, public: true })).code).toBe('invalid-request');
+      expect(packPackageFolder).not.toHaveBeenCalled();
+      expect(run.log).toEqual([]);
+    });
+
+    it('answers a dry run with what the call asks for, and neither asks nor sends anything', async () =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: newPackageAnswers });
+      const person = askSpecPerson(run, 'private');
+
+      expect(getSpecValue(await runPublishWith(run, { 'dry-run': true })).visibility).toBeNull();
+      expect(getSpecValue(await runPublishWith(run, { 'dry-run': true, 'private': true })).visibility).toBe('private');
+      expect(person.questions).toEqual([]);
+      expect(run.log).toEqual([]);
+    });
+
+    it('waits for the check of a private package at the member route alone, with the read token', async () =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        env: { RATTLEBELL_READ_TOKEN: READ_TOKEN },
+        answers: { ...newPackageAnswers, start: () => answerStart('private'), memberDocument: defaultAnswers.document },
+      });
+      const outcome = await runPublishWith(run, { private: true, wait: true });
+
+      expect(getSpecValue(outcome)).toMatchObject({ visibility: 'private', platformCheck: { state: 'accepted' } });
+      expect(listSpecUrls(run)).toEqual([START_URL, SCOPES_URL, UPLOAD_URL, FINALIZE_URL, MEMBER_DOCUMENT_URL]);
+      expect(run.requests().at(-1)?.headers['authorization']).toBe(`Bearer ${READ_TOKEN}`);
+      expect(JSON.stringify([outcome, run.log.filter((entry) => entry.kind === 'event')])).not.toMatch(
+        new RegExp(`${READ_TOKEN}|${TOKEN}|presigned_secret`, 'u'),
+      );
+    });
+
+    it('refuses to wait for a private package whose scope the run does not read, before the upload', async () =>
+    {
+      const run = buildSpecRun({ token: TOKEN, answers: { start: () => answerStart('private') } });
+      const error = getSpecError(await runPublishWith(run, { private: true, wait: true }));
+
+      expect(error.code).toBe('not-logged-in');
+      expect(error.fix).toContain('RATTLEBELL_READ_TOKEN');
+      expect(error.fix).toContain('without --wait');
+      expect(listSpecUrls(run)).toEqual([START_URL, SCOPES_URL]);
+    });
+
+    it('uploads nothing where it cannot read whether it may wait for a private package', async () =>
+    {
+      const run = buildSpecRun({
+        token: TOKEN,
+        answers: { scopes: buildErrorResponse('internal'), start: () => answerStart('private') },
+      });
+
+      expect(getSpecError(await runPublishWith(run, { private: true, wait: true })).code).toBe('internal');
+      expect(listSpecUrls(run)).toEqual([START_URL, SCOPES_URL]);
+    });
   });
 });

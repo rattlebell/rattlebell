@@ -70,6 +70,9 @@ const checkerEnvironmentSchema = z.object({
   // Set for a check of a private package alone. An empty one is refused, since taking it for none would log the names
   // of a private check.
   PLATFORM_CHECK_READ_TOKEN: readTokenSchema.optional(),
+  // Whoever starts a check asks by this, and by no other value, for the files its proof built. No check saves them on its
+  // own, since its answer needs none of them.
+  PLATFORM_CHECK_SAVE_ARTIFACTS: z.literal('true').optional(),
 }).transform((env, context) =>
 {
   const memberAccess = buildMemberAccess(env.PLATFORM_CHECK_NAME, env.PLATFORM_CHECK_READ_TOKEN ?? null);
@@ -98,6 +101,7 @@ const checkerEnvironmentSchema = z.object({
     awsRegion: env.AWS_REGION,
     // null for a check of a public package.
     memberAccess: memberAccess,
+    savesArtifacts: env.PLATFORM_CHECK_SAVE_ARTIFACTS === 'true',
   };
 });
 

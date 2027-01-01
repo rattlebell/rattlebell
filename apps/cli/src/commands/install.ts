@@ -1,9 +1,9 @@
-import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { YoungVersionRule } from '@rattlebell/resolver/version-refusals';
+import type { IsVersionHidden, YoungVersionRule } from '@rattlebell/resolver/version-refusals';
 
 import { isDeepStrictEqual } from 'node:util';
 
@@ -17,11 +17,17 @@ import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
-import type { IsVersionHidden } from '../resolve/hidden-versions.ts';
 import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
+import type {
+  LoadDocument,
+  LocalPackage,
+  PassedOverPackage,
+  Resolution,
+  ResolutionInputs,
+  WaitingFix,
+} from '../resolve/resolve.ts';
 import type { LoadToolchains } from '../resolve/toolchain-lock.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
@@ -47,7 +53,7 @@ import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
-import { hideVersions } from '../resolve/hidden-versions.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { buildLockedVersionReport, listUnansweredPackages } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
@@ -67,6 +73,8 @@ export type InstallReport = LockedVersionReport & {
   passedOver: PassedOverPackage[];
   // null when the minimum release age left no newer proved version out, or bell found no way to take one now.
   releaseAgeExclusion: ReleaseAgeExclusion | null;
+  // Of the names whose locked version this run changed, added, or was asked to move.
+  waitingFixes: WaitingFix[];
 };
 
 export type BroughtPackages = {
@@ -109,7 +117,7 @@ type InstallInputs = InstallFiles & {
   locals: Record<PackageName, LocalPackage>;
 };
 
-export type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
+export type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold' | 'waitingFixes'>;
 
 // A frozen install runs no search, so its plan is none of these.
 export type ResolvedInstallPlan = InstallPlan & Pick<Resolution, 'requirements'>;
@@ -134,7 +142,13 @@ export const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan
 
   return {
     success: true,
-    value: { manifest: inputs.draft, lockfile: inputs.lockfile, passedOver: [], releaseAgeHold: null },
+    value: {
+      manifest: inputs.draft,
+      lockfile: inputs.lockfile,
+      passedOver: [],
+      releaseAgeHold: null,
+      waitingFixes: [],
+    },
   };
 };
 
@@ -169,17 +183,13 @@ type YoungVersionPlan = {
   young: YoungVersionRule;
 };
 
+// What the search for the entries of young versions and the resolution read alike, so both judge the same versions.
+type SharedResolutionInputs = Omit<ResolutionInputs, 'root' | 'released' | 'young' | 'readAhead'>;
+
 // Under take, the resolution runs as for a person who wrote the entries by hand, so the manifest alone lets the graph
 // stand in a later install. A name that needs no young version stays at its lock, so the option is no update.
 const planYoungVersions = async (
-  params: YoungVersionPlan & {
-    compiler: CompilerIdentity | null;
-    locals: Record<PackageName, LocalPackage>;
-    loadDocument: LoadDocument;
-    now: Date;
-    lockfile: LockfileFormat2 | null;
-    registry: string | null;
-  },
+  params: YoungVersionPlan & { inputs: SharedResolutionInputs; },
 ): Promise<BellResult<YoungVersionPlan>> =>
 {
   switch (params.young.kind)
@@ -193,14 +203,9 @@ const planYoungVersions = async (
     case 'take':
     {
       const needed = await loadNeededReleaseAgeExclusions({
+        ...params.inputs,
         root: params.manifest,
-        compiler: params.compiler,
-        locals: params.locals,
-        loadDocument: params.loadDocument,
-        now: params.now,
-        locked: params.lockfile,
         released: params.released,
-        registry: params.registry,
       });
 
       if (!needed.success)
@@ -238,6 +243,8 @@ export const planResolvedInstall = async (params: {
   // The names that may move off their locks, under take only those of them that need a young version.
   released: Set<PackageName>;
   young: YoungVersionRule;
+  // As for the resolution.
+  isVersionHidden?: IsVersionHidden | undefined;
 }): Promise<BellResult<ResolvedInstallPlan>> =>
 {
   // Settled before the resolution, because its compiler judges the versions.
@@ -255,16 +262,20 @@ export const planResolvedInstall = async (params: {
   const registry = findRegistryOption(params.context);
   const resolve = async (loadDocument: LoadDocument): Promise<BellResult<PlannedResolution>> =>
   {
-    const planned = await planYoungVersions({
-      manifest: params.manifest,
-      released: params.released,
-      young: params.young,
+    const inputs: SharedResolutionInputs = {
       compiler: compiler,
       locals: params.locals,
       loadDocument: loadDocument,
       now: now,
-      lockfile: params.lockfile,
+      locked: params.lockfile,
       registry: registry,
+      isVersionHidden: params.isVersionHidden,
+    };
+    const planned = await planYoungVersions({
+      manifest: params.manifest,
+      released: params.released,
+      young: params.young,
+      inputs: inputs,
     });
 
     if (!planned.success)
@@ -274,16 +285,11 @@ export const planResolvedInstall = async (params: {
 
     const { manifest, released, young } = planned.value;
     const resolution = await resolveDependencies({
+      ...inputs,
       root: manifest,
-      compiler: compiler,
-      locals: params.locals,
-      loadDocument: loadDocument,
       readAhead: params.context.offline === null,
-      now: now,
       young: young,
-      locked: params.lockfile,
       released: released,
-      registry: registry,
     });
 
     return resolution.success
@@ -356,22 +362,9 @@ export const planResolvedInstall = async (params: {
       requirements: resolution.value.requirements,
       passedOver: passedOver,
       releaseAgeHold: resolution.value.releaseAgeHold,
+      waitingFixes: resolution.value.waitingFixes,
     },
   };
-};
-
-// Each version with the document of its package, or why that did not load.
-export const loadAnsweredLockedVersions = async (params: {
-  loadDocument: LoadDocument;
-  versions: LockedRegistryVersion[];
-}): Promise<AnsweredLockedVersion[]> =>
-{
-  return Promise.all(
-    params.versions.map(async (locked): Promise<AnsweredLockedVersion> =>
-    {
-      return { ...locked, document: await params.loadDocument(locked.name) };
-    }),
-  );
 };
 
 type CheckedLockedVersions = {
@@ -399,7 +392,8 @@ const loadCheckedLockedVersions = async (params: {
     report: buildLockedVersionReport({
       locked: answered,
       root: params.plan.manifest,
-      compiler: params.plan.lockfile.toolchain?.compiler ?? null,
+      lockfile: params.plan.lockfile,
+      now: params.context.now(),
       registry: findRegistryOption(params.context),
     }),
   };
@@ -509,8 +503,8 @@ export type ResolveInstall = (params: {
   // The names that may move off their locks.
   released: Set<PackageName>;
   young: YoungVersionRule;
-  // Versions the resolution takes as never published. The check of the locked versions still finds them.
-  isVersionHidden?: IsVersionHidden;
+  // The versions the resolution leaves out. The check of the locked versions still finds them.
+  isVersionHidden?: IsVersionHidden | undefined;
   // Resolved in place of the draft and the lockfile of the inputs, whose path dependencies its manifest keeps.
   project?: { manifest: ProjectManifest; lockfile: LockfileFormat2; };
 }) => Promise<BellResult<ResolvedInstallPlan>>;
@@ -568,15 +562,14 @@ const createInstallPlanner = <TPlan extends InstallPlan>(params: InstallParams<T
 
         return planResolvedInstall({
           context: params.context,
-          loadDocument: resolveParams.isVersionHidden === undefined
-            ? loadDocument
-            : hideVersions(loadDocument, resolveParams.isVersionHidden),
+          loadDocument: loadDocument,
           loadToolchains: loadToolchains,
           manifest: manifest.value,
           lockfile: resolvedInputs.lockfile,
           locals: resolvedInputs.locals,
           released: resolveParams.released,
           young: resolveParams.young,
+          isVersionHidden: resolveParams.isVersionHidden,
         });
       });
 
@@ -613,6 +606,7 @@ const buildInstallReport = (params: {
         hold: params.plan.releaseAgeHold,
         registry: findRegistryOption(params.context),
       }),
+    waitingFixes: params.plan.waitingFixes,
   };
 };
 

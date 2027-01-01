@@ -62,13 +62,14 @@ import {
   formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
   formatReleaseAgeWaitFix,
+  formatTakenFrom,
   formatVersionRefusal,
   formatYankedVersions,
   getHelpingList,
   getLastReleaseAgeEnd,
   judgeHeldBackVersions,
   listCandidateVersions,
-  listPublishedVersions,
+  listOfferedVersions,
 } from '@rattlebell/resolver/version-refusals';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
@@ -397,20 +398,6 @@ const isTooYoung = (
   return refused.reason.kind === 'too-young';
 };
 
-// From when an install takes the version of the name among them, which needs the others too.
-const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): string =>
-{
-  const otherTexts = youngVersions
-    .filter((young) => young.name !== name)
-    .map((young) => formatPackageVersionDisplayName(young.name, young.version));
-  const otherListText = formatShortList(otherTexts);
-  const togetherText = otherTexts.length === 0
-    ? ''
-    : ` together with ${otherListText}, which ${otherTexts.length === 1 ? 'is' : 'are'} too young as well,`;
-
-  return `An install takes it${togetherText} from ${formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))}.`;
-};
-
 const formatReleaseAgeFix = (youngVersions: YoungVersions, young: YoungVersionRule): string =>
 {
   const waitFix = formatReleaseAgeWaitFix(getLastReleaseAgeEnd(youngVersions), young);
@@ -455,7 +442,7 @@ const buildReleaseAgeError = (params: {
   const messageTexts = [
     `${formatPackageVersionDisplayName(params.name, lead.version)} ${provedText} and satisfies ${
       formatRequirements(params.requirements)
-    }, but it was published less than ${params.minimumReleaseAgeHours} hours ago, the minimum release age of ${MANIFEST_FILE_NAME}.`,
+    }, but it was published less than ${params.minimumReleaseAgeHours} hours ago, the minimum release age of ${MANIFEST_FILE_NAME}, which the fix of a security advisory skips.`,
     taken === null || params.youngVersions === null
       ? `It is old enough from ${formatReleaseAgeEnd(lead.reason)}.`
       : formatTakenFrom(params.name, params.youngVersions),
@@ -702,10 +689,10 @@ const buildUnresolvableError = (params: {
 }): BellError | RangeConflict =>
 {
   const packageText = formatPackageDisplayName(params.name);
-  const published = listPublishedVersions(params.document);
+  const published = listOfferedVersions(params);
   const findVersionRefusal = (version: PackageVersion): CandidateRefusal | null =>
   {
-    return findCandidateRefusal({ context: params.context, name: params.name, version: version });
+    return findCandidateRefusal({ context: params.context, document: params.document, version: version });
   };
   const commandRange = findWaiverCommandRange(params.requirements);
   const reason = buildUnresolvableReason({
@@ -894,7 +881,7 @@ const cutCombination = (params: {
       version: version,
       refusal: document === undefined
         ? null
-        : findCombinedVersionRefusal({ context: params.context, name: name, document: document, version: version }),
+        : findCombinedVersionRefusal({ context: params.context, document: document, version: version }),
       excludingRequirements: listExcludingRequirements({
         name: name,
         version: version,
@@ -1190,7 +1177,6 @@ const findStandaloneRangeCause = (
     {
       const candidates = listCandidateVersions({
         context: context,
-        name: cause.name,
         document: getSearchedDocument(context, cause.name),
       });
 

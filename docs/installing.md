@@ -1,6 +1,6 @@
 # Installing
 
-This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, how `bell audit` finds the locked packages known to be bad and moves off those a security advisory reaches, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
+This page explains what `bell install` and `bell update` do, how `bell outdated` shows what an update would move, how `bell audit` finds the locked packages known to be bad and moves off those a security advisory reaches, how you install private packages, where packages are stored, how `bell store prune` frees the space of the ones no project needs, and how `bell ls` shows them.
 
 ## bell install
 
@@ -42,17 +42,54 @@ So a version the platform accepted only with another compiler than the pinned on
 
 A change of the pin can hold back a version the lockfile holds. The next install that is not frozen moves it, while a frozen one, as in CI, fails. Run `bell install --no-frozen-lockfile` after you change the pin, and commit `rattlebell.lock` with it.
 
+### Private packages
+
+A [private package](/docs/publishing#private-packages) installs like any other once you may read it. Have an owner of the scope add you as a reader, then log in:
+
+```sh
+bell login
+bell add @acme/billing
+```
+
+`bell update`, `bell audit`, `bell docs`, `bell x`, and the other commands that read packages find it the same way. A machine without a person takes a read token in `RATTLEBELL_READ_TOKEN` instead; [CI](/docs/ci#private-packages) shows a job. [Logging in](/docs/logging-in#tokens-that-read-private-packages) says which token counts when there are several.
+
+If you may not read the package, the command fails with `not-found`, as for a name that does not exist. Check the name first, then the account of [bell whoami](/docs/logging-in#bell-whoami) or the scope of the read token.
+
+#### In a Docker build
+
+Hand the read token to the build as a secret, and install and run as one user:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:24
+RUN npm install --global rattlebell
+WORKDIR /app
+RUN chown node:node /app
+USER node
+COPY --chown=node:node . .
+RUN --mount=type=secret,id=rattlebell_read_token,env=RATTLEBELL_READ_TOKEN \
+    bell install --frozen-lockfile
+```
+
+```sh
+docker build --secret id=rattlebell_read_token,env=RATTLEBELL_READ_TOKEN .
+```
+
+- **Never pass the token through `ARG` or `ENV`.** Both can leave it in the image or its history. A secret is there for the one `RUN` alone.
+- **Install as the user that runs the image.** The install closes [the store](#the-store) to other users, so a package that `root` installed is out of reach for `node`.
+- **The image holds the private packages.** Whoever can pull it can read them.
+
 ## bell update
 
 ```sh
 bell update [--latest] [--no-weaker-contracts] [--dry-run] [--check] [<name>...]
 ```
 
-`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). Where a newer version promises less than the locked one, the update [warns](#contracts-that-got-weaker). When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
+`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. Without `--latest` it stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the [minimum release age](/docs/dependencies#minimum-release-age), and versions the platform has not accepted for [the Rattle that counts](#the-rattle-that-counts) unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). It skips a version the platform refused for a package of `unsafeDependencies` too, and a package of `failedProofDependencies` stays at its one version. It takes the newest graph whose versions the platform accepted together, so a package can stay below its newest version; see [Why an install takes an older version](/docs/platform-checks#why-an-install-takes-an-older-version). Where a newer version promises less than the locked one, the update [warns](#contracts-that-got-weaker). When `bell check` refuses the project after an update, [bell bisect](/docs/finding-a-broken-update) finds the package that broke it.
 
 The dependencies a newer version needs move with it. Where the locked range of another package is in the way, that package can move too, to a newer or an older version. The command lists every package that moved, with the version it left and the one it took, and says so when nothing moved. It also names a package it was asked to update that did not move, when a newer version of it was held back only because the platform did not accept it together with the rest of the graph. A package locked at a yanked version moves to the newest version that is not yanked, an older one too, and stays where its ranges admit no other; each package that stays locked at a yanked version is reported as `bell install` reports it.
 
-`bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches; [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
+`bell update` takes the newest versions, whether an advisory reaches them or not, and warns of those one reaches. Where the newest version that is old enough is one an advisory reaches, it takes [the fix of that advisory](/docs/dependencies#the-fix-of-a-security-advisory), however young it is, and names it. [bell audit --fix](#bell-audit---fix) moves only what it has to, to versions no advisory reaches.
 
 Before it writes the lockfile, `bell update` also reads what the changed packages may do to your machine, where the toolchain is on it, and warns when one gained a capability, such as IO. It refuses nothing. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
 
@@ -204,7 +241,9 @@ A version can stand in two groups, such as one that is yanked and waived. Each f
   Fix: bell audit --fix
 ```
 
-Where the [minimum release age](/docs/dependencies#minimum-release-age) alone keeps [--fix](#bell-audit---fix) from a version no advisory reaches, one more line says from when that version installs and how to take it now: with a call of `bell add --allow-young`, or, where that call would not take the version, as for a package `rattlebell.json` does not list, with an entry in `minimumReleaseAgeExclude`.
+[--fix](#bell-audit---fix) takes [the fix of an advisory](/docs/dependencies#the-fix-of-a-security-advisory) however young it is. Where the minimum release age still keeps it from a version no advisory reaches, such as one that needs a young version of another package, one more line names what is too young, from when the version installs, and how to take it now: with a call of `bell add --allow-young`, or, where that call would not take the version, as for a package `rattlebell.json` does not list, with an entry in `minimumReleaseAgeExclude`.
+
+The audit also names each locked version that skipped the minimum release age because it closes an advisory, with its age. That is no finding, and it leaves the exit status as it is.
 
 A registry can send [no word on advisories](/docs/advisories#a-registry-without-advisories). The audit then names the packages it heard nothing about, and its exit status stays as it is.
 
@@ -220,7 +259,7 @@ A registry can send [no word on advisories](/docs/advisories#a-registry-without-
 
 A `bell update` that keeps a yanked version still exits with 0, so run `bell audit` again to see whether the version moved. The form of `bell add` that changes a range is `bell add <name>@<range>`.
 
-Without `--fix`, the command changes nothing and needs only `rattlebell.json` and `rattlebell.lock`, so it also answers for a lockfile that a frozen install refuses. Only the line about a version that is too young needs what a fix needs, such as the manifests of the path dependencies; without them it is left out, and a notice says so. Its exit status tells a script what it found:
+Without `--fix`, the command changes nothing and needs only `rattlebell.json` and `rattlebell.lock`, so it also answers for a lockfile that a frozen install refuses. Only the line about a fix that waits needs what a fix needs, such as the manifests of the path dependencies; without them it is left out, and a notice says so. Its exit status tells a script what it found:
 
 | Status | Meaning                                                                                                                           |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -268,19 +307,19 @@ The findings and the exit status are those of the new lockfile, so they tell wha
 
 As `bell update` does, it warns before it writes the lockfile when a changed package gained a capability, such as IO, and goes on. See [Capabilities](/docs/capabilities#the-warning-of-a-gained-capability).
 
-It moves as little as it can: it takes the nearest newer version no advisory reaches, and moves another package only where the fix needs it. It takes every advisory, whatever `--severity` says, since that option sets the exit status alone. It also runs where the lockfile is frozen, as in CI.
+It moves as little as it can: it takes the nearest newer version no advisory reaches, and moves another package only where the fix needs it. That version [skips the minimum release age](/docs/dependencies#the-fix-of-a-security-advisory), and the plan and the result name it with its age and the advisory it closes. It takes every advisory, whatever `--severity` says, since that option sets the exit status alone. It also runs where the lockfile is frozen, as in CI.
 
 What it does not do:
 
 - **It widens no range.** It never edits `rattlebell.json`, and stays inside its ranges and [overrides](/docs/dependencies#overrides).
-- **It lifts no minimum release age.** A fixed version that is too young stays out; [Security](/docs/security#advisories) says why.
+- **It lets in no other young version.** A fix that needs a young version of another package waits for it, since no advisory reaches that package.
 - **It takes an older version only as the last way**, where no newer one fits, and marks it in the plan as `an older version`.
 - **It starts for advisories alone.** Where none reaches a locked version, it moves nothing, and a yank or a refusal stays a finding with a command of its own. But a fix locks only versions an install may take, so beside its own moves it also moves a package locked at one that is refused, unpublished, or too young. The plan shows that move too.
 - **It brings in no new affected version.** No package moves to a version an advisory reaches.
 
 A package it cannot fix is listed under `Not fixed`, in the plan and in the result, with the reason and, where you can do something about it, the steps in their order. A reason that names a version older than the locked one says so. Its advisory stays a finding, which names no command of its own then. One it took to an older version is listed under `Moved to an older version`, with the reason why no newer one came. The reasons are:
 
-- The newer version is too young: the step is the call of `bell add --allow-young`, or, where that call would not take the version, the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
+- The newer version waits for the minimum release age, such as for a young version of another package it needs. The reason names what is too young. The step is the call of `bell add --allow-young`, or, where that call would not take the version, the entry for `minimumReleaseAgeExclude`. Or wait, and run `bell audit --fix` again.
 - A range or an override of your project keeps it out: the step is the call of `bell add` that changes the range, or the line to edit.
 - The range of another package of the registry keeps it out: depend on another version of that package, or ask its maintainers to publish one that takes the fixed version.
 - Every version without an advisory is yanked: only the owner can help.
@@ -292,9 +331,11 @@ After a step that changes a range or an entry, run `bell audit --fix` again. It 
 
 ## The store
 
-Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
+Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project. A backup can [leave the store out](/docs/toolchains#leave-it-out-of-backups).
 
 The store also keeps what the registry last said about each package, in `<RATTLEBELL_HOME>/store/.registry/`. Only a run with [--offline](/docs/offline) reads it. Beside a package version it keeps [what the compiler read of its capabilities](/docs/capabilities#what-bell-keeps), which goes when the version is removed.
+
+Once `bell` writes something of a [private package](#private-packages) into the store, it closes the folder `store` to every other user of the machine. The folder of [the programs](#the-program-store) closes in the same way. A run that cannot tell whether a scoped package is private, such as one offline, closes the folder too. It stays closed, so users who share a store of public packages need another `RATTLEBELL_HOME` for the private ones. Where `bell` cannot close the folder, it stores nothing of the package and ends with `file-system-failed`. On Windows `bell` changes no rights, since the access list of your user folder keeps others out.
 
 `bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So does each command that keeps a [work folder](/docs/building#where-it-keeps-its-files) for the project in the store, such as `bell build`. So does `bell check`, which keeps [its answers](/docs/testing#read-the-output) there and works in a folder of the store that is new on each run and removed after it.
 
@@ -383,13 +424,15 @@ Below them stands a `▲` block for each kind of thing that needs you, with a li
 
 - **Yanked, but still locked**: the package stays locked at a yanked version, with the message of the yank. A second block names the packages of `unsafeDependencies` and `failedProofDependencies` whose yank, advisories, and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
 - **Reached by a security advisory**: an [advisory](/docs/advisories) names a weakness of the locked version, with a line for each advisory. The version installs all the same, and the exit status stays 0; [bell audit --fix](#bell-audit---fix) moves off it.
+- **Closes an advisory, but waits for the minimum release age**: a version no advisory reaches still waits, such as for a young version of another package it needs. The block names what is too young, and from when an install takes the fix.
+- **Skipped the minimum release age to close an advisory**: [the fix of an advisory](/docs/dependencies#the-fix-of-a-security-advisory) is in the lockfile although it is younger than that age, with how long ago it was published and the id, the severity, and the summary of each advisory it closes. Each install names it for as long as it is that young, a frozen one in CI too.
 - **Deprecated**: the owner advises against the locked version, with the message and, where there is one, the package to use instead. The version installs as before; see [Deprecating](/docs/deprecating).
 - **The project waives the platform check**: each package of `unsafeDependencies` and `failedProofDependencies` with its list and its state in the [platform checks](/docs/platform-checks), as `foo 1.2.3 (in unsafeDependencies): its check at the platform still runs` or `baz 0.1.0 (in failedProofDependencies): the platform refused its proof`, or, for one accepted only with [another compiler](#the-rattle-that-counts), `foo 1.2.3 (in unsafeDependencies): proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3`. One the platform accepts, but not with the locked graph, reads `foo 1.2.3 (in unsafeDependencies): the platform accepted foo 1.2.3 only with json 1.0.0`, and one whose registry does not list with which dependencies it was accepted says so in the same place.
 - **No longer in need of a waiver**: the platform accepts the package now, so you can take its entry out of the list.
 - **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
 - **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-a-gained-capability), and each one they could not read. `bell update` alone also lists the [contracts that got weaker](#contracts-that-got-weaker). `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, warn of neither: read the advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `deprecated`, `advisories`, `youngFixes`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). `bell update` and `bell fetch` warn of advisories too, and name each fix that skipped the minimum release age. `bell add` and `bell update` also name each package that [gained a capability](/docs/capabilities#the-warning-of-a-gained-capability), and each one they could not read. `bell update` alone also lists the [contracts that got weaker](#contracts-that-got-weaker). `bell add -g` and `bell update -g`, which [keep programs](/docs/published-programs#keep-a-program-as-a-command) without a project, name [the fixes of advisories](/docs/published-programs#the-fix-of-an-advisory) alone: read the other advisories of such a package with `bell advisory ls <name>`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 

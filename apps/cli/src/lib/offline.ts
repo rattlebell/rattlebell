@@ -1,6 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import { formatTextList } from '@rattlebell/contract/format-choices';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { formatRelativeTime } from '@rattlebell/resolver/format-relative-time';
 
@@ -19,8 +20,6 @@ export type OfflineRun = {
   getOldestLoadTime: () => Date | null;
 };
 
-let pieceListFormat: Intl.ListFormat | undefined;
-
 // The option wins over the variable. The value `off` counts as not set, as for every switch of bell.
 export const isOfflineChosen = (option: boolean | null, env: Record<string, string>): boolean =>
 {
@@ -30,11 +29,9 @@ export const isOfflineChosen = (option: boolean | null, env: Record<string, stri
 // Each text names a piece as its caller knows it, such as `the document of @acme/http`.
 export const buildNotStoredError = (pieceTexts: [string, ...string[]]): BellError =>
 {
-  pieceListFormat ??= new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
-
   return {
     code: 'not-stored',
-    message: `This run is offline, and this machine does not hold ${pieceListFormat.format(pieceTexts)}.`,
+    message: `This run is offline, and this machine does not hold ${formatTextList(pieceTexts)}.`,
     fix:
       'Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline.',
   };

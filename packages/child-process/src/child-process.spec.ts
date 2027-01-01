@@ -593,6 +593,48 @@ describe.skipIf(process.platform === 'win32')('runChildProcess with process grou
     expect(process.listenerCount('SIGTERM')).toBe(listenerCount);
   });
 
+  it.each([
+    { title: 'a line without an end', script: 'head -c 3000000 /dev/zero | tr "\\0" x', lineLengths: [1000] },
+    {
+      title: 'more lines than the bound holds',
+      script: 'yes 123456789 | head -c 3000000',
+      lineLengths: Array(100).fill(9),
+    },
+  ])('drops the rest of $title, says so once, and lets the child end', async (testCase) =>
+  {
+    const lineLengths: number[] = [];
+    const exceededStreams: string[] = [];
+
+    const outcome = await runChildProcess({
+      command: ['/bin/sh', '-c', `${testCase.script}; echo kept >&2; exit 3`],
+      folderPath: await createTemporaryFolder(),
+      env: { PATH: process.env['PATH'] ?? '' },
+      onLine: (stream, line) =>
+      {
+        if (stream === 'stdout')
+        {
+          lineLengths.push(line.length);
+        }
+        else
+        {
+          expect(line).toBe('kept');
+        }
+      },
+      outputBound: {
+        maxBytes: { stdout: 1000, stderr: 5 },
+        onExceeded: (stream) =>
+        {
+          exceededStreams.push(stream);
+        },
+      },
+      timeout: null,
+    });
+
+    expect(outcome).toEqual({ kind: 'exited', exitCode: 3 });
+    expect(lineLengths).toEqual(testCase.lineLengths);
+    expect(exceededStreams).toEqual(['stdout']);
+  });
+
   it('takes a signal for the child alone that comes after the child ended', async () =>
   {
     const run = await runSpecScript({

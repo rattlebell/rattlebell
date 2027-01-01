@@ -976,7 +976,7 @@ Keep the programs of a published package as commands of your user.
 
 Options:
   -g, --global         Work on the commands of your user, not on the project. Default: false.
-  --allow-young        Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. Default: false.
+  --allow-young        Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. The fix of a security advisory needs no such option. Default: false.
   --compiler <folder>  On Apple silicon, use a trusted unpacked Rattle compiler for builds in this call. bell checks no registry digest for it.
   --from <file>        Restore versions and program choices from a file of bell ls -g --export.
   --bin <program>      `,
@@ -1067,6 +1067,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
 
     expect(run.stdout).toContain(`Environment:
   RATTLEBELL_TOKEN          A token that stands before the stored login, for a run in CI.
+  RATTLEBELL_READ_TOKEN     A token that stands before RATTLEBELL_TOKEN and the stored login for reading private packages.
   RATTLEBELL_REGISTRY       The registry, when --registry is left out.
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_BIN_DIR        The folder of the commands bell add -g keeps, by default ~/.local/bin.
@@ -1145,7 +1146,9 @@ describe('runBell offline', () =>
       .save({
         loadedAt: new Date('2025-12-24T00:00:00.000Z'),
         answer: { success: true, value: buildSpecPackageDocumentFromVersions({ name: name, versions: [] }) },
-      }, () => SPEC_NOW);
+        canBePrivate: false,
+        now: () => SPEC_NOW,
+      });
 
     return runSpecBell({
       argv: argv,
@@ -1227,31 +1230,39 @@ describe('runBell offline', () =>
 
 describe('loadRegistryToken', () =>
 {
-  it('takes the token of RATTLEBELL_TOKEN before the stored one, and the stored one when it is unset or empty', async () =>
+  it.each([
+    {
+      title: 'the token of RATTLEBELL_TOKEN before the stored one',
+      env: { RATTLEBELL_TOKEN: 'bell_ci_environment' },
+      stored: 'bell_cli_stored',
+      expected: { origin: 'environment-token', secret: 'bell_ci_environment' },
+    },
+    {
+      title: 'the stored one where RATTLEBELL_TOKEN is not set',
+      env: {},
+      stored: 'bell_cli_stored',
+      expected: { origin: 'login', secret: 'bell_cli_stored' },
+    },
+    {
+      title: 'the stored one where RATTLEBELL_TOKEN is empty',
+      env: { RATTLEBELL_TOKEN: '' },
+      stored: 'bell_cli_stored',
+      expected: { origin: 'login', secret: 'bell_cli_stored' },
+    },
+    { title: 'none where neither is there', env: {}, stored: null, expected: null },
+  ])('takes $title, and says where it comes from', async ({ env, stored, expected }) =>
   {
     const credentials = {
       ...createCredentialsStore('/nowhere/credentials.json'),
       loadToken: () =>
       {
-        return Promise.resolve({ success: true as const, value: 'bell_cli_stored' });
+        return Promise.resolve({ success: true as const, value: stored });
       },
     };
-    const registryUrl = 'https://r.test';
 
     expect(
-      await loadRegistryToken({
-        env: { RATTLEBELL_TOKEN: 'bell_ci_environment' },
-        credentials: credentials,
-        registryUrl: registryUrl,
-      }),
-    ).toEqual({ success: true, value: 'bell_ci_environment' });
-    expect(await loadRegistryToken({ env: {}, credentials: credentials, registryUrl: registryUrl })).toEqual({
-      success: true,
-      value: 'bell_cli_stored',
-    });
-    expect(
-      await loadRegistryToken({ env: { RATTLEBELL_TOKEN: '' }, credentials: credentials, registryUrl: registryUrl }),
-    ).toEqual({ success: true, value: 'bell_cli_stored' });
+      await loadRegistryToken({ env: env, credentials: credentials, registryUrl: 'https://r.test' }),
+    ).toEqual({ success: true, value: expected });
   });
 });
 
@@ -1283,9 +1294,9 @@ type SpecCallContext = {
   canceller: AbortController;
 };
 
-const openSpecCallContext = async (): Promise<SpecCallContext> =>
+const openSpecCallContext = async (env: Record<string, string> = specProcessEnv): Promise<SpecCallContext> =>
 {
-  const { protocolHost } = await loadSpecProcessContext({});
+  const { protocolHost } = await loadSpecProcessContext({ env: env });
   const events: DocumentedCommandEvent[] = [];
   const canceller = new AbortController();
 
@@ -1433,5 +1444,42 @@ describe('buildProcessContext', () =>
     canceller.abort();
 
     expect(requests.map((request) => request.signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('reads private packages in a call with the read token of the server, which the call never holds', async () =>
+  {
+    const requests: { url: string; authorization: string | null; }[] = [];
+
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) =>
+    {
+      requests.push({ url: input, authorization: new Headers(init.headers).get('authorization') });
+
+      return Promise.resolve(
+        input.endsWith('/members/scopes')
+          ? Response.json({ scopes: [{ scope: 'acme' }] })
+          : Response.json(buildSpecPackageDocumentFromVersions({ name: 'acme__secret', versions: [] })),
+      );
+    });
+    onTestFinished(() =>
+    {
+      vi.unstubAllGlobals();
+    });
+
+    const { context } = await openSpecCallContext({
+      ...specProcessEnv,
+      RATTLEBELL_READ_TOKEN: 'bell_read_environment',
+    });
+
+    getSpecValue(await context.registry.packages.getPackageDocument({ name: 'acme__secret' }));
+
+    expect(requests).toEqual([
+      { url: 'https://r.test/api/v1/members/scopes', authorization: 'Bearer bell_read_environment' },
+      {
+        url: 'https://r.test/api/v1/members/packages/acme__secret/document',
+        authorization: 'Bearer bell_read_environment',
+      },
+    ]);
+    expect(context.token).toBeNull();
+    expect(context.env).toEqual({ RATTLEBELL_HOME: '/nowhere/rattlebell' });
   });
 });

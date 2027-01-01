@@ -8,14 +8,12 @@ import { toOneLine } from '@rattlebell/contract/foreign-text';
 import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
-  anyVersionRange,
   buildExactRange,
   buildOperatorRange,
-  isVersionSatisfying,
   RANGE_OPERATORS,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { orderCandidates } from '@rattlebell/resolver/range-judgment';
+import { orderCandidates, putPrereleasesLast } from '@rattlebell/resolver/range-judgment';
 import {
   buildCandidateContext,
   findCandidateRefusal,
@@ -103,13 +101,6 @@ const formatOfferedRange = (cursor: ManifestCursorRange, version: Version): stri
   return buildOperatorRange(typedOperator ?? '^', version);
 };
 
-const putPrereleasesLast = (versions: PackageVersion[]): PackageVersion[] =>
-{
-  const releases = versions.filter((version) => isVersionSatisfying(version.version, anyVersionRange));
-
-  return [...releases, ...versions.filter((version) => !releases.includes(version))];
-};
-
 // The first is the best one.
 export const listRangeChoices = (params: {
   cursor: ManifestCursorRange;
@@ -130,7 +121,7 @@ export const listRangeChoices = (params: {
     });
     const refusal = findCandidateRefusal({
       context: buildCandidateContext({ root: root, compiler: params.answer.compiler, now: params.now }),
-      name: params.lookup.name,
+      document: params.answer.document,
       version: version,
     });
 

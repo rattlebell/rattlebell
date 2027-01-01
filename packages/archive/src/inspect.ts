@@ -3,9 +3,8 @@ import { Readable } from 'node:stream';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import type { Integrity } from '@rattlebell/contract/versions';
+import type { Integrity, SizedIntegrity } from '@rattlebell/contract/versions';
 
-import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveEntry, ArchiveEntrySiblingLink, ArchiveLedger, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -36,6 +35,8 @@ export type ArchiveContents = {
   manifestText: string | null;
   // The bytes of the files of the archive in sum, as they will stand on disk.
   unpackedBytes: number;
+  // Counts explicit directories and links too. The package writer emits regular files alone.
+  entryCount: number;
   filePaths: Set<string>;
   siblingLinks: ArchiveEntrySiblingLink[];
 };
@@ -69,7 +70,7 @@ export const drainArchiveStream = async (params: {
   // The size the caller expects of the archive, such as the one the registry lists; null for none.
   expectedSizeBytes: number | null;
   writeChunk: (chunk: Buffer) => Promise<BellResult<null>>;
-}): Promise<BellResult<StreamIntegrity>> =>
+}): Promise<BellResult<SizedIntegrity>> =>
 {
   const expectedSizeRefusal = params.expectedSizeBytes === null
     ? null
@@ -156,6 +157,7 @@ const buildAdmissionVisitor = (
       return {
         manifestText: manifestText,
         unpackedBytes: ledger.totals.unpackedBytes,
+        entryCount: ledger.totals.entryCount,
         filePaths: ledger.filePaths,
         siblingLinks: ledger.siblingLinks,
       };

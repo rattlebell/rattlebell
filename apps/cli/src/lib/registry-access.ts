@@ -1,18 +1,17 @@
-import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
+import type { ReadingClient } from '../private-packages/reading-client.ts';
 import type { RecordFault, RegistryRecords, SavedAnswers } from './registry-records.ts';
 
 import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
 import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
-import { buildRegistryClient } from './registry.ts';
 
 export type RegistryAccess = Pick<CommandContext, 'registry' | 'fetch' | 'offline' | 'findRecordFault'>;
 
-type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'token' | 'fetch' | 'now' | 'report'> & {
+type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'registryReading' | 'fetch' | 'now' | 'report'> & {
   storeFolderPath: string;
 };
 
@@ -22,14 +21,17 @@ type AnswerRecordedCall = <T>(params: {
   // What an error calls the answer.
   text: string;
   loadFromRegistry: () => Promise<BellResult<T>>;
+  // Asked once the registry answered, which says of a package where it lives.
+  canBePrivate: () => boolean;
 }) => Promise<BellResult<T>>;
 
 // The client with its two calls whose answers the store saves led through answerRecordedCall.
 const buildStoreRoutedClient = (params: {
-  client: RegistryClient;
+  client: ReadingClient;
   records: RegistryRecords;
+  registryReading: CommandContext['registryReading'];
   answerRecordedCall: AnswerRecordedCall;
-}): RegistryClient =>
+}): ReadingClient =>
 {
   return {
     ...params.client,
@@ -43,6 +45,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.getPackageDocumentAnswers(name),
           text: formatDocumentText(name),
           loadFromRegistry: () => params.client.packages.getPackageDocument(request),
+          canBePrivate: () => params.registryReading.canBePrivate(name),
         });
       },
     },
@@ -54,6 +57,7 @@ const buildStoreRoutedClient = (params: {
           savedAnswers: params.records.toolchainListAnswers,
           text: TOOLCHAIN_LIST_TEXT,
           loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
+          canBePrivate: () => false,
         });
       },
     },
@@ -82,8 +86,9 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
 
   return {
     registry: buildStoreRoutedClient({
-      client: buildRegistryClient(params, params.token),
+      client: params.registryReading.openClient(params.fetch),
       records: records,
+      registryReading: params.registryReading,
       answerRecordedCall: async (call) =>
       {
         const loadedAt = params.now();
@@ -92,7 +97,12 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
 
         if (answer !== null)
         {
-          const fault = await call.savedAnswers.save({ loadedAt: loadedAt, answer: answer }, params.now);
+          const fault = await call.savedAnswers.save({
+            loadedAt: loadedAt,
+            answer: answer,
+            canBePrivate: call.canBePrivate(),
+            now: params.now,
+          });
 
           if (fault !== null)
           {
@@ -124,8 +134,8 @@ const refuseDownload = (): Promise<BellResult<Response>> =>
 const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords): RegistryAccess =>
 {
   const loadTimes: number[] = [];
-  const client: RegistryClient = {
-    ...buildRegistryClient({ registryUrl: params.registryUrl, fetch: refuseRequest }, params.token),
+  const client: ReadingClient = {
+    ...params.registryReading.openClient(refuseRequest),
     // These two read no refusal and take any status for a file the registry does not hold.
     fetchTarball: refuseDownload,
     fetchToolchainArchive: refuseDownload,
@@ -135,6 +145,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
     registry: buildStoreRoutedClient({
       client: client,
       records: records,
+      registryReading: params.registryReading,
       answerRecordedCall: async (call) =>
       {
         const saved = await call.savedAnswers.load();

@@ -27,7 +27,7 @@ import type {
 import type { ProgramIntegrities, RecordedTool, RecordedVersion } from './recorded-runs.fixtures.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { ContainerFolders } from './tool-places.ts';
-import type { StartTool } from './tool-run.ts';
+import type { StartTool, ToolHost } from './tool-run.ts';
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -250,7 +250,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates, programs, findings, proofInputDigest } };
+      return { success: true, value: { crates, programs, findings, proofInputDigest, takenCrates: [] } };
     },
   };
 };
@@ -393,6 +393,12 @@ const includeUnreadFindings = buildUndecidingFindings([{
   message: INCLUDE_REFUSED_MESSAGE,
   place: { path: 'src/lib.rt', line: 2, column: 5 },
 }]);
+
+// It declares a foreign function that nothing calls.
+export const shoutWithForeignFunctionPackage = buildShoutPackageWith(`unsafe extern "C" {
+    pub fn getpid() -> i32;
+}
+`);
 
 const proofRuns: SampleRun[] = [
   buildProofSample({
@@ -701,7 +707,7 @@ fn main() {
   buildProofSample({
     title: 'names a foreign function a crate declares and nothing calls as assumed, for that crate alone',
     recordingName: 'foreign-function-declared',
-    packages: [greetingPackage, buildShoutPackageWith('unsafe extern "C" {\n    pub fn getpid() -> i32;\n}\n')],
+    packages: [greetingPackage, shoutWithForeignFunctionPackage],
     answers: [buildProvedAnswer([]), buildProvedAnswer(['acme__shout::getpid'])],
   }),
   buildProofSample({
@@ -1876,17 +1882,19 @@ export const specContainerFolders: ContainerFolders = {
   workFolderPath: '/in/work',
 };
 
-// Writes the packages into a new folder, with a work folder beside them that nothing created yet. The run serves every
+// Writes the packages into the folder, with a work folder beside them that nothing created yet. The run serves every
 // method of the adapter.
 export const createSampleRun = async (params: {
+  // A new temporary one when left out, which only a running test can create.
+  folderPath?: string;
   packages: SamplePackage[];
   toolchain: InstalledProofToolchain;
   buildMode: BuildMode;
   testChoice?: TestChoice;
-  timeoutSeconds: number;
+  timeoutSeconds: number | null;
 }): Promise<ProofRun & BuildRun & TestRun> =>
 {
-  const folderPath = await createTemporaryFolder();
+  const folderPath = params.folderPath ?? await createTemporaryFolder();
   const project = await writeSampleProject(join(folderPath, 'packages'), params.packages);
 
   return {
@@ -1922,19 +1930,30 @@ const computeDigestInOtherLayout = async (run: TestRun, method: SampleRun['metho
   return written.value.proofInputDigest;
 };
 
+// On this machine, and without taking built crates, unless the spec says otherwise.
+export const buildSpecHost = (host: Pick<ToolHost, 'startTool'> & Partial<ToolHost>): ToolHost =>
+{
+  return {
+    pythonPath: '/usr/bin/python3',
+    pathVariable: '/usr/bin:/bin',
+    containerFolders: null,
+    crateTakerPath: null,
+    ...host,
+  };
+};
+
 export const createSampleProofSystem = (params: {
   workFolderPath: string;
   pythonPath: string;
   startTool: StartTool;
 }): ProofSystem =>
 {
-  return createCargoRattle({
+  return createCargoRattle(buildSpecHost({
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(params.workFolderPath, 'no-programs'),
-    containerFolders: null,
     startTool: params.startTool,
-  });
+  }));
 };
 
 export type SampleRunResult = {

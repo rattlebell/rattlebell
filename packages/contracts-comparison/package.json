@@ -6,8 +6,10 @@
   "type": "module",
   "exports": {
     "./compare-contracts": "./src/compare-contracts.ts",
+    "./comparison-text": "./src/comparison-text.ts",
     "./contract-change": "./src/contract-change.ts",
-    "./contract-text": "./src/contract-text.ts"
+    "./contract-text": "./src/contract-text.ts",
+    "./version-raise": "./src/version-raise.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",

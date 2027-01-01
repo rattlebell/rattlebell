@@ -23,6 +23,7 @@ import type {
 import type { BellInstall } from './lib/bell-install.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
+import type { RegistryToken } from './private-packages/reading-token.ts';
 import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/index.ts';
 import type { ProgramCommand, UpdateNoticeSources } from './update-notice/notice.ts';
 
@@ -41,6 +42,7 @@ import { catchFirstStopSignal } from './lib/stop-signal.ts';
 import { buildNote } from './output/blocks.ts';
 import { buildCommandHelpBlocks, buildGeneralHelpBlocks } from './output/help.ts';
 import { buildUnknownCommand } from './output/unknown-command.ts';
+import { findEnvironmentToken, findReadingToken, registryTokenNames } from './private-packages/reading-token.ts';
 import {
   createAskPerson,
   createProgramTerminal,
@@ -360,22 +362,28 @@ export const runBell = async (params: {
   return outcome.success ? outcome.value.exitStatus : 1;
 };
 
-// A run in CI has no credentials file and carries its token in RATTLEBELL_TOKEN, which a CI system sets to an empty
-// text when its secret is missing.
-export const loadRegistryToken = (params: {
+// A run in CI has no credentials file and carries its token in RATTLEBELL_TOKEN.
+export const loadRegistryToken = async (params: {
   env: Record<string, string>;
   credentials: CredentialsStore;
   registryUrl: string;
-}): Promise<BellResult<string | null>> =>
+}): Promise<BellResult<RegistryToken | null>> =>
 {
-  const environmentToken = params.env['RATTLEBELL_TOKEN'] ?? '';
+  const environmentToken = findEnvironmentToken(params.env, 'RATTLEBELL_TOKEN');
 
-  if (environmentToken !== '')
+  if (environmentToken !== null)
   {
-    return Promise.resolve({ success: true, value: environmentToken });
+    return { success: true, value: { origin: 'environment-token', secret: environmentToken } };
   }
 
-  return params.credentials.loadToken(params.registryUrl);
+  const stored = await params.credentials.loadToken(params.registryUrl);
+
+  if (!stored.success)
+  {
+    return stored;
+  }
+
+  return { success: true, value: stored.value === null ? null : { origin: 'login', secret: stored.value } };
 };
 
 // Absolute also for a relative variable, since a run of the compiler starts in another folder than bell.
@@ -402,9 +410,11 @@ const callCredentials: CredentialsStore = {
   deleteToken: refuseCallCredentials,
 };
 
-const removeRegistryToken = (env: Record<string, string>): Record<string, string> =>
+const removeRegistryTokens = (env: Record<string, string>): Record<string, string> =>
 {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== 'RATTLEBELL_TOKEN'));
+  return Object.fromEntries(
+    Object.entries(env).filter(([name]) => !registryTokenNames.some((tokenName) => tokenName === name)),
+  );
 };
 
 const buildProtocolHost = (
@@ -413,7 +423,7 @@ const buildProtocolHost = (
   buildFolderContext: BuildFolderContext,
 ): ProtocolHost =>
 {
-  const callSettings: RunSettings = { ...settings, env: removeRegistryToken(settings.env) };
+  const callSettings: RunSettings = { ...settings, env: removeRegistryTokens(settings.env) };
 
   return {
     openConnection: () =>
@@ -469,6 +479,7 @@ export const buildProcessContext = async (
     isOffline: params.isOffline,
     bellVersion: runningVersion,
     rattlebellHomePath: rattlebellHomePath,
+    readingToken: findReadingToken({ env: params.env, token: token.value }),
   };
   const fetchRegistry = buildRegistryFetch(startRequest, settings.registryUrl);
 
@@ -477,7 +488,7 @@ export const buildProcessContext = async (
     value: buildFolderContext({
       ...settings,
       cwd: process.cwd(),
-      token: token.value,
+      token: token.value?.secret ?? null,
       credentials: credentials,
       fetch: fetchRegistry,
       report: params.report,

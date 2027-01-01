@@ -1,7 +1,8 @@
 import { advisorySeverities, advisorySeverityChoices } from './advisories.ts';
 import { compilerTargets } from './compiler-targets.ts';
 import { formatChoices } from './format-choices.ts';
-import { packageRankingChoices, packageRankings } from './package-search.ts';
+import { functionSearchScopes } from './function-search.ts';
+import { packageSortChoices, packageSorts } from './package-search.ts';
 import { PRODUCTION_ORIGIN } from './site.ts';
 import { sourceExtensionChoices } from './source-language.ts';
 
@@ -120,7 +121,7 @@ const youngProgramOptions = {
     type: 'boolean',
     default: false,
     description:
-      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule.',
+      'Take a version younger than 72 hours, with the packages below it. It lifts the age for this call alone, and no other rule. The fix of a security advisory needs no such option.',
   },
 } as const satisfies CommandOptions;
 
@@ -409,7 +410,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone.',
+          'Take versions younger than the minimum release age, and add each package that needs it to minimumReleaseAgeExclude in rattlebell.json. It lifts the age alone. The fix of a security advisory needs no such option.',
       },
       'unsafe': {
         type: 'boolean',
@@ -574,7 +575,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Move each package a security advisory reaches to a version none reaches, within the ranges of the project, and install it. It shows the plan first and asks at a terminal.',
+          'Move each package a security advisory reaches to a version none reaches, within the ranges of the project, and install it. The nearest such version skips the minimum release age. It shows the plan first and asks at a terminal.',
       },
       severity: {
         type: 'string',
@@ -1272,8 +1273,14 @@ export const commandCatalogue = {
     group: 'publish',
     alias: null,
     summary: 'Pack the project and publish it to the registry.',
-    usage: 'bell publish [--dry-run] [--wait]',
+    usage: 'bell publish [--private | --public] [--dry-run] [--wait]',
     options: {
+      'private': {
+        type: 'boolean',
+        default: false,
+        description: 'Publish a new package for the readers of its scope alone, a beta by invitation.',
+      },
+      'public': { type: 'boolean', default: false, description: 'Publish a new package for everybody.' },
       'dry-run': { type: 'boolean', default: false, description: 'Pack and check the package and publish nothing.' },
       'wait': {
         type: 'boolean',
@@ -1284,7 +1291,7 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: publishingGuide,
     note:
-      'With --wait, a published version without an acceptance gives exit status 2. The version is already published. A dry run skips the wait.',
+      'With --wait, a published version without an acceptance gives exit status 2. The version is already published. A dry run skips the wait. A package keeps the visibility of its first version, so a later publish needs neither --private nor --public.',
   },
   unpublish: {
     group: 'publish',
@@ -1440,8 +1447,8 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'ranking',
-        choices: packageRankings,
-        description: `Without a word, list the first page by ${packageRankingChoices}. May be combined with --keyword.`,
+        choices: packageSorts,
+        description: `Without a word, list the first page by ${packageSortChoices}. May be combined with --keyword.`,
       },
       all: {
         type: 'boolean',
@@ -1455,6 +1462,45 @@ export const commandCatalogue = {
     note:
       'A package matches when each word is the start of one of its words, such as pars of parser. Without a word or --sort it lists every package by name.',
   },
+  functions: {
+    group: 'registry',
+    alias: null,
+    summary: 'Search the registry for functions by their contracts, names, and types, the closest match first.',
+    usage: 'bell functions [<word>...] [--takes <type>] [--returns <type>] [--within <scope>] [--all]',
+    options: {
+      takes: {
+        type: 'string',
+        default: null,
+        valueName: 'type',
+        description:
+          'Find the functions with a parameter of the type, in quotes and without its modules, such as "&[_]". _ stands for any type, and nothing behind it counts.',
+      },
+      returns: {
+        type: 'string',
+        default: null,
+        valueName: 'type',
+        description:
+          'Find the functions with a result of the type, such as "Option<usize>", read as --takes reads one.',
+      },
+      within: {
+        type: 'string',
+        default: null,
+        valueName: 'scope',
+        choices: functionSearchScopes,
+        description:
+          'Where the words have to stand: anywhere in the function, or with clause all of them in one clause of its contract. Default: function.',
+      },
+      all: {
+        type: 'boolean',
+        default: false,
+        description: 'Follow every page the registry offers. Each page counts as one search.',
+      },
+    },
+    allowPositionals: true,
+    guide: findingPackagesGuide,
+    note:
+      'A function matches when each word is the start of a name in it or of a part of one, such as sorted of is_sorted. The search compares texts and decides nothing about what a contract implies.',
+  },
   info: {
     group: 'registry',
     alias: null,
@@ -1464,7 +1510,7 @@ export const commandCatalogue = {
       stats: {
         type: 'boolean',
         default: false,
-        description: 'Ask for the stars of the package and the contract score of its newest accepted version.',
+        description: 'Ask for the likes of the package and the contract score of its newest accepted version.',
       },
     },
     allowPositionals: true,

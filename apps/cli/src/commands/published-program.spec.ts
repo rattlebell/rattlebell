@@ -5,10 +5,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { answerBytes, answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import {
+  answerBytes,
+  answerJson,
+  answerRedirect,
+  startSpecRegistry,
+} from '@rattlebell/child-process/spec-registry.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgramCheck, buildSpecWithheldProgram } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecProgramCheck,
+  buildSpecWithheldProgram,
+} from '@rattlebell/contract/package-document.fixtures';
 import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
 import { buildCandidateContext } from '@rattlebell/resolver/version-refusals';
 
@@ -22,6 +32,7 @@ import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createOtherWaySearch } from '../resolve/published-program.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { startSpecBell } from '../testing/bell-run.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
@@ -32,18 +43,32 @@ import {
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
+import {
+  buildSpecMemberDocumentPath,
+  findSpecSecretPaths,
+  findSpecSecrets,
+  signSpecProgram,
+  SPEC_LOGIN_TOKEN,
+  SPEC_MEMBER_SCOPES_PATH,
+} from '../testing/private-packages.ts';
 import {
   answerSpecPackage,
   buildSpecProgramFile,
+  buildSpecWaitingFixContent,
+  buildSpecYoungFixContent,
   listSpecFileRequests,
   setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
+  SPEC_PACKAGE_VERSION,
   SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
 import { createTemporaryCompilerStore } from '../testing/temporary-compiler-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { commands } from './index.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
 
@@ -207,6 +232,7 @@ describe('the download of published programs', () =>
 
     // The registry itself gets the token with its document, so the context holds one.
     expect(published.registry.requests).toEqual([
+      { path: SPEC_MEMBER_SCOPES_PATH, authorization: `Bearer ${TOKEN}` },
       { path: SPEC_DOCUMENT_PATH, authorization: `Bearer ${TOKEN}` },
       { path: httpFile.program.path, authorization: null },
     ]);
@@ -223,6 +249,46 @@ describe('the download of published programs', () =>
 
     expect(getSpecError(await bring(published.context)).code).toBe('not-found');
     expect(other.requests).toEqual([{ path: '/document', authorization: null }]);
+  });
+
+  it('downloads the program of a private package at a fresh signed path, and writes no signature', async () =>
+  {
+    const signedProgram = signSpecProgram(httpFile.program);
+    const document = buildSpecPackageDocumentFromVersions({
+      name: 'acme__http',
+      versions: [
+        buildSpecPackageVersion({
+          ...SPEC_PACKAGE_VERSION,
+          platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [signedProgram] }])],
+        }),
+      ],
+    });
+    const memberDocumentPath = buildSpecMemberDocumentPath('acme__http');
+    const published = await setUpHttp({
+      token: SPEC_LOGIN_TOKEN,
+      answers: {
+        [SPEC_MEMBER_SCOPES_PATH]: answerJson(200, JSON.stringify({ scopes: [{ scope: 'acme' }] })),
+        [memberDocumentPath]: answerJson(200, JSON.stringify(document)),
+        [signedProgram.path]: answerBytes(httpFile.bytes),
+      },
+    });
+
+    const ready = getSpecValue(await bring(published.context, { isConfirmed: true }));
+
+    expect(ready).toMatchObject([{ path: getHttpPath(published), origin: 'proved' }]);
+    expect(published.registry.requests).toEqual([
+      { path: SPEC_MEMBER_SCOPES_PATH, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: memberDocumentPath, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: memberDocumentPath, authorization: `Bearer ${SPEC_LOGIN_TOKEN}` },
+      { path: signedProgram.path, authorization: null },
+    ]);
+    expect(findSpecSecrets(JSON.stringify([ready, published.reportedEvents]))).toEqual([]);
+    expect(await findSpecSecretPaths(join(published.programsFolderPath, '..'))).toEqual([]);
+
+    if (process.platform !== 'win32')
+    {
+      expect(await loadPermissionBits(published.programsFolderPath)).toBe(0o700);
+    }
   });
 
   it('asks for the path of the document as it stands, its query included', async () =>
@@ -371,6 +437,28 @@ describe('the question before the first download', () =>
 Allow it to run? [y/N]`);
   });
 
+  it('names no address of the license texts where the program may be private, since only a signature opens it', async () =>
+  {
+    const published = await setUpHttp();
+    const person = buildSpecPerson('y');
+
+    getSpecValue(
+      await bring({
+        ...published.context,
+        registryReading: { ...published.context.registryReading, canBePrivate: () => true },
+        askPerson: person.askPerson,
+      }),
+    );
+
+    const question = readQuestion(person, published);
+
+    expect(question).toContain(`
+    License     MIT
+    Source      http://registry/packages/acme__http/versions/1.2.0/files
+`);
+    expect(question).not.toContain('/licenses');
+  });
+
   it('shows the age of a young version and of the young ones below it', async () =>
   {
     const ioVersion = { version: '1.0.0', publishedAt: '2025-12-31T22:00:00.000Z' };
@@ -392,6 +480,62 @@ Allow it to run? [y/N]`);
     Young below     @acme/io 1.0.0 (published 2 hours ago)
     Owner           acme
 `);
+  });
+
+  it.each([
+    {
+      title: 'a young fix',
+      content: buildSpecYoungFixContent(httpFile),
+      facts: `
+    Published       3 hours ago, less than the 72 hours bell waits for by default
+    Young fix       @acme/http 1.2.0, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): A
+                    crafted path escapes the folder it is joined to.
+    Owner           acme
+`,
+      notice: `
+  ▲ Skips the minimum release age: @acme/http 1.2.0, published 3 hours ago, closes
+    RATTLEBELL-2026-0001 (high): A crafted path escapes the folder it is joined to.
+`,
+    },
+    {
+      title: 'a fix that waits',
+      content: buildSpecWaitingFixContent(httpFile),
+      facts: `
+    Published       31 days ago
+    Waiting fix     @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high). An install takes it
+                    together with @acme/io 1.1.0, which is too young, from
+                    2026-01-03T22:00:00.000Z, in 3 days.
+    Owner           acme
+`,
+      notice: `
+  ▲ Waits for the minimum release age: @acme/http 1.3.0 closes RATTLEBELL-2026-0001 (high). An
+    install takes it together with @acme/io 1.1.0, which is too young, from
+    2026-01-03T22:00:00.000Z, in 3 days.
+`,
+    },
+  ])('names $title, and one notice does for a person at a terminal', async ({ content, facts, notice }) =>
+  {
+    const published = await setUpSpecPublishedPackage(content);
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }));
+
+    expect(readQuestion(person, published)).toContain(facts);
+
+    const recorded = buildRecordedTerminalOutput();
+
+    await startSpecBell({
+      argv: ['x', '@acme/http'],
+      commandEntries: commands,
+      output: recorded.output,
+      screens: { stdout: null, stderr: { getColumns: () => 100, hasColors: false } },
+      buildContext: ({ report }) =>
+      {
+        return Promise.resolve({ success: true, value: { ...published.context, report: report, askPerson: null } });
+      },
+    });
+
+    expect(recorded.stderr.join('')).toContain(notice);
   });
 
   it.each([

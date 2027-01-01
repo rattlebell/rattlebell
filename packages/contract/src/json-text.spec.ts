@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getJsonByteCount, listFittingEntries, parseJsonText } from './json-text.ts';
+import { getJsonByteCount, isJsonObject, listFittingEntries, parseJsonText } from './json-text.ts';
 
 describe('parseJsonText', () =>
 {
@@ -14,6 +14,21 @@ describe('parseJsonText', () =>
   {
     expect(parseJsonText('{"name":')).toBeUndefined();
     expect(parseJsonText('')).toBeUndefined();
+  });
+});
+
+describe('isJsonObject', () =>
+{
+  it('takes an object, and neither an array nor null', () =>
+  {
+    expect([{}, { name: 'json' }, [], null, 'text', undefined].map(isJsonObject)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

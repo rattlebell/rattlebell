@@ -64,7 +64,16 @@ const youngHttp: HeldFix = {
   reason: {
     kind: 'too-young',
     version: toSpecVersion('1.4.2'),
-    releaseAge: { wait: youngWait, entries: ['http'] },
+    releaseAge: {
+      wait: youngWait,
+      entries: ['http'],
+      youngVersions: [{
+        name: toSpecName('http'),
+        version: toSpecVersion('1.4.2'),
+        publishedAt: '2025-12-30T18:00:00.000Z',
+        reason: { kind: 'too-young', ...youngWait, acceptanceRefusal: null },
+      }],
+    },
   },
 };
 
@@ -74,7 +83,7 @@ const planSpecFix = (fix: Partial<AdvisoryFix>): void =>
   {
     return Promise.resolve({
       success: true,
-      value: { lockfile: params.lockfile, resolved: [], held: [], ...fix },
+      value: { lockfile: params.lockfile, resolved: [], held: [], youngFixes: [], ...fix },
     });
   });
 };
@@ -235,7 +244,7 @@ Install it? [y/N]`]);
 
   it('keeps the toolchain and the one for a Mac, and plans with the compiler of the project', async () =>
   {
-    const toolchains = { formatVersion: 3, toolchain: specLockedRelease, macToolchain: specLockedMacBuild } as const;
+    const toolchains = { toolchain: specLockedRelease, macToolchain: specLockedMacBuild };
     const planned: LockfileFormat2 = { ...buildSpecLockedHttpWithJson('1.4.2'), ...toolchains };
 
     specWorld.manifest = buildSpecPinnedManifest({ http: '^1.0.0' });
@@ -331,7 +340,13 @@ Nothing in the locked graph is known to be bad
       {
         kind: 'advisory',
         name: 'http',
-        fixedReleaseAge: { version: '1.4.2', wait: youngWait, steps: youngHttp.steps },
+        fixedReleaseAge: {
+          version: '1.4.2',
+          wait: youngWait,
+          entries: ['http'],
+          youngVersions: [{ name: 'http', version: '1.4.2' }],
+          steps: youngHttp.steps,
+        },
       },
     ]);
     expect(auditCommand.exitStatus?.(audited)).toBe(2);

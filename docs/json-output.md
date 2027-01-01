@@ -97,6 +97,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
   "result": {
     "query": "file",
     "keyword": null,
+    "privatePackages": [],
     "packages": [
       {
         "name": "file_path",
@@ -106,6 +107,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
         "latestVersionCheckState": "accepted",
         "score": 87,
         "scoreTenths": 874,
+        "likeCount": 12,
         "starCount": 12,
         "updatedAt": "2026-11-02T09:14:00.000Z",
         "weeklyDownloads": 214
@@ -117,7 +119,11 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
 }
 ```
 
-With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking` and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
+The number of [likes](/docs/finding-packages#the-likes-of-a-package) of a package stands in `likeCount`. The field `starCount` is its older name and stays, with the same value.
+
+With [`bell search --sort`](/docs/finding-packages#bell-search), the result also holds `ranking`, the value you gave the option, and every package includes `firstPublishedAt`, the UTC time of its first publication. `query` is empty and `similarPackages` holds no suggestions. `hasMorePackages` says whether the registry offers another page.
+
+`privatePackages` lists the [private packages](/docs/finding-packages#private-packages-in-a-search) you may read that match. It is empty with `--sort`, and when you may read none. Its entries have no `likeCount`, no `starCount`, and no `weeklyDownloads`.
 
 A command that fails prints `ok: false` and its `error`, with a stable `code`, a `message`, and a `fix`, the ready prompt that names the fix:
 
@@ -166,7 +172,7 @@ The field is absent where the command took no answer from the store, as on every
 
 ## A new project
 
-The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
+The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. `youngFixes` and `waitingFixes` name the [fixes of advisories](#fixes-that-skip-the-minimum-release-age) of its install. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
 
 ## Changes of ranges
 
@@ -227,7 +233,7 @@ Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum releas
 
 The result of `bell add` holds `addedReleaseAgeExclusions`: the entries `--allow-young` wrote into `minimumReleaseAgeExclude`, and an empty list where it wrote none.
 
-In the result of `bell outdated`, `newestReleaseAgeWait` holds the `comesOfAgeAt` and the `remainingMs` of a newest version that is too young, and is `null` for any other; `newestComesOfAgeAt` holds the time alone. In the result of `bell info`, `tooYoung` lists the published versions that are too young and not yanked, each with its `version`, `comesOfAgeAt`, and `remainingMs`.
+In the result of `bell outdated`, `newestReleaseAgeWait` holds the `comesOfAgeAt` and the `remainingMs` of a newest version that is too young, and is `null` for any other, also for [the fix of an advisory](/docs/dependencies#the-fix-of-a-security-advisory), which does not wait; `newestComesOfAgeAt` holds the time alone. In the result of `bell info`, `tooYoung` lists the published versions that are too young, not yanked, and no such fix, each with its `version`, `comesOfAgeAt`, and `remainingMs`.
 
 Two more kinds of `reason` come from the rule that a graph holds only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together):
 
@@ -293,7 +299,9 @@ The result of `bell install`, of `bell fetch`, of `bell update`, and of `bell ou
 
 In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
 
-Only [bell info --stats](/docs/finding-packages#score-and-stars) adds `stats` with `starCount` and `score`. Each field is `null` if its request failed. Both are `null` offline. The `state` of a score is `scored`, `no-public-functions` or `not-scored`. The first two name the `version` the platform measured, which may differ from the version you asked for. A `scored` reading also gives the whole part in `score`, the score in tenths in `scoreTenths`, the time in `measuredAt`, the `dimensions` and the [levels of the four metrics](/docs/package-scores).
+The `visibility` in the result of `bell info` is `public` or `private`, and `null` offline. A [private package](/docs/publishing#private-packages) has no downloads and no likes.
+
+Only [bell info --stats](/docs/finding-packages#score-and-likes) adds `stats` with `score`, `likeCount`, and `starCount`, the older name of `likeCount`. Each field is `null` if its request failed. All of them are `null` offline. The `state` of a score is `scored`, `no-public-functions` or `not-scored`. The first two name the `version` the platform measured, which may differ from the version you asked for. A `scored` reading also gives the whole part in `score`, the score in tenths in `scoreTenths`, the time in `measuredAt`, the `dimensions` and the [levels of the four metrics](/docs/package-scores).
 
 With an [exact version](/docs/finding-packages#the-check-of-one-version), `bell info` limits `document.versions` and `tooYoung` to that version. It adds `versionDetail` with the requested `version` and the `latestCheck`. Its `progress` is `queued`, `running` or `finished`. Only a finished run holds an `answer` with the state and cause. The field `latestCheck` is `null` if the version has no matching check, the run is unavailable or the command is offline. The count in `weeklyDownloads` is for the whole package.
 
@@ -360,6 +368,42 @@ The result of `bell install`, of `bell fetch`, and of `bell update` holds in `ad
     "unserved": [],
     "fixCommand": "bell audit --fix"
   }
+}
+```
+
+### Fixes that skip the minimum release age
+
+The version that [closes an advisory](/docs/dependencies#the-fix-of-a-security-advisory) installs however young it is. `youngFixes` names each version that skipped the age this way, with an empty list where none did. It stands in the result of `bell install`, `bell fetch`, `bell update`, `bell audit`, `bell new`, `bell init`, `bell x`, `bell add -g`, and `bell update -g`, and under `install` in that of `bell add` and `bell remove`:
+
+- `name` and `version`: the version that skipped the age.
+- `publishedAt` and `ageMs`: when it was published, and how many milliseconds before the run.
+- `closedAdvisories`: the advisories it closes, each in the form a version of `bell info` lists it. No field says whether the owner of the package or the operator of the registry filed an advisory.
+
+`waitingFixes` names each version that closes an advisory and still waits, such as for a young version of another package it needs. An install takes it once everything in its `youngVersions` is old enough. Until then the project keeps or takes a version the advisory reaches. The field stands beside `youngFixes`, but not in the result of `bell fetch` and `bell audit`. It covers only the packages the command chose a version for: where an install keeps an affected version of the lockfile, as a frozen one always does, the list names no fix for it, and `fixedReleaseAge` of [bell audit](#what-an-audit-finds) does. Each entry holds:
+
+- `name`, `version`, and `closedAdvisories`: as in `youngFixes`.
+- `youngVersions`: what is still too young, never empty. Each entry holds the `name`, the `version`, the `publishedAt`, and in `reason` a `reason` of the kind `too-young`, as in [Versions held back](#versions-held-back).
+
+```json
+{
+  "youngFixes": [
+    {
+      "name": "json",
+      "version": "1.0.1",
+      "publishedAt": "2026-12-31T06:00:00.000Z",
+      "ageMs": 10800000,
+      "closedAdvisories": [
+        {
+          "id": "RATTLEBELL-2026-0001",
+          "severity": "high",
+          "message": "A crafted path escapes the folder it is joined to.",
+          "fixed": "1.0.1",
+          "publishedAt": "2026-12-31T06:30:00.000Z"
+        }
+      ]
+    }
+  ],
+  "waitingFixes": []
 }
 ```
 
@@ -498,11 +542,12 @@ The result of [bell audit](/docs/installing#bell-audit) holds:
 - `unchecked`: each locked package whose document did not load, with its `name` and the `error` of that load.
 - `unservedAdvisories`: the names of the packages whose registry [sends no advisories](/docs/advisories#a-registry-without-advisories), so one that reaches them is no finding.
 - `failingSeverity`: the lowest severity of an advisory that ends the command with 2, the value of `--severity`, or `low` without it. `findings` holds the advisories below it too.
+- `youngFixes`: the locked versions that [skipped the minimum release age](#fixes-that-skip-the-minimum-release-age) to close an advisory, after the fix where `--fix` made one. None of them is a finding for that.
 - `fix`: what [`--fix`](#what-a-fix-of-the-advisories-did) did, `null` without the option.
 
 A finding is one fact about one locked version, so a version that is yanked and waived gives two, and so does one that two advisories reach. Its `kind` says which fact, and some kinds have fields of their own:
 
-- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone keeps `bell audit --fix` from a version no advisory reaches. Else it holds that `version`, its `wait` with `comesOfAgeAt` and `remainingMs`, and in `steps` how to take it now, as an entry of [held](#what-a-fix-of-the-advisories-did) does. It is `null` too where the audit could not work out the fix, such as without the manifest of a path dependency; a notice then says why.
+- `advisory`: a security advisory reaches the version. `advisory` holds its `id`, its `severity`, its summary as the `message`, `fixed`, and `publishedAt`. `fixedReleaseAge` is `null` unless the minimum release age alone keeps `bell audit --fix` from a version no advisory reaches. Else it holds that `version`, its `wait` with `comesOfAgeAt` and `remainingMs`, in `youngVersions` what is too young, the version itself or others it needs, in the form of [`waitingFixes`](#fixes-that-skip-the-minimum-release-age), in `entries` what `minimumReleaseAgeExclude` needs to take it now, and in `steps` how to take it now, as an entry of [held](#what-a-fix-of-the-advisories-did) does. It is `null` too where the audit could not work out the fix, such as without the manifest of a path dependency; a notice then says why.
 - `yanked`: the owner yanked the version. `yank` holds the `message` and the time as `yankedAt`.
 - `unpublished`: the owner unpublished the version.
 - `not-listed`: the registry does not list the version for its package.
@@ -541,6 +586,7 @@ More kinds can join, so let a script pass over a `kind` it does not know. Every 
   "unchecked": [],
   "unservedAdvisories": [],
   "failingSeverity": "low",
+  "youngFixes": [],
   "fix": null
 }
 ```
@@ -564,7 +610,7 @@ An entry of `held` holds:
 
 The kinds of `reason` are:
 
-- `too-young`: the minimum release age alone holds the `version` back. `releaseAge` holds the `wait`, with `comesOfAgeAt` and `remainingMs`, and the `entries` that `minimumReleaseAgeExclude` needs to take it now.
+- `too-young`: the minimum release age alone holds the `version` back. `releaseAge` holds the `wait`, with `comesOfAgeAt` and `remainingMs`, in `youngVersions` what is too young, the version itself or others it needs, in the form of [`waitingFixes`](#fixes-that-skip-the-minimum-release-age), and the `entries` that `minimumReleaseAgeExclude` needs to take it now.
 - `out-of-range`: ranges or overrides of the project keep the `version` out, and `rangeChanges` lists them. `releaseAge` is as above, and `null` where the age does not hold it back.
 - `kept-out`: the ranges of other packages of the registry, listed in `requirements`, keep the `version` out, so only another version of those packages helps.
 - `yanked`: every version without an advisory that comes into question is yanked. `versions` lists them.
@@ -674,7 +720,7 @@ The result of [bell fetch](/docs/offline#bell-fetch) holds:
 
 - `packages`: each package as the lockfile locks it, by its name.
 - `downloaded`: the names of the packages this run downloaded; the store held the others.
-- `yanks`, `deprecated`, `advisories`, and `platform`: what the result of `bell install` holds under the same names.
+- `yanks`, `deprecated`, `advisories`, `youngFixes`, and `platform`: what the result of `bell install` holds under the same names.
 - `target` names the requested [target](/docs/offline#prepare-a-native-mac-build) when the command includes `--target`. Other runs omit it.
 - `toolchain` describes the Linux toolchain of the pin, with the fields `toolchain`, `installed`, and `proofKit` of `bell toolchain install`. It is `null` for a project without a pin and with `--target aarch64-darwin`. `proofKit` is `null` where the lockfile locks none or the run used `--build-only`.
 - `macToolchain` describes the build [for a Mac](/docs/lockfile#mactoolchain) in the same form. It is present for `--target aarch64-darwin` on any machine and by default on Apple silicon with a Mac lock. Otherwise it is `null`.
@@ -751,7 +797,8 @@ The result of [bell x](/docs/published-programs) holds:
 - `program`: the name of the program.
 - `target`: the target of its file, `x86_64-linux` or `aarch64-darwin`.
 - `route`: `native` where the machine started the program itself, and `container` where it ran [in Docker](/docs/published-programs#in-docker).
-- `youngVersions`: the version and the packages below it that are younger than 72 hours, each with its `name`, its `version`, and its `publishedAt`; empty without a young one. Only `--allow-young` lets one in.
+- `youngVersions`: the version and the packages below it that are younger than 72 hours, each with its `name`, its `version`, and its `publishedAt`; empty without a young one. Only `--allow-young` lets one in, or the advisory it closes.
+- `youngFixes` and `waitingFixes`: the [fixes of advisories](#fixes-that-skip-the-minimum-release-age) that skipped the minimum release age and those that wait for it. `youngVersions` lists the first ones too.
 - `origin`: `proved` for the file the registry serves, and `built` for a program a Mac with Apple silicon built from its source, which is tested, not proved.
 - `compilerFolderPath` appears only for [a build with `--compiler`](/docs/published-programs#build-it-for-a-mac). It gives the absolute path of the folder.
 - `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
@@ -790,6 +837,7 @@ The result of `bell add -g` holds:
 - `name` and `version`: the package and the version that is kept now.
 - `outcome`: `added` for a package that was not kept before, `updated` for one that was and changed, or `unchanged`.
 - `youngVersions`: as for `bell x` in [What a run leaves](#what-a-run-leaves), also for a version that was kept while it was young.
+- `youngFixes` and `waitingFixes`: as for `bell x` too.
 - `commands`: every command of the package that is kept now, sorted by name.
 - `removedCommands`: the names of the commands it took away.
 - `commandFolder`: the folder new commands go to.
@@ -801,6 +849,8 @@ The result of `bell add -g` holds:
   "version": "1.2.0",
   "outcome": "added",
   "youngVersions": [],
+  "youngFixes": [],
+  "waitingFixes": [],
   "commands": [
     {
       "name": "ratwc",
@@ -821,6 +871,8 @@ The result of `bell update -g` holds `isDryRun`, `true` with `--dry-run`, and in
 - `unchanged`: with the `version` and the `commands`.
 - `failed`: with the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
 
+An `updated` and an `unchanged` entry also hold `youngFixes` and `waitingFixes`, the [fixes of advisories](#fixes-that-skip-the-minimum-release-age) among the versions the package is kept at and those that wait.
+
 With `--dry-run`, the entries say in the same words what the update would leave, with these differences:
 
 - Each command also holds its `change`: `added`, `updated`, `restored`, or `unchanged`; see [Published programs](/docs/published-programs#see-what-an-update-would-do).
@@ -836,6 +888,8 @@ With `--dry-run`, the entries say in the same words what the update would leave,
       "name": "ratwc",
       "previousVersion": "1.2.0",
       "version": "1.3.0",
+      "youngFixes": [],
+      "waitingFixes": [],
       "commands": [
         {
           "name": "ratwc",
@@ -880,7 +934,7 @@ The export holds `formatVersion` 1 and `packages` in name order. Each package ho
 
 `bell add -g --from <file>` returns `commandFolder`, `isCommandFolderOnPath` and `packages` in file order. Each package has a `name`, `version` and `outcome`.
 
-- `added`, `repaired` and `unchanged` hold the `commands` as for `bell add -g`. The boolean `dependenciesChanged` compares the versions below the package with the export. `changedProvedFiles` lists command names whose files are proved on both machines and have different hashes.
+- `added`, `repaired` and `unchanged` hold the `commands`, `youngFixes` and `waitingFixes` as for `bell add -g`. Both lists of fixes are empty for `unchanged`, since `bell` asks the registry nothing about such a package. The boolean `dependenciesChanged` compares the versions below the package with the export. `changedProvedFiles` lists command names whose files are proved on both machines and have different hashes.
 - `failed` holds the `error` for that package. One such failure sets the exit status to 1 with `ok` still true. A failure to read the export ends the whole call with `ok` false.
 
 ## The result of bell store ls
@@ -1060,7 +1114,9 @@ With [bell pack --verify](/docs/publishing#compare-a-saved-tarball), `fileName` 
 
 ## The result of bell publish
 
-The result holds `name`, `version`, `integrity`, `sizeBytes` and `isDryRun`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
+The result holds `name`, `version`, `integrity`, `sizeBytes`, `isDryRun` and `visibility`. A dry run lists `entryPaths`. A publication gives `publishedAt`.
+
+The `visibility` of a publication is `public` or `private`, as the version was published. A dry run asks no registry, so it gives what [`--private` or `--public`](/docs/publishing#publish-a-private-package) asks for, or `null` without either.
 
 With [bell publish --wait](/docs/publishing#wait-for-the-platform-check), a publication also gives `platformCheck`. Its `infoCommand` names the same version and registry for a later lookup. Its `state` is the [state of the check](/docs/platform-checks#the-states) once it leaves `pending`, or one of the following.
 
@@ -1227,6 +1283,68 @@ With [`bell docs --contract-coverage`](/docs/documenting#check-contract-coverage
 For the project itself, `projectFolder` gives the absolute folder for declaration paths. Other packages omit it, including a dependency with `origin` set to `project-build`. With [`--sarif`](/docs/documenting#save-a-sarif-report), `sarifFile` gives the absolute path of the saved report.
 
 With `--fail-on-missing`, the result also holds `failOnMissing` set to `true`. A status of `2` or `3` keeps `ok` set to `true`.
+
+## Found functions
+
+The result of [bell functions](/docs/finding-packages#bell-functions) for `bell functions closest --returns "Option<usize>"`, with one of the seven findings:
+
+```json
+{
+  "ok": true,
+  "result": {
+    "query": "closest",
+    "takes": null,
+    "returns": "option<usize>",
+    "within": "function",
+    "functions": [
+      {
+        "compilerPath": "levenshtein::closest",
+        "path": "levenshtein::closest",
+        "name": "closest",
+        "place": { "path": "src/lib.rt", "line": 94, "column": 1 },
+        "signature": "pub fn closest(word: &str, choices: &[&str], limit: usize) -> Option<usize>",
+        "docComment": "Which of the choices is the closest to the word, if one is at most `limit` edits away. The first wins a tie.",
+        "isComplete": true,
+        "package": {
+          "name": "levenshtein",
+          "latestVersion": "0.1.1",
+          "latestVersionCheckState": "accepted",
+          "isLatestVersionDeprecated": false
+        },
+        "version": "0.1.1",
+        "contract": {
+          "standing": "proved",
+          "clauseCount": 2,
+          "clauses": [
+            {
+              "keyword": "ensures",
+              "name": null,
+              "text": "result ≡ specs.closest limit (specs.distances (specs.characters word.now) choices.now)"
+            },
+            {
+              "keyword": "ensures",
+              "name": "is_closest",
+              "text": "specs.IsClosest limit (specs.distances (specs.characters word.now) choices.now) result"
+            }
+          ]
+        },
+        "findings": [{ "claim": "result-determined", "state": "proved" }]
+      }
+    ],
+    "hasMoreFunctions": false,
+    "isPartial": false
+  }
+}
+```
+
+- `query`, `takes`, and `returns`: what you asked for, in the form the registry compares, each `null` where the call left it out. A type ends where its first `_` stood.
+- `within`: `function` or `clause`.
+- `functions`: the closest match first. `compilerPath`, `path`, `name`, `place`, `signature`, `docComment`, and `isComplete` are the fields of a function in the [contracts document](/docs/contracts-document#a-function). A long text is cut and ends in an ellipsis.
+  - `package`: the name of the package with its newest version that is published and not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, and whether its owner deprecated it. `version` is the one the function was read from, which can be older.
+  - `contract`: its `standing` is `none` for a function without a clause, and the object then holds nothing else. It is `proved` where Rattle proved every clause, `declared` for a function of a trait, whose clauses Rattle proves for each implementation, and `on-trust` where the body is of another language, so nobody proved the clauses. `clauseCount` counts all clauses, and `clauses` holds at most three of them.
+  - `findings`: what Rattle proved or refuted of the function, without a counterexample; see [the findings](/docs/contracts-document#the-findings).
+- `hasMoreFunctions`: whether more functions match than `functions` holds. It is also `true` where the list holds the 220 matches the registry offers at most, since more can match then.
+- `isPartial`: whether something you asked for stands in more places than one search reads, so that a match can be missing.
 
 ## What a bisect finds
 

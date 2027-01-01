@@ -95,7 +95,7 @@ const listVersionsAlong = (change: PackageChangeMoved, document: PackageDocument
 // The current entry of a name both lockfiles hold.
 const buildMergedLockfile = (inputs: BisectInputs): LockfileFormat2 =>
 {
-  return { formatVersion: 2, packages: { ...inputs.earlier.packages, ...inputs.current.packages } };
+  return { packages: { ...inputs.earlier.packages, ...inputs.current.packages } };
 };
 
 // A search takes one lock for each name, and a package that moved has two.
@@ -198,7 +198,6 @@ const judgeVersionsAlong = (context: CandidateContext, moved: MovedPackage): Jud
   {
     const refusal = findCombinedVersionRefusal({
       context: context,
-      name: moved.change.name,
       document: moved.document,
       version: version,
     });
@@ -276,7 +275,6 @@ const loadRemovedStarts = async (params: {
 
     const refusal = findCombinedVersionRefusal({
       context: params.context,
-      name: start.name,
       document: document.value,
       version: start.earlierVersion,
     });

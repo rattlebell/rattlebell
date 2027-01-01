@@ -11,6 +11,7 @@ import type { CheckResult } from './check.ts';
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { checkCommandJsonDocumentSchema, proveCommandJsonDocumentSchema } from '@rattlebell/contract/proof-command';
 import { buildTimedOutAnswer, notReachedAnswer } from '@rattlebell/contract/reported-text';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { runSpecBell } from '../testing/bell-run.ts';
@@ -97,7 +98,7 @@ describe('annotations of a proof', () =>
       });
 
     const text = await run('--plain', 'true');
-    const file = join(project.projectFolderPath, 'src/lib.rt');
+    const file = escapeWorkflowProperty(join(project.projectFolderPath, 'src/lib.rt'));
     expect(text.exitStatus).toBe(2);
     expect(text.stderr.split('\n').filter((line) => line.startsWith('::error'))).toEqual([
       `::error file=${file},line=8,col=6,title=Open goal in a%2Cb%3Ac::100%25%0Asecond line`,

@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildSpecVersionAdvisory } from '@rattlebell/contract/package-document.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
@@ -57,6 +60,8 @@ describe('bell new', () =>
       rattle: SPEC_PIN,
       hasProofKit: true,
       installError: null,
+      youngFixes: [],
+      waitingFixes: [],
     });
     expect(result.files.kept).toEqual([]);
     expect((await listFolderFilePaths(folderPath)).filter((path) => !path.startsWith('.rattlebell/')))
@@ -68,6 +73,42 @@ describe('bell new', () =>
     expect(drawn.plain).toContain('Created the project @acme/thing 0.1.0\n');
     expect(drawn.plain).toContain('  Go to its folder first: `cd acme__thing`\n');
     expect(drawn.person).toContain('Next   b check');
+  });
+
+  it('names the fixes of its install in both forms of its result', async () =>
+  {
+    const result = getSpecValue(await runSpecNew(await buildSpecContext(await createTemporaryFolder()), ['my_thing']));
+    const fix = {
+      name: packageNameSchema.parse('json'),
+      version: versionSchema.parse('1.0.1'),
+      publishedAt: '2025-12-31T21:00:00.000Z',
+      closedAdvisories: [buildSpecVersionAdvisory()],
+    };
+    const drawn = drawSpecResult(newCommand, {
+      ...result,
+      youngFixes: [{ ...fix, ageMs: 10_800_000 }],
+      waitingFixes: [{
+        ...fix,
+        youngVersions: [{
+          ...fix,
+          reason: {
+            kind: 'too-young',
+            comesOfAgeAt: '2026-01-03T21:00:00.000Z',
+            remainingMs: 248_400_000,
+            acceptanceRefusal: null,
+          },
+        }],
+      }],
+    });
+
+    for (const text of [drawn.person, drawn.plain])
+    {
+      expect(text).toContain('Skipped the minimum release age to close an advisory: 1 package\n');
+      expect(text).toContain('json 1.0.1, published 3 hours ago, closes RATTLEBELL-2026-0001 (high): ');
+      expect(text).toContain('Closes an advisory, but waits for the minimum release age: 1 package\n');
+      expect(text).toContain('json 1.0.1 closes RATTLEBELL-2026-0001 (high). ');
+      expect(text).toContain('2026-01-03T21:00:00.000Z');
+    }
   });
 
   it('makes a program with --bin', async () =>

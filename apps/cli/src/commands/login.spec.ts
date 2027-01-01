@@ -22,6 +22,7 @@ import { loginCommand } from './login.ts';
 const SECRET = 'bell_cli_secret_new';
 const DEVICE_CODE = 'device-code-not-for-eyes';
 const ENVIRONMENT_TOKEN = 'bell_ci_environment';
+const READ_TOKEN = 'bell_read_environment';
 
 const pendingError: BellError = {
   code: 'device-code-pending',
@@ -101,6 +102,7 @@ const expectSecretsHidden = (run: SpecRun, outcome: BellResult<LoginResult>): vo
   expect(shown).not.toContain(SECRET);
   expect(shown).not.toContain(DEVICE_CODE);
   expect(shown).not.toContain(ENVIRONMENT_TOKEN);
+  expect(shown).not.toContain(READ_TOKEN);
 };
 
 beforeEach(() =>
@@ -230,6 +232,32 @@ describe('loginCommand', () =>
     expect(run.reportedEvents[0]?.kind).toBe('notice');
     expect(listSpecNoticeTexts(run.reportedEvents).join('\n')).toContain('RATTLEBELL_TOKEN');
     expect(run.credentials.tokens.get(SPEC_REGISTRY_URL)).toBe(SECRET);
+    expectSecretsHidden(run, outcome);
+  });
+
+  it.each([
+    { title: 'alone', env: { RATTLEBELL_READ_TOKEN: READ_TOKEN }, noticeCount: 1 },
+    {
+      title: 'beside the notice of RATTLEBELL_TOKEN',
+      env: { RATTLEBELL_TOKEN: ENVIRONMENT_TOKEN, RATTLEBELL_READ_TOKEN: READ_TOKEN },
+      noticeCount: 2,
+    },
+    { title: 'never for an empty value', env: { RATTLEBELL_READ_TOKEN: '' }, noticeCount: 0 },
+  ])('notes that RATTLEBELL_READ_TOKEN reads private packages before the login, $title', async (example) =>
+  {
+    fakeRegistry.answerRoute('POST /api/v1/device', [answerDevice({ expiresInSeconds: 900, pollIntervalSeconds: 5 })]);
+    fakeRegistry.answerRoute('POST /api/v1/device/token', [answerSecret]);
+    fakeRegistry.answerRoute('GET /api/v1/account', [answerAccount]);
+    const run = buildSpecRun(example.env);
+
+    const running = startLogin(run);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const outcome = await running;
+    const noticeTexts = listSpecNoticeTexts(run.reportedEvents);
+
+    expect(outcome.success).toBe(true);
+    expect(noticeTexts).toHaveLength(example.noticeCount);
+    expect(noticeTexts.some((text) => text.startsWith('RATTLEBELL_READ_TOKEN is set'))).toBe(example.noticeCount > 0);
     expectSecretsHidden(run, outcome);
   });
 

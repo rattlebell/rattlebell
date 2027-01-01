@@ -1,6 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { YoungFix } from '@rattlebell/resolver/version-refusals';
 
 import { isDeepStrictEqual } from 'node:util';
 
@@ -29,7 +30,12 @@ import { findRegistryOption } from '../lib/registry.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
 import { listCapabilityReviewBlocks } from '../output/capability-blocks.ts';
 import { groupFindings, listGroupedFindingBlocks } from '../output/finding-blocks.ts';
-import { formatAffectedLine, formatNamedPackageCount, formatPackageCount } from '../output/install-report.ts';
+import {
+  formatAffectedLine,
+  formatNamedPackageCount,
+  formatPackageCount,
+  listYoungFixBlocks,
+} from '../output/install-report.ts';
 import { buildChangeTable, listChangeBlocks } from '../output/package-changes.ts';
 import { planAdvisoryFix } from '../resolve/advisory-fix.ts';
 import { emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
@@ -101,7 +107,7 @@ const listHeldBlocks = (held: HeldFix[]): Block[] =>
   });
 };
 
-const buildFixQuestion = (fix: PlannedAuditFix): PersonQuestion =>
+const buildFixQuestion = (fix: PlannedAuditFix, youngFixes: YoungFix[]): PersonQuestion =>
 {
   return {
     blocks: [
@@ -110,6 +116,7 @@ const buildFixQuestion = (fix: PlannedAuditFix): PersonQuestion =>
         title: parseProse(`\`bell audit --fix\` moves ${formatPackageCount(fix.changes.length)}`),
         body: [buildChangeTable(fix.changes), buildNote(...listResolvedLines(fix.resolved))],
       }),
+      ...listYoungFixBlocks(youngFixes),
       ...listHeldBlocks(fix.held),
     ],
     question: 'Install it? [y/N]',
@@ -236,7 +243,7 @@ export const installAdvisoryFix = async (params: {
   const fixCommand = formatAdvisoryFixCommand(findRegistryOption(params.context));
   const reviewed = await reviewStep({
     context: params.context,
-    question: buildFixQuestion(fix),
+    question: buildFixQuestion(fix, plan.youngFixes),
     step: 'the fix of the security advisories',
     confirmation: `Run \`${fixCommand}\` again at a terminal and answer the question with y.`,
   });

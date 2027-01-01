@@ -25,6 +25,8 @@ A name with three underscores in a row, such as `acme__http___codec`, is no pack
 - The scope of a GitHub organization belongs to every account that added the organization while GitHub confirmed it as an owner, until another owner removes that account.
 - A flat name belongs to the personal scope of the account that published it first. When a [trusted publisher](/docs/trusted-publishing#who-may-add-a-trusted-publisher) published it first, it belongs to the scope of the owner of the repository.
 
+A package with a flat name is always public. One with a scope can be a [private package](/docs/publishing#private-packages), which the owners of the scope and its readers read. A reader owns nothing: only an owner publishes.
+
 ## The scope of an organization
 
 Add an organization on the page `/account/organizations`. GitHub names the organizations you own, and you pick from them. Its scope is the login of the organization, in lower case with each hyphen as an underscore.

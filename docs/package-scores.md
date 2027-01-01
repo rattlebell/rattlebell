@@ -108,4 +108,4 @@ A higher score is no proof that a package does what you need: it says how much t
 
 ## Where the score shows
 
-[Finding packages](/docs/finding-packages#the-score-of-a-package) lists each place of the website that shows the score.
+[Finding packages](/docs/finding-packages#the-score-of-a-package) lists each place of the website that shows the score. Whoever may read a [private package](/docs/publishing#private-packages) sees its score with [bell info --stats](/docs/finding-packages#score-and-likes).

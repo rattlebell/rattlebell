@@ -158,15 +158,16 @@ const recordCommand = async (params: {
   return { line: line, writes: writes, durationMs: durationMs };
 };
 
-// Pins the compiler the session checks with, no part of the picture; output takes what bell says of it.
-export const pinProjectCompiler = async (params: {
+// No part of the picture: it runs before the recording, or the download of the proof kit would show inside bell check.
+// output takes what bell says.
+export const installProjectToolchain = async (params: {
   projectFolder: string;
   env: Record<string, string>;
   output: TerminalOutput;
   screens: TerminalScreens;
 }): Promise<void> =>
 {
-  const argv = ['toolchain', 'install'];
+  const argv = ['toolchain', 'install', '--proof-kit'];
   const run = await runBellInProject({ argv: argv, ...params });
 
   if (!hasExpectedEnd(run.result, { kind: 'succeeded' }))

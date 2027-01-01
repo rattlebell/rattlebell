@@ -1,116 +1,29 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { Result } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProofCrateSource, ProofProjectUnread } from '@rattlebell/proof-system/proof-crate';
-import type { ProofProjectFault } from '@rattlebell/proof-system/proof-project';
 import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
 import type { ProverJob, ProverReport } from './prover-job.ts';
 
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 
-import { packageArchiveRules } from '@rattlebell/archive/rules';
-import { unpackArchive } from '@rattlebell/archive/unpack';
-import { collectEachResult } from '@rattlebell/contract/errors';
-import { parseJsonText } from '@rattlebell/contract/json-text';
-import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
-import { checkedRules } from '@rattlebell/proof-system/package/rules';
-import { loadProofProject } from '@rattlebell/proof-system/proof-crate';
 
-import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, proverJobSchema } from './prover-job.ts';
+import { loadJobProject } from './job-project.ts';
+import {
+  buildAnswerReport,
+  buildNoVerdictReport,
+  buildProofFolderPath,
+  buildProvedProgramPath,
+  proverJobSchema,
+} from './prover-job.ts';
 
 // The Python of the image.
 const PYTHON_PATH = '/usr/bin/python3';
-
-type JobPackage = ProverJob['packages'][number];
-
-const formatTarball = (version: Pick<JobPackage, 'name' | 'version'>): string =>
-{
-  return `the tarball of ${version.name} ${version.version}`;
-};
-
-const loadUnpackedSource = async (
-  jobPackage: JobPackage,
-  workFolderPath: string,
-): Promise<Result<ProofCrateSource, string>> =>
-{
-  const tarballText = formatTarball(jobPackage);
-  const packageFolderPath = join(workFolderPath, 'packages', jobPackage.name);
-  const unpacked = await unpackArchive({
-    stream: createReadStream(jobPackage.tarballFilePath),
-    archiveFilePath: join(workFolderPath, `${jobPackage.name}.tgz`),
-    expectedIntegrity: jobPackage.integrity,
-    expectedSizeBytes: null,
-    rules: packageArchiveRules,
-    targetFolderPath: packageFolderPath,
-    validateUnpackedSize: () => Promise.resolve(null),
-  });
-
-  if (!unpacked.success)
-  {
-    return { success: false, error: `${tarballText} was not unpacked: ${unpacked.error.message}` };
-  }
-
-  const manifestText = await attemptSystemCall(() => readFile(join(packageFolderPath, MANIFEST_FILE_NAME), 'utf8'));
-
-  if (!manifestText.success)
-  {
-    return {
-      success: false,
-      error: `the ${MANIFEST_FILE_NAME} of ${tarballText} could not be read: ${manifestText.error.code}`,
-    };
-  }
-
-  const manifest = installedManifestSchema.safeParse(parseJsonText(manifestText.value));
-
-  if (!manifest.success)
-  {
-    return { success: false, error: `${tarballText} holds no valid ${MANIFEST_FILE_NAME}` };
-  }
-
-  if (manifest.data.name !== jobPackage.name || manifest.data.version !== jobPackage.version)
-  {
-    return { success: false, error: `${tarballText} holds ${manifest.data.name} ${manifest.data.version}` };
-  }
-
-  return {
-    success: true,
-    value: { manifest: manifest.data, folderPath: packageFolderPath, rules: checkedRules },
-  };
-};
-
-const formatUnreadPart = (unread: ProofProjectUnread): string =>
-{
-  const { manifest } = unread.source;
-
-  switch (unread.part)
-  {
-    case 'internal-crates':
-      return `the internal crates of ${formatTarball(manifest)}`;
-    case 'programs':
-      return `the programs of ${manifest.name} ${manifest.version}`;
-  }
-};
-
-const formatProjectFault = (fault: ProofProjectFault | ProofProjectUnread): string =>
-{
-  switch (fault.kind)
-  {
-    case 'unread':
-      return `${formatUnreadPart(fault)} could not be read: ${fault.code}`;
-    case 'package-missing':
-      return `${fault.dependentName} depends on ${fault.name}, which the check does not name`;
-    case 'cycle':
-      return `the packages of the check depend on each other in a cycle: ${fault.names.join(', ')}`;
-    case 'package-unreached':
-      return `the check names ${fault.name}, which no package of it depends on`;
-  }
-};
+// The image holds take-crates.py of the proof system here.
+export const CRATE_TAKER_PATH = '/opt/rattlebell/take-crates.py';
 
 // null for a package that is decided, and for one that only waited for another.
 const findUndecidedCause = (answer: CheckAnswer): string | null =>
@@ -186,12 +99,6 @@ const collectPrograms = async (params: {
   return programs;
 };
 
-// The work folder of the proof system, which holds everything the tool is handed.
-export const buildProofFolderPath = (job: Pick<ProverJob, 'workFolderPath'>): string =>
-{
-  return join(job.workFolderPath, 'proof');
-};
-
 export const proveJob = async (params: {
   job: ProverJob;
   proofSystem: ProjectProver;
@@ -199,31 +106,11 @@ export const proveJob = async (params: {
   reportLine: (line: string) => void;
 }): Promise<ProverReport> =>
 {
-  const sources = await collectEachResult(params.job.packages, (jobPackage) =>
-  {
-    return loadUnpackedSource(jobPackage, params.job.workFolderPath);
-  });
+  const project = await loadJobProject(params.job, params.job.workFolderPath);
 
-  if (!sources.success)
+  if (!project.success)
   {
-    return buildNoVerdictReport(sources.error);
-  }
-
-  const { root: [root] = [], dependencies = [] } = Object.groupBy(sources.value, (source) =>
-  {
-    return source.manifest.name === params.job.rootName ? 'root' : 'dependencies';
-  });
-
-  if (root === undefined)
-  {
-    throw new Error(`The job names no package ${params.job.rootName}, its root.`);
-  }
-
-  const built = await loadProofProject({ root: root, dependencies: dependencies });
-
-  if (built.kind !== 'built')
-  {
-    return buildNoVerdictReport(formatProjectFault(built));
+    return buildNoVerdictReport(project.error);
   }
 
   const secondsLeft = Math.floor((params.job.proofDeadlineMs - params.now()) / 1000);
@@ -238,11 +125,12 @@ export const proveJob = async (params: {
   await mkdir(proofFolderPath);
 
   const outcome = await params.proofSystem.proveProject({
-    project: built.project,
+    project: project.value,
     toolchain: params.job.toolchain,
     workFolderPath: proofFolderPath,
     timeoutSeconds: secondsLeft,
     reportLine: params.reportLine,
+    builtCrates: params.job.builtCrates,
   });
 
   if (!outcome.success)
@@ -268,16 +156,20 @@ export const proveJob = async (params: {
       provedPrograms: outcome.value.programs,
       reportLine: params.reportLine,
     }),
+    takenCrates: outcome.value.takenCrates,
   };
 };
 
-// Holds every choice of the host but the two of the caller, so the recipe records what a check runs with.
-export const createCheckerProofSystem = (host: Pick<ToolHost, 'pathVariable' | 'startTool'>): ProofSystem =>
+// Holds every choice of the host but those of the caller, so the recipe records what a check runs with.
+export const createCheckerProofSystem = (
+  host: Pick<ToolHost, 'pathVariable' | 'crateTakerPath' | 'startTool'>,
+): ProofSystem =>
 {
   return createCargoRattle({
     pythonPath: PYTHON_PATH,
     pathVariable: host.pathVariable,
     containerFolders: null,
+    crateTakerPath: host.crateTakerPath,
     startTool: host.startTool,
   });
 };
@@ -290,6 +182,7 @@ export const provePackage = async (jobFilePath: string): Promise<number> =>
     job: job,
     proofSystem: createCheckerProofSystem({
       pathVariable: process.env['PATH'] ?? '',
+      crateTakerPath: CRATE_TAKER_PATH,
       startTool: startNativeTool,
     }),
     now: () => Date.now(),

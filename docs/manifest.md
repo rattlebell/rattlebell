@@ -126,7 +126,7 @@ One entry in `unprovedModules` or `axioms` makes the package, and each one above
 
 ### minimumReleaseAgeHours
 
-The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package. Defaults to `72`. The value is an integer from 0 through 2329610472, the largest age whose end still fits a Date for every `publishedAt` the schema accepts, and a larger value is refused as an invalid manifest. See [Dependencies](/docs/dependencies).
+The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package or the version closes a security advisory. Defaults to `72`. The value is an integer from 0 through 2329610472, the largest age whose end still fits a Date for every `publishedAt` the schema accepts, and a larger value is refused as an invalid manifest. See [Minimum release age](/docs/dependencies#minimum-release-age).
 
 ### minimumReleaseAgeExclude
 
@@ -137,6 +137,8 @@ The packages the minimum release age does not hold back. Each entry is a package
 `true` marks a package that is never published, such as an application. `bell publish`, `bell publish --dry-run`, and `bell pack` refuse it with `private-package-refused` before they pack anything, and the registry refuses it too. Defaults to `false`.
 
 With `false` the package publishes as usual. A published `rattlebell.json` never carries the key: `bell publish` and `bell pack` leave `"private": false` out of the `rattlebell.json` they pack, while the file in the project keeps it.
+
+The key does not make a [private package](/docs/publishing#private-packages), which is published, but only for the members of its scope. For that, leave the key out and run `bell publish --private`.
 
 ### rattle
 

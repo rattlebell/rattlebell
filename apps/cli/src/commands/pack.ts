@@ -71,7 +71,7 @@ export const packCommand: Command<'pack', PackResult> = {
       return output;
     }
 
-    const packed = await packPublishableProject({ cwd: context.cwd, report: context.report });
+    const packed = await packPublishableProject(context);
 
     if (!packed.success)
     {

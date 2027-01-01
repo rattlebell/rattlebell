@@ -34,7 +34,7 @@ const findRetryDelay = (answer: Response, delayMs: number): number | null =>
   return waitMs > MAX_RETRY_AFTER_MS ? null : Math.max(delayMs, waitMs);
 };
 
-const readRegistry = async (send: () => Promise<Response>, signal: AbortSignal): Promise<Response> =>
+const readRepeatedly = async (send: () => Promise<Response>, signal: AbortSignal): Promise<Response> =>
 {
   for (const delayMs of retryDelaysMs)
   {
@@ -70,16 +70,16 @@ const readRegistry = async (send: () => Promise<Response>, signal: AbortSignal):
   return send();
 };
 
-// Only reads of the registry can be repeated. A write may already have reached it. Requests to other services,
-// such as for an identity token, keep their own rules even for GET.
-export const buildRegistryFetch = (startRequest: typeof fetch, registryUrl: string): typeof fetch =>
+// Repeats a GET after a temporary failure and ends one without headers after the limit, whatever its host. Every other
+// method passes as it is, since a write may already have reached the host.
+export const buildRepeatingFetch = (startRequest: typeof fetch): typeof fetch =>
 {
   return async (input, init) =>
   {
     const request = input instanceof Request ? input : null;
     const method = init?.method ?? request?.method ?? 'GET';
 
-    if (method !== 'GET' || new URL(input instanceof Request ? input.url : input).origin !== registryUrl)
+    if (method !== 'GET')
     {
       return startRequest(input, init);
     }
@@ -95,7 +95,7 @@ export const buildRegistryFetch = (startRequest: typeof fetch, registryUrl: stri
 
     try
     {
-      return await readRegistry(() => startRequest(input, { ...init, signal: signal }), signal);
+      return await readRepeatedly(() => startRequest(input, { ...init, signal: signal }), signal);
     }
     finally
     {
@@ -104,5 +104,18 @@ export const buildRegistryFetch = (startRequest: typeof fetch, registryUrl: stri
         clearTimeout(timer);
       }
     }
+  };
+};
+
+// Requests to other services, such as for an identity token, keep their own rules even for GET.
+export const buildRegistryFetch = (startRequest: typeof fetch, registryUrl: string): typeof fetch =>
+{
+  const repeatingFetch = buildRepeatingFetch(startRequest);
+
+  return (input, init) =>
+  {
+    const { origin } = new URL(input instanceof Request ? input.url : input);
+
+    return origin === registryUrl ? repeatingFetch(input, init) : startRequest(input, init);
   };
 };

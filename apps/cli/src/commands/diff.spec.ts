@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { OfferedFunction } from '@rattlebell/contract/contracts-document';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { VersionRaise } from '@rattlebell/contracts-comparison/version-raise';
 
 import type { CommandContext } from '../command.ts';
-import type { VersionRaise } from '../resolve/contracts/version-raise.ts';
 import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { SpecRelease } from '../testing/tarballs.ts';
@@ -23,6 +23,7 @@ import {
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { specCompiler } from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { escapeWorkflowProperty } from '@rattlebell/contract/workflow-annotation';
 import { buildSpecSourcesRejected } from '@rattlebell/proof-system/rejected-sources.fixtures';
 
 import { getSpecValue } from '../testing/bell-result.ts';
@@ -115,7 +116,7 @@ beforeEach(() =>
 
 const annotationFile = (folder: string): string =>
 {
-  return join(folder, 'src/lib.rt').replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll(',', '%2C');
+  return escapeWorkflowProperty(join(folder, 'src/lib.rt'));
 };
 
 const runDiffOnActions = (context: CommandContext, args: string[]): Promise<SpecBellRun> =>

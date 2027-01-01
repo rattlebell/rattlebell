@@ -17,6 +17,8 @@ Without an argument, `bell docs` shows the project itself. To show a package, na
 
 It proves nothing, and it runs no code of a package.
 
+To find a function when you do not know its package, search the contracts of every public package with [bell functions](/docs/finding-packages#bell-functions).
+
 ### Which version it shows
 
 - In a project, a name stands for what the project has under it: its own name for the project itself, a path dependency for its folder, and a package of the registry for the version `rattlebell.lock` locks.

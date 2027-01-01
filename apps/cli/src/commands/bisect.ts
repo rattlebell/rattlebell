@@ -14,8 +14,9 @@ import { findProjectFolderPath } from '../lib/project.ts';
 import { findRegistryOption } from '../lib/registry.ts';
 import { listBisectBlocks } from '../output/bisect-report.ts';
 import { getBisectExitStatus } from '../resolve/bisect/bisect-result.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { bisectProject } from '../toolchain/bisect-run.ts';
-import { buildRunDocumentLoader, loadAnsweredLockedVersions, loadFrozenInstall } from './install.ts';
+import { buildRunDocumentLoader, loadFrozenInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 
 export const bisectCommand: Command<'bisect', BisectResult> = {

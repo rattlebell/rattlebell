@@ -5,8 +5,8 @@ import type { KeptPrograms } from '../lib/kept-programs.ts';
 import type { ProgramApprovals } from '../lib/program-approvals.ts';
 import type { ProgramStore } from '../lib/program-store.ts';
 import type { PackageStore } from '../lib/store.ts';
+import type { RegistryReading } from '../private-packages/registry-reading.ts';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
@@ -16,14 +16,18 @@ import { createCredentialsStore } from '../lib/credentials.ts';
 import { createKeptPrograms } from '../lib/kept-programs.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createProgramStore } from '../lib/program-store.ts';
+import { formatLoginCall } from '../lib/registry.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { findReadingToken } from '../private-packages/reading-token.ts';
+import { createRegistryReading } from '../private-packages/registry-reading.ts';
 import { drawSpecPerson, drawSpecPlain } from './drawn-output.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
+export const SPEC_LOGIN_CALL = `bell login --registry ${SPEC_REGISTRY_URL}`;
 
 export const SPEC_BELL_VERSION = versionSchema.parse('0.4.0');
 
-const readFixedSpecTime = (): Date =>
+export const readFixedSpecTime = (): Date =>
 {
   return new Date('2026-01-01T00:00:00.000Z');
 };
@@ -91,6 +95,23 @@ const refuseSpecStdin = (): Promise<never> =>
   return Promise.reject(new Error('The spec gave no stdin.'));
 };
 
+// Reads as a run without a token, unless a spec says otherwise.
+export const buildSpecRegistryReading = (
+  params: Partial<Parameters<typeof createRegistryReading>[0]> = {},
+): RegistryReading =>
+{
+  return createRegistryReading({
+    registryUrl: SPEC_REGISTRY_URL,
+    loginCall: SPEC_LOGIN_CALL,
+    token: null,
+    readingToken: null,
+    // As it is, so a spec counts each request once and waits for none.
+    buildRepeatingFetch: (startRequest) => startRequest,
+    reportNotice: () => undefined,
+    ...params,
+  });
+};
+
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
 // Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
 // fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with the askPerson of
@@ -118,13 +139,25 @@ export const buildSpecCommandContextFromFetch = (params: {
 {
   const token = params.token ?? null;
   const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
+  const registryReading = buildSpecRegistryReading({
+    registryUrl: registryUrl,
+    loginCall: formatLoginCall({ registryUrl: registryUrl, env: params.env }),
+    token: token,
+    // The token of a spec stands for a stored login.
+    readingToken: findReadingToken({
+      env: params.env,
+      token: token === null ? null : { origin: 'login', secret: token },
+    }),
+    reportNotice: (text) => params.report({ kind: 'notice', text: text }),
+  });
 
   return {
     cwd: params.cwd,
     env: params.env,
     bellVersion: SPEC_BELL_VERSION,
     registryUrl: registryUrl,
-    registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
+    registry: registryReading.openClient(params.fetch),
+    registryReading: registryReading,
     token: token,
     fetch: params.fetch,
     offline: null,

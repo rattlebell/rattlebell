@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { BellResult, Result } from './errors.ts';
 
-import { bellErrorStatus, collectEachResult, collectResults } from './errors.ts';
+import { bellErrorStatus, collectEachResult, collectResults, formatInvalidFields } from './errors.ts';
 
 describe('bellErrorStatus', () =>
 {
@@ -10,6 +11,23 @@ describe('bellErrorStatus', () =>
   {
     expect(bellErrorStatus['toolchain-not-found']).toBe(404);
     expect(bellErrorStatus['toolchain-unavailable']).toBe(503);
+  });
+});
+
+describe('formatInvalidFields', () =>
+{
+  const formatFaults = (entryCount: number): string =>
+  {
+    const parsed = z.array(z.string('no text')).safeParse(Array.from({ length: entryCount }, () => 0));
+
+    return parsed.success ? '' : formatInvalidFields(parsed.error.issues);
+  };
+
+  it('names each field up to the bound, and past it only how many more there are', () =>
+  {
+    expect(formatFaults(2)).toBe('0: no text; 1: no text');
+    expect(formatFaults(20)).toMatch(/; 19: no text$/u);
+    expect(formatFaults(5000)).toMatch(/; 19: no text; and 4980 more$/u);
   });
 });
 

@@ -1,4 +1,5 @@
-import type { OfferedClause, OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
+import type { OfferedType, TypeUse } from '@rattlebell/contract/contracts-document';
+import type { PrintableClause } from '@rattlebell/contracts-comparison/contract-text';
 
 import {
   formatClauseName,
@@ -56,13 +57,15 @@ const listBracedLines = (params: {
 };
 
 // Such as `ensures positive { result ≥ 1 }`, or `ensures* { … }` for one on raw memory.
-export const formatClause = (clause: OfferedClause): string =>
+export const formatClause = (clause: PrintableClause): string =>
 {
+  const place = clause.place ?? null;
+
   return listBracedLines({
     start: formatClauseName(clause),
     text: clause.text,
     // Logic of several lines stands one step deeper than its clause.
-    firstLineBlanks: clause.place === null ? null : clause.place.column - 1 + INDENT_WIDTH,
+    firstLineBlanks: place === null ? null : place.column - 1 + INDENT_WIDTH,
     end: '',
   }).join('\n');
 };

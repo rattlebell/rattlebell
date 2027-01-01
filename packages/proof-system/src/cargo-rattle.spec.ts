@@ -2,12 +2,14 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import type * as BuiltCrates from './cargo-rattle/built-crates.ts';
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { ContainerFolders } from './cargo-rattle/tool-places.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
   BuildRun,
+  BuiltCrate,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -23,7 +25,7 @@ import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from '@rattle
 import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { cargoRattleFirstTestingVersion, createCargoRattle } from './cargo-rattle.ts';
+import { cargoRattleFirstTestingVersion, createCargoRattle, getMadeCratesFolderPath } from './cargo-rattle.ts';
 import { contractsSamples, expectRecordedDocument } from './cargo-rattle/contracts-samples.fixtures.ts';
 import { recordedVersions, replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
 import {
@@ -42,6 +44,7 @@ import {
 } from './cargo-rattle/sample-packages.fixtures.ts';
 import {
   buildSampleToolchain,
+  buildSpecHost,
   createReleaseFolder,
   createSampleRun,
   isSampleRunOfVersion,
@@ -49,7 +52,16 @@ import {
   sampleRuns,
   specContainerFolders,
 } from './cargo-rattle/sample-runs.fixtures.ts';
+import { createSpecBuiltCrate } from './cargo-rattle/spec-project.fixtures.ts';
 import { buildSpecSourcesRejected } from './rejected-sources.fixtures.ts';
+
+// An empty file stands for the released tool, whose bytes no spec holds.
+vi.mock('./cargo-rattle/built-crates.ts', async (importOriginal) =>
+{
+  const actual = await importOriginal<typeof BuiltCrates>();
+
+  return { ...actual, crateTakingToolIntegrity: 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' };
+});
 
 const PYTHON_PATH = '/usr/bin/python3';
 
@@ -58,14 +70,16 @@ const refuseToStart: StartTool = () =>
   throw new Error('No run starts the tool here.');
 };
 
+const CRATE_TAKER_PATH = '/opt/take-crates.py';
+
 const createSpecProofSystem = (startTool: StartTool, containerFolders: ContainerFolders | null = null): ProofSystem =>
 {
-  return createCargoRattle({
+  return createCargoRattle(buildSpecHost({
     pythonPath: PYTHON_PATH,
-    pathVariable: '/usr/bin',
     containerFolders: containerFolders,
+    crateTakerPath: CRATE_TAKER_PATH,
     startTool: startTool,
-  });
+  }));
 };
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun & TestRun> =>
@@ -325,6 +339,227 @@ describe('proveProject', () =>
     expect(lines).toContainEqual({ text: '     Proving acme__greeting v1.2.0 (acme__greeting)', isRoutine: true });
     expect(lines.every((line) => line.isRoutine)).toBe(true);
     expect(lines.some((line) => line.text.startsWith('{'))).toBe(false);
+  });
+});
+
+describe('proveProject with built crates', () =>
+{
+  const provedAnswer = { state: 'accepted', cause: { kind: 'proved' } };
+
+  // Of acme__shout above acme__greeting 1.2.0, with a toolchain whose tool takes built crates.
+  const createTakingRun = async (): Promise<ProofRun> =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage]);
+
+    await writeFile(join(run.toolchain.folderPath, 'cargo_rattle.py'), '');
+
+    return run;
+  };
+
+  it('has the tool take the crates its orders name, and answers them without a digest', async () =>
+  {
+    const run = await createTakingRun();
+    const builtCrate = await createSpecBuiltCrate('acme__greeting', '1.2.0');
+    const replayed = await replayRecordedRun('library-proved');
+    const commands: string[][] = [];
+    const startTool: StartTool = (params) =>
+    {
+      commands.push(params.command);
+      params.onLine('stdout', '{"reason":"crate-taken","version":1,"crate":"acme__greeting"}');
+
+      // The recording is of a run that started the tool itself.
+      return replayed.startTool({ ...params, command: params.command.toSpliced(2, 2, 'cargo-rattle') });
+    };
+
+    const result = await createSpecProofSystem(startTool).proveProject({ ...run, builtCrates: [builtCrate] });
+
+    expect(commands.map((command) => command.slice(0, 5))).toEqual([
+      [PYTHON_PATH, '-I', CRATE_TAKER_PATH, `${run.workFolderPath}/built/orders.json`, 'prove'],
+    ]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        crates: [{ name: 'acme__greeting', answer: provedAnswer }, { name: 'acme__shout', answer: provedAnswer }],
+        proofInputDigest: null,
+        takenCrates: [{ name: 'acme__greeting', version: '1.2.0' }],
+      },
+    });
+  });
+
+  it('names the orders, and each path in them, as a container shows them', async () =>
+  {
+    const run = await createTakingRun();
+    const commands: string[][] = [];
+    const startTool: StartTool = (params) =>
+    {
+      commands.push(params.command);
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    };
+
+    await createSpecProofSystem(startTool, specContainerFolders).proveProject({
+      ...run,
+      builtCrates: [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
+    });
+
+    const ordersText = await readFile(join(run.workFolderPath, 'built', 'orders.json'), 'utf8');
+
+    expect(commands[0]?.slice(2, 4)).toEqual([CRATE_TAKER_PATH, '/in/work/built/orders.json']);
+    expect(JSON.parse(ordersText)).toMatchObject({
+      tool: { path: '/in/toolchain/cargo_rattle.py' },
+      builtCratesFolderPath: '/in/work/built',
+      crates: { acme__greeting: { 'acme__greeting.rti': expect.any(String) as unknown } },
+    });
+  });
+
+  const NO_CRATE_TAKEN_LINE =
+    'The cargo-rattle of this toolchain takes no built crate, so the proof makes each crate itself.';
+
+  it.each<{
+    title: string;
+    // Of cargo_rattle.py; null for a toolchain without the file.
+    toolText: string | null;
+    crateTakerPath: string | null;
+    listBuiltCrates: () => Promise<BuiltCrate[] | undefined>;
+    lines: string[];
+  }>([
+    {
+      title: 'the tool is not the one that takes built crates',
+      toolText: 'another tool',
+      crateTakerPath: CRATE_TAKER_PATH,
+      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
+      lines: [NO_CRATE_TAKEN_LINE],
+    },
+    {
+      title: 'the toolchain lacks the file of the tool',
+      toolText: null,
+      crateTakerPath: CRATE_TAKER_PATH,
+      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
+      lines: [NO_CRATE_TAKEN_LINE],
+    },
+    {
+      title: 'the host has no program that takes them',
+      toolText: '',
+      crateTakerPath: null,
+      listBuiltCrates: async () => [await createSpecBuiltCrate('acme__greeting', '1.2.0')],
+      lines: [NO_CRATE_TAKEN_LINE],
+    },
+    {
+      title: 'the run names no built crates',
+      toolText: '',
+      crateTakerPath: CRATE_TAKER_PATH,
+      listBuiltCrates: () => Promise.resolve(undefined),
+      lines: [],
+    },
+    {
+      title: 'the list of built crates is empty',
+      toolText: '',
+      crateTakerPath: CRATE_TAKER_PATH,
+      listBuiltCrates: () => Promise.resolve([]),
+      lines: [],
+    },
+  ])('starts the tool itself and takes nothing where $title', async (testCase) =>
+  {
+    const run = await createTakingRun();
+    const toolPath = join(run.toolchain.folderPath, 'cargo_rattle.py');
+    const replayed = await replayRecordedRun('library-proved');
+    const commands: string[][] = [];
+    const lines: string[] = [];
+    const host = buildSpecHost({
+      pythonPath: PYTHON_PATH,
+      crateTakerPath: testCase.crateTakerPath,
+      startTool: (params) =>
+      {
+        commands.push(params.command);
+
+        return replayed.startTool(params);
+      },
+    });
+
+    await (testCase.toolText === null ? rm(toolPath) : writeFile(toolPath, testCase.toolText));
+
+    const result = await createCargoRattle(host).proveProject({
+      ...run,
+      builtCrates: await testCase.listBuiltCrates(),
+      reportLine: (line, isRoutine) =>
+      {
+        if (!isRoutine)
+        {
+          lines.push(line);
+        }
+      },
+    });
+
+    expect(commands).toEqual([[
+      PYTHON_PATH,
+      '-I',
+      `${run.toolchain.folderPath}/cargo-rattle`,
+      'prove',
+      '--no-unfold',
+      '--no-values',
+      '--message-format',
+      'json',
+      '--offline',
+      '--compiler',
+      run.toolchain.folderPath,
+      '--target-dir',
+      `${run.workFolderPath}/target`,
+    ]]);
+    expect(lines).toEqual(testCase.lines);
+    expect(await readdir(run.workFolderPath)).not.toContain('built');
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        crates: [{ answer: provedAnswer }, { answer: provedAnswer }],
+        proofInputDigest: expect.any(String) as unknown,
+        takenCrates: [],
+      },
+    });
+  });
+
+  it.each<{
+    title: string;
+    versionText: string;
+    changeFolder: (folderPath: string) => Promise<void>;
+    code: string;
+    message: string;
+  }>([
+    {
+      title: 'a crate is of another version than the project has',
+      versionText: '1.1.0',
+      changeFolder: () => Promise.resolve(),
+      code: 'build-failed',
+      message:
+        'cargo-rattle prove failed for a cause outside the sources of the project: the crate acme__greeting was handed over as built in the version 1.1.0, and the project has 1.2.0',
+    },
+    {
+      title: 'a crate lacks a file',
+      versionText: '1.2.0',
+      changeFolder: (folderPath) => rm(join(folderPath, 'acme__greeting.rti')),
+      code: 'build-failed',
+      message:
+        'cargo-rattle prove failed for a cause outside the sources of the project: the built crate acme__greeting lacks the file acme__greeting.rti',
+    },
+    {
+      title: 'a file has other bytes than its integrity names',
+      versionText: '1.2.0',
+      changeFolder: (folderPath) => writeFile(join(folderPath, 'acme__greeting.rti'), 'other bytes'),
+      code: 'integrity-mismatch',
+      message: 'rattlebell got the file acme__greeting.rti of the built crate acme__greeting with the integrity ',
+    },
+  ])('fails before it starts the tool where $title', async (testCase) =>
+  {
+    const run = await createTakingRun();
+    const builtCrate = await createSpecBuiltCrate('acme__greeting', testCase.versionText);
+
+    await testCase.changeFolder(builtCrate.folderPath);
+
+    const result = await createSpecProofSystem(refuseToStart).proveProject({ ...run, builtCrates: [builtCrate] });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: testCase.code, message: expect.stringContaining(testCase.message) as unknown },
+    });
   });
 });
 
@@ -1400,6 +1635,14 @@ describe('testProject', () =>
       { text: '     Running tests/volume.rt', isRoutine: true },
       { text: 'warning: unused variable: `volume`', isRoutine: false },
     ]);
+  });
+});
+
+describe('getMadeCratesFolderPath', () =>
+{
+  it('answers a folder below the target folder of the tool', () =>
+  {
+    expect(getMadeCratesFolderPath('/work/proof')).toBe(join('/work/proof', 'target', 'prove', 'crates'));
   });
 });
 

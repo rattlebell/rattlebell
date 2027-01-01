@@ -234,7 +234,7 @@ describe('drawPersonBlocks', () =>
   {
     const table: Block = {
       kind: 'table',
-      header: ['Package', 'Version', 'Score', 'Stars', 'Description'],
+      header: ['Package', 'Version', 'Score', 'Likes', 'Description'],
       rows: [
         ['@acme/file-watcher', '1.2.3', '8.6', '1,024', 'Reads and watches paths'],
         ['小路', '0.9.9', '-', '2', 'Lists files', [{ role: 'broken', text: 'a problem with the release' }]],
@@ -246,13 +246,13 @@ describe('drawPersonBlocks', () =>
   Package       @acme/file-watcher
   Version       1.2.3
   Score         8.6
-  Stars         1,024
+  Likes         1,024
   Description   Reads and watches paths
 
   Package       小路
   Version       0.9.9
   Score         -
-  Stars         2
+  Likes         2
   Description   Lists files
     a problem with the release
 `);
@@ -260,7 +260,7 @@ describe('drawPersonBlocks', () =>
 
     expect(stripVTControlCharacters(colored)).toBe(text);
     expect(colored).not.toBe(text);
-    expect(drawBlocks([table], 0)).toMatch(/Package +Version +Score +Stars +Description/u);
+    expect(drawBlocks([table], 0)).toMatch(/Package +Version +Score +Likes +Description/u);
   });
 
   it('keeps a table without headings in order and a command in one piece', () =>

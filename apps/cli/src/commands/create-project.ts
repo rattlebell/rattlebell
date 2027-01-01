@@ -12,15 +12,18 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { Block, NextStep, RichText } from '../output/blocks.ts';
+import type { ReleaseAgeFixes } from '../resolve/resolve.ts';
 import type { ScaffoldFile } from '../scaffold/project-scaffold.ts';
 
 import { loadEntryStats } from '../lib/file-system.ts';
 import { createPackageFile } from '../lib/package-files.ts';
 import { createManifest, loadManifest } from '../lib/project.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
+import { listWaitingFixBlocks, listYoungFixBlocks } from '../output/install-report.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { GITIGNORE_PATH } from '../scaffold/project-scaffold.ts';
 import { installProject, planFrozenInstall } from './install.ts';
+import { emptyReleaseAgeFixes, getReleaseAgeFixes } from './published-program.ts';
 import { buildRunToolchainLoader, loadNewProjectPin } from './toolchain-entry.ts';
 
 type CreatedProjectPinned = {
@@ -44,7 +47,8 @@ type CreatedProjectFiles = {
   kept: string[];
 };
 
-export type CreatedProject = {
+// The fixes are those of its install, none where that failed.
+export type CreatedProject = ReleaseAgeFixes & {
   folderPath: string;
   manifestPath: string;
   name: PackageName;
@@ -187,7 +191,9 @@ export const createProject = async (params: {
     },
   });
   const isLockfileWritten = !isLockfileKept && await hasLockfile(params.folderPath);
+  const releaseAgeFixes = installed.success ? getReleaseAgeFixes(installed.value.report) : emptyReleaseAgeFixes;
   const project = {
+    ...releaseAgeFixes,
     folderPath: params.folderPath,
     manifestPath: join(params.folderPath, MANIFEST_FILE_NAME),
     name: manifest.name,
@@ -267,6 +273,8 @@ export const listCreatedProjectBlocks = (project: CreatedProject, further: Furth
       lines: [...compilerLines, ...listFileLines(project.files), ...further.lines],
     }),
     ...further.blocks,
+    ...listWaitingFixBlocks(project.waitingFixes),
+    ...listYoungFixBlocks(project.youngFixes),
   ];
 
   if (project.files.kept.includes(GITIGNORE_PATH))

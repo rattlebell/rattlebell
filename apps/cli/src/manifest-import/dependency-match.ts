@@ -78,11 +78,7 @@ const buildUndecided = (reason: UndecidedReason): DependencyMatch =>
 // The one an install takes now, never a prerelease; null where it takes none.
 const findNewestCandidateVersion = (document: PackageDocument, now: Date): Version | null =>
 {
-  const candidates = listCandidateVersions({
-    context: buildCandidateContext({ now: now }),
-    name: document.name,
-    document: document,
-  });
+  const candidates = listCandidateVersions({ context: buildCandidateContext({ now: now }), document: document });
 
   return findNewestSatisfyingVersion(candidates.map((entry) => entry.version), anyVersionRange);
 };

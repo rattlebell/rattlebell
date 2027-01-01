@@ -26,7 +26,8 @@ type WhyAnswer = Omit<WhyResult, 'chains'> & {
   chains: { links: DependencyChainLink[]; }[];
 };
 
-type AuditAnswer = Pick<AuditResult, 'projectName' | 'findings' | 'unchecked' | 'unservedAdvisories'>;
+// Without the two fields that answer options no call of the tool has.
+type AuditAnswer = Omit<AuditResult, 'failingSeverity' | 'fix'>;
 
 // Flat, so that the words of a publisher in the report of the install stand apart from what the call changed, and a
 // field too large for the answer takes no other one with it.
@@ -155,6 +156,7 @@ const selectAudit = (result: AuditAnswer, name: PackageName): AuditAnswer =>
     findings: result.findings.filter((finding) => finding.name === name),
     unchecked: result.unchecked.filter((unchecked) => unchecked.name === name),
     unservedAdvisories: result.unservedAdvisories.filter((unservedName) => unservedName === name),
+    youngFixes: result.youngFixes.filter((fix) => fix.name === name),
   };
 };
 
@@ -171,6 +173,7 @@ export const auditTool = defineTool({
   },
   takesTurn: false,
   plan: {
+    // Not youngFixes, whose advisories hold words of a publisher.
     trustedKeys: ['projectName', 'unservedAdvisories'],
     list: {
       key: 'findings',
@@ -213,14 +216,7 @@ export const auditTool = defineTool({
       return audited;
     }
 
-    // Without the two fields that answer options no call of the tool has.
-    const { findings, projectName, unchecked, unservedAdvisories } = audited.value;
-    const answer: AuditAnswer = {
-      projectName: projectName,
-      findings: findings,
-      unchecked: unchecked,
-      unservedAdvisories: unservedAdvisories,
-    };
+    const { failingSeverity, fix, ...answer } = audited.value;
 
     // An audit finds nothing in the project itself, so findings of it alone would read as a clean project.
     return {
@@ -244,6 +240,7 @@ export const addPackageTool = defineTool({
   },
   takesTurn: true,
   plan: {
+    // Not youngFixes and waitingFixes, whose advisories hold words of a publisher, as advisories does.
     trustedKeys: [
       'added',
       'addedReleaseAgeExclusions',

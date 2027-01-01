@@ -27,7 +27,7 @@ import {
   anyVersionRange,
   buildExactRange,
   findNewestVersion,
-  isVersionSatisfying,
+  isPrerelease,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { formatShortList } from '@rattlebell/resolver/format-limited-list';
@@ -45,15 +45,16 @@ import {
 } from '@rattlebell/resolver/version-refusals';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved } from './resolve.ts';
+import type { LoadDocument, PassedOverVersion, PublishedVersionSearchResolved, ReleaseAgeFixes } from './resolve.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { loadDocuments } from './load-documents.ts';
 import { searchPublishedVersions } from './resolve.ts';
 
-// One version of a package with the exact versions below it, as an install into an empty project would take them.
-export type ResolvedPackage = {
+// One version of a package with the exact versions below it, as an install into an empty project would take them. Its
+// fixes are those of its own version and of those below it.
+export type ResolvedPackage = ReleaseAgeFixes & {
   name: PackageName;
   owner: Scope;
   version: PackageVersion;
@@ -65,7 +66,8 @@ export type ResolvedPackage = {
   provedWith: CompilerIdentity;
   // Newer versions it did not take, newest first.
   passedOver: PassedOverVersion[];
-  // Its own version and those below it that are younger than the default minimum release age, by name.
+  // Its own version and those below it that are younger than the default minimum release age, by name. Without the young
+  // fixes, so only --allow-young takes one.
   youngVersions: YoungVersion[];
 };
 
@@ -153,7 +155,9 @@ const buildResolvedPackage = (
     programSet: check.programSets?.find((set) => isSameCombination(set.dependencies, dependencies)) ?? null,
     provedWith: check.compiler,
     passedOver: search.passedOver.find((passed) => passed.name === name)?.passedOver ?? [],
+    youngFixes: search.youngFixes,
     youngVersions: search.youngVersions,
+    waitingFixes: search.waitingFixes,
   };
 };
 
@@ -320,7 +324,7 @@ const loadHeldBackError = async (params: {
       return {
         code: 'release-age-unmet',
         message:
-          `${versionsText} is held back${reasonText}. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
+          `${versionsText} is held back${reasonText}. bell takes no version younger than the minimum release age of ${projectlessRoot.minimumReleaseAgeHours} hours, which the fix of a security advisory skips.`,
         fix: namedVersionFix === null ? waitFix : `${waitFix} ${namedVersionFix}`,
       };
     }
@@ -348,7 +352,6 @@ const listHeldBackBelow = (params: {
     {
       const refusal = findCombinedVersionRefusal({
         context: params.context,
-        name: document.name,
         document: document,
         version: version,
       });
@@ -452,12 +455,7 @@ const loadNotTakenError = async (
 
   const published = listPublishedVersions(document.value);
   const range = getRequestedRange(request.version);
-  const judgment = judgeRange({
-    context: request.context,
-    name: request.name,
-    document: document.value,
-    range: range,
-  });
+  const judgment = judgeRange({ context: request.context, document: document.value, range: range });
 
   switch (judgment.kind)
   {
@@ -474,7 +472,7 @@ const loadNotTakenError = async (
       return await loadHeldBackError({
         request: request,
         heldBack: judgment.heldBack,
-        hasPrereleases: published.some((version) => !isVersionSatisfying(version.version, anyVersionRange)),
+        hasPrereleases: published.some((version) => isPrerelease(version.version)),
         youngVersions: youngVersions,
       });
     case 'taken':

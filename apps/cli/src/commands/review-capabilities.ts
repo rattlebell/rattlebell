@@ -9,17 +9,16 @@ import type { ReviewingCommandText } from '../toolchain/host.ts';
 import type { PlannedChange } from './install.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
+import { emptyLockfile } from '../lib/lockfile.ts';
 import { formatCapabilityNotice } from '../output/capability-blocks.ts';
 import { buildCapabilityReview, emptyCapabilityReview } from '../resolve/capabilities/capability-review.ts';
 import { listLockedSources, listVersionsToRead } from '../resolve/capabilities/locked-sources.ts';
+import { loadAnsweredLockedVersions } from '../resolve/load-documents.ts';
 import { listProvedLockedVersions } from '../resolve/locked-versions.ts';
 import { loadLockedReadings } from '../toolchain/capability-readings.ts';
-import { loadAnsweredLockedVersions } from './install.ts';
 
 // For all readings of one change together, so no install waits for the compiler longer.
 const READING_TIMEOUT_SECONDS = 20;
-
-const emptyLockfile: LockfileFormat2 = { formatVersion: 2, packages: {} };
 
 // What the registry packages of a change may do that they could not do before. Fails for an interrupt alone: a package
 // nobody could read stands in the answer with the reason.

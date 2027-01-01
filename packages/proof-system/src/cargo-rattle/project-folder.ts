@@ -3,20 +3,24 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CrateName, PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { ProofCrate } from '../proof-system.ts';
+import type { BuiltCrate, ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate } from '../source-folders.ts';
+import type { TakeOrders } from './built-crates.ts';
 import type { ToolFolders } from './tool-places.ts';
 import type { ToolCrate, ToolProject } from './tool-project.ts';
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeIntegrity, computeJsonIntegrity } from '@rattlebell/archive/integrity';
+import { spoolVerifiedFile } from '@rattlebell/archive/served-file';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { copyPackageFiles, findSourceFolderFilePaths } from '../package/sources.ts';
 import { findTestFolderFilePaths } from '../package/tests.ts';
+import { buildBuiltCrateError, findBuiltFolderFault, TAKE_ORDERS_FILE_NAME } from './built-crates.ts';
 import { getRecipePath } from './proof-kit.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { isProofSourcePath, listSourceCrates } from './tool-project.ts';
@@ -41,34 +45,19 @@ export const copyCrateSources = async (params: {
   return sourcePaths;
 };
 
-// Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and
-// has the project written, where an error of the file system is thrown as it is.
-export const writeProjectAnew = async <TWritten>(params: {
+type WorkFolderWrite<TWritten> = {
   folders: ToolFolders;
   // What is written, such as `the project`.
   subject: string;
   // Such as missing permissions, for a person who looks for the cause of an error.
   likelyCauses: string;
+  // An error of the file system is thrown as it is.
   write: () => Promise<TWritten>;
-}): Promise<BellResult<TWritten>> =>
+};
+
+const attemptWorkFolderWrite = async <TWritten>(params: WorkFolderWrite<TWritten>): Promise<BellResult<TWritten>> =>
 {
-  const written = await attemptSystemCall(async () =>
-  {
-    await rm(params.folders.projectFolderPath, { recursive: true, force: true });
-
-    const neededFolderPaths = [
-      params.folders.projectFolderPath,
-      params.folders.homeFolderPath,
-      params.folders.temporaryFolderPath,
-    ];
-
-    for (const folderPath of neededFolderPaths)
-    {
-      await mkdir(folderPath, { recursive: true });
-    }
-
-    return params.write();
-  });
+  const written = await attemptSystemCall(params.write);
 
   if (written.success)
   {
@@ -87,6 +76,34 @@ export const writeProjectAnew = async <TWritten>(params: {
         `Find why the file system answered ${systemCode}, such as ${params.likelyCauses}. Fix that cause, then run the same command again.`,
     },
   };
+};
+
+// Empties the folder of the project of what an earlier run left, makes the folders a program of the toolchain needs, and
+// has the project written.
+export const writeProjectAnew = async <TWritten>(
+  params: WorkFolderWrite<TWritten>,
+): Promise<BellResult<TWritten>> =>
+{
+  return attemptWorkFolderWrite({
+    ...params,
+    write: async () =>
+    {
+      await rm(params.folders.projectFolderPath, { recursive: true, force: true });
+
+      const neededFolderPaths = [
+        params.folders.projectFolderPath,
+        params.folders.homeFolderPath,
+        params.folders.temporaryFolderPath,
+      ];
+
+      for (const folderPath of neededFolderPaths)
+      {
+        await mkdir(folderPath, { recursive: true });
+      }
+
+      return params.write();
+    },
+  });
 };
 
 // A source a proof reads.
@@ -123,8 +140,7 @@ type ProofBasis = {
   proofSystem: ProofSystemIdentity;
 };
 
-// The same for each layout of one project, so it names no folder of the tool and no generated program. Each entry of the
-// text is JSON, so no two inputs share one.
+// The same for each layout of one project, so it names no folder of the tool and no generated program.
 const computeProofInputDigest = (
   toolProject: ToolProject,
   inputFiles: ProofInputFile[],
@@ -153,7 +169,8 @@ const computeProofInputDigest = (
       return compareCodeUnits(left.crateName, right.crateName) || compareCodeUnits(left.path, right.path);
     })
     .map((file) => [file.crateName, file.path, file.integrity]);
-  const inputText = JSON.stringify({
+
+  return computeJsonIntegrity({
     proofSystem: [basis.proofSystem.name, basis.proofSystem.methodVersion],
     compilerIntegrity: basis.compilerIntegrity,
     rootName: toolProject.rootPackage.name,
@@ -162,8 +179,6 @@ const computeProofInputDigest = (
     packageFaults: toolProject.packageErrors.map((error) => [error.crateName, error.message]),
     files: fileEntries,
   });
-
-  return computeIntegrity(new TextEncoder().encode(inputText));
 };
 
 export type WrittenProject = {
@@ -173,8 +188,8 @@ export type WrittenProject = {
   proofInputDigest: Integrity;
 };
 
-// Writes the project in place of the one an earlier run left, and removes the record of its proof, so nothing of that
-// run can answer for this one.
+// Writes the project in place of the one an earlier run left, and removes the record of its proof and the built crates it
+// was handed, so nothing of that run can answer for this one.
 export const writeToolProject = async (params: {
   toolProject: ToolProject;
   folders: ToolFolders;
@@ -189,6 +204,7 @@ export const writeToolProject = async (params: {
     write: async () =>
     {
       await rm(join(params.folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
+      await rm(params.folders.builtCratesFolderPath, { recursive: true, force: true });
 
       for (const file of params.toolProject.generatedFiles)
       {
@@ -288,6 +304,98 @@ export const attemptReadTolerating = async <T>(params: {
     subject: params.subject,
     path: params.path,
     read: () => tolerateSystemCodes(params.toleratedSystemCodes, params.read),
+  });
+};
+
+const attemptBuiltCratesWrite = async (
+  folders: ToolFolders,
+  write: () => Promise<void>,
+): Promise<BellResult<null>> =>
+{
+  return attemptWorkFolderWrite({
+    folders: folders,
+    subject: 'the built crates',
+    likelyCauses: `missing permissions or a full disk at ${folders.workFolderPath}`,
+    write: async () =>
+    {
+      await write();
+
+      return null;
+    },
+  });
+};
+
+const copyBuiltCrate = async (builtCrate: BuiltCrate, folders: ToolFolders): Promise<BellResult<null>> =>
+{
+  const entries = await attemptRead({
+    subject: `the folder of the built crate ${builtCrate.name}`,
+    path: builtCrate.folderPath,
+    read: () => readdir(builtCrate.folderPath, { withFileTypes: true }),
+  });
+
+  if (!entries.success)
+  {
+    return entries;
+  }
+
+  const folderFault = findBuiltFolderFault(builtCrate, entries.value);
+
+  if (folderFault !== null)
+  {
+    return { success: false, error: buildBuiltCrateError(folderFault) };
+  }
+
+  const copyFolderPath = join(folders.builtCratesFolderPath, builtCrate.name);
+  const made = await attemptBuiltCratesWrite(folders, async () =>
+  {
+    await mkdir(copyFolderPath, { recursive: true });
+  });
+
+  if (!made.success)
+  {
+    return made;
+  }
+
+  for (const [fileName, integrity] of Object.entries(builtCrate.fileIntegrities))
+  {
+    const copied = await spoolVerifiedFile({
+      stream: createReadStream(join(builtCrate.folderPath, fileName)),
+      filePath: join(copyFolderPath, fileName),
+      expectedIntegrity: integrity,
+      expectedSizeBytes: null,
+      fileText: `the file ${fileName} of the built crate ${builtCrate.name}`,
+    });
+
+    if (!copied.success)
+    {
+      return copied;
+    }
+  }
+
+  return { success: true, value: null };
+};
+
+// Lays a verified copy of each built crate into the work folder, with the orders beside them. The tool moves the copies,
+// so no run changes the files another one is handed too.
+export const writeBuiltCrates = async (params: {
+  builtCrates: BuiltCrate[];
+  orders: TakeOrders;
+  folders: ToolFolders;
+}): Promise<BellResult<null>> =>
+{
+  for (const builtCrate of params.builtCrates)
+  {
+    const copied = await copyBuiltCrate(builtCrate, params.folders);
+
+    if (!copied.success)
+    {
+      return copied;
+    }
+  }
+
+  return attemptBuiltCratesWrite(params.folders, async () =>
+  {
+    await writeFile(join(params.folders.builtCratesFolderPath, TAKE_ORDERS_FILE_NAME), JSON.stringify(params.orders));
   });
 };
 
