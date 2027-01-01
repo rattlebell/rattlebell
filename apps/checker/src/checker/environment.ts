@@ -73,6 +73,9 @@ const checkerEnvironmentSchema = z.object({
   // Whoever starts a check asks by this, and by no other value, for the files its proof built. No check saves them on its
   // own, since its answer needs none of them.
   PLATFORM_CHECK_SAVE_ARTIFACTS: z.literal('true').optional(),
+  // The signed address of the CheckAssignment of this run. Whoever holds it can load every file the assignment hands on,
+  // so it is kept as the read token is. An empty one is refused, since taking it for none would prove another run.
+  PLATFORM_CHECK_ASSIGNMENT_URL: z.url({ protocol: /^https$/u }).optional(),
 }).transform((env, context) =>
 {
   const memberAccess = buildMemberAccess(env.PLATFORM_CHECK_NAME, env.PLATFORM_CHECK_READ_TOKEN ?? null);
@@ -102,6 +105,8 @@ const checkerEnvironmentSchema = z.object({
     // null for a check of a public package.
     memberAccess: memberAccess,
     savesArtifacts: env.PLATFORM_CHECK_SAVE_ARTIFACTS === 'true',
+    // null for a check that asks the registry for its run.
+    assignmentUrl: env.PLATFORM_CHECK_ASSIGNMENT_URL ?? null,
   };
 });
 

@@ -29,8 +29,17 @@ describe('parseCheckerEnvironment', () =>
         awsRegion: 'eu-central-1',
         memberAccess: null,
         savesArtifacts: false,
+        assignmentUrl: null,
       },
     });
+  });
+
+  it('takes the signed address of an assignment as it stands', () =>
+  {
+    const assignmentUrl = 'https://files.example.com/a%2Fb/assignment.json?signature=made-up%3D&expires=300';
+    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_ASSIGNMENT_URL: assignmentUrl };
+
+    expect(parseCheckerEnvironment(env)).toMatchObject({ success: true, value: { assignmentUrl: assignmentUrl } });
   });
 
   it('asks for the artifacts of the proof by true', () =>
@@ -96,6 +105,10 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: 'false' },
     { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: 'TRUE' },
     { variableName: 'PLATFORM_CHECK_SAVE_ARTIFACTS', value: '1' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: '' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'http://files.example.com/assignment.json' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'files.example.com/assignment.json' },
+    { variableName: 'PLATFORM_CHECK_ASSIGNMENT_URL', value: 'file:///etc/passwd' },
   ])('names $variableName for the malformed value "$value"', (testCase) =>
   {
     const env = { ...checkerEnvironmentVariables, [testCase.variableName]: testCase.value };

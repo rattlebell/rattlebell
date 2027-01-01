@@ -8,18 +8,19 @@ import type { CheckedVersion } from '../check/versions.ts';
 import type { CrateList } from '../prover-job.ts';
 
 import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
-import { planArtifactEntry } from '@rattlebell/proof-system/artifact-entry-plan';
+import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 
-// The plan of the entry of the version under check, or why there is none. The names and the crates of the list come from
-// a process that read the packages; every version and integrity is one the runner knows.
-export const planCheckEntry = (params: {
+// The plan of the entry of every package of a check, that of the version under check last, or why there is none. The names
+// and the crates of the list come from a process that read the packages; every version and integrity is one the runner
+// knows.
+export const planCheckEntries = (params: {
   crateList: CrateList;
   // The version under check and every version below it.
   versions: Pick<CheckedVersion, 'name' | 'version' | 'integrity'>[];
   rootName: PackageName;
   compiler: CompilerIdentity;
   provenance: CheckProvenance;
-}): Result<ArtifactEntryPlan, string> =>
+}): Result<ArtifactEntryPlan[], string> =>
 {
   const unlistedVersions = new Map(params.versions.map((version) => [version.name, version]));
   const packages: ArtifactEntryPackage[] = [];
@@ -55,7 +56,7 @@ export const planCheckEntry = (params: {
     return { success: false, error: `the crate list does not end with ${params.rootName}` };
   }
 
-  return planArtifactEntry({
+  return planArtifactEntries({
     packages: packages,
     compiler: params.compiler,
     // The schema drops what is no input of an entry.

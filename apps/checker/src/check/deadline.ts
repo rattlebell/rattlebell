@@ -11,6 +11,10 @@ const CRATE_LIST_MAX_MS = 10_000;
 // An entry changes no answer, so it neither starts close to the hard stop nor holds the answer back for long.
 const ARTIFACT_ENTRY_MIN_MS = 60_000;
 const ARTIFACT_ENTRY_MAX_MS = 5 * 60_000;
+// The proof can still have to make every crate itself after the load of the handed entries, so that takes at most one part
+// in so many of the time the proof would have had.
+const HANDED_ENTRIES_TIME_PARTS = 10;
+const HANDED_ENTRIES_MAX_MS = 3 * 60_000;
 
 export type CheckDeadlines = {
   // The prover process ends the proof here, and says so itself.
@@ -58,8 +62,26 @@ export const getArtifactEntryMs = (distance: HardStopDistance): number | null =>
   return msLeft < ARTIFACT_ENTRY_MIN_MS ? null : Math.min(msLeft, ARTIFACT_ENTRY_MAX_MS);
 };
 
-// null too where an entry has no time any more, since the list would then take its time from the proof for nothing.
-export const getCrateListTimeout = (distance: HardStopDistance): ChildProcessTimeout | null =>
+// Of the crate list a check makes for its own entry. null too where that entry has no time any more, since the list would
+// then take its time from the proof for nothing.
+export const getOwnCrateListTimeout = (distance: HardStopDistance): ChildProcessTimeout | null =>
 {
   return getArtifactEntryMs(distance) === null ? null : getProcessTimeout(distance, CRATE_LIST_MAX_MS);
+};
+
+// The time to load the handed entries, which ends with what stands by then; null where that is nothing.
+export const getHandedEntriesMs = (distance: HardStopDistance): number | null =>
+{
+  const partMs = Math.floor((distance.hardStopMs - distance.nowMs) / HANDED_ENTRIES_TIME_PARTS);
+
+  return partMs < 1 ? null : Math.min(partMs, HANDED_ENTRIES_MAX_MS);
+};
+
+// Of the crate list a check makes for the handed entries alone. They help a check too short for an entry of its own, so
+// the list runs there too, for no longer than their load.
+export const getHandedCrateListTimeout = (distance: HardStopDistance): ChildProcessTimeout | null =>
+{
+  const entriesMs = getHandedEntriesMs(distance);
+
+  return entriesMs === null ? null : getProcessTimeout(distance, Math.min(entriesMs, CRATE_LIST_MAX_MS));
 };

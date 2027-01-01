@@ -19,8 +19,12 @@ export type CheckerUser = PasswdEntry & {
   startCommand: [string, ...string[]];
 };
 
+// The home and all in it belong to root, but for the work folder and the temporary folder, so the user reads what the
+// runner puts there and can neither change nor replace it.
 export type CheckerHomePaths = {
   tarballsFolderPath: string;
+  // The packed files of the artifact entries a proof takes, in one folder per crate.
+  entriesFolderPath: string;
   jobFilePath: string;
   workFolderPath: string;
   temporaryFolderPath: string;
@@ -74,46 +78,32 @@ export const buildCheckerHomePaths = (home: string): CheckerHomePaths =>
 {
   return {
     tarballsFolderPath: `${home}/tarballs`,
+    entriesFolderPath: `${home}/entries`,
     jobFilePath: `${home}/job.json`,
     workFolderPath: `${home}/work`,
     temporaryFolderPath: `${home}/tmp`,
   };
 };
 
-const createCheckerFolder = async (user: CheckerUser, folderPath: string): Promise<void> =>
-{
-  await mkdir(folderPath);
-  await chown(folderPath, user.uid, user.gid);
-};
-
-// The two folders of its home the user writes to, which belong to it. Throws an error of the system.
-export const createCheckerFolders = async (user: CheckerUser): Promise<void> =>
+// The two folders the user writes to, empty and its own. Only while no process of the user lives, since root removes here
+// what that user could swap for a link meanwhile. A link an earlier process left, in a folder or in its place, goes
+// itself: rm follows none, and a folder is made anew and never emptied through a link.
+export const createCheckerFoldersAnew = async (user: CheckerUser): Promise<Result<null, string>> =>
 {
   const paths = buildCheckerHomePaths(user.home);
-
-  for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
+  const created = await attemptSystemCall(async () =>
   {
-    await createCheckerFolder(user, folderPath);
-  }
-};
-
-// Only once every process of the user is dead, since root removes here what that user could swap for a link meanwhile.
-// The folder is made anew and not emptied, because the user could have left a link to another folder in its place.
-export const clearCheckerTemporaryFolder = async (user: CheckerUser): Promise<Result<null, string>> =>
-{
-  const { temporaryFolderPath } = buildCheckerHomePaths(user.home);
-  const cleared = await attemptSystemCall(async () =>
-  {
-    await rm(temporaryFolderPath, { recursive: true, force: true });
-    await createCheckerFolder(user, temporaryFolderPath);
+    for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
+    {
+      await rm(folderPath, { recursive: true, force: true });
+      await mkdir(folderPath);
+      await chown(folderPath, user.uid, user.gid);
+    }
   });
 
-  return cleared.success
+  return created.success
     ? { success: true, value: null }
-    : {
-      success: false,
-      error: `the temporary folder of the checker user could not be cleared: ${cleared.error.code}`,
-    };
+    : { success: false, error: `the folders of the checker user could not be made anew: ${created.error.code}` };
 };
 
 // Every process of the user starts by this command. One that started another way could have the network, and a process a

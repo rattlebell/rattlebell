@@ -1,7 +1,15 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
+import type {
+  AnswerSpecFile,
+  SpecFileRequest,
+  SpecHandedEntry,
+  SpecSignedFiles,
+} from './artifact-entry/handed-entries.fixtures.ts';
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog, CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
@@ -13,20 +21,29 @@ import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
 import assert from 'node:assert/strict';
-import { chown, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, chown, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { artifactEntryInputsSchema, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { CHECK_ASSIGNMENT_FORMAT_VERSION } from '@rattlebell/contract/check-assignment';
 import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { getCompilerArchives, getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
+import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
+import {
+  buildSpecHandedEntry,
+  buildSpecSignedUrl,
+  createSpecFileHost,
+  specAddressParts,
+} from './artifact-entry/handed-entries.fixtures.ts';
 import { createCheckLog } from './check/command.ts';
 import {
   acceptedAnswer,
@@ -34,14 +51,13 @@ import {
   buildSpecPackageDocument,
   checkerEnvironmentVariables,
   checkIdentity,
-  parserName,
   textName,
 } from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker/environment.ts';
 import { buildCheckerHomePaths, CHECKER_USER_NAME, endCheckerUserProcesses } from './checker/user.ts';
 import { createSpecObjectStorage } from './platform-check-storage.fixtures.ts';
 import { buildSpecArtifactTexts, saveSpecArtifacts } from './proof-folder.fixtures.ts';
-import { buildProofFolderPath, proverJobSchema } from './prover-job.ts';
+import { buildProofFolderPath, parseCrateList, proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
 
@@ -146,6 +162,8 @@ export type SpecCheckEnd = {
   homeFiles: SpecHomeFile[];
   // The keys the check asked the bucket of the registry for.
   bucketKeys: string[];
+  // Of the signed addresses, that of the assignment first.
+  fileRequests: SpecFileRequest[];
   logEntries: SpecLogEntry[];
 };
 
@@ -203,7 +221,25 @@ export type SpecCheckParams = {
   // Runs at the moment the processes of the user end after the prover process, with the folder that process left its
   // programs in and what takes a line the end writes to stderr.
   onProcessesEnd?: (programsFolderPath: string, onStderrLine: (line: string) => void) => Promise<void>;
+  // Left out for a check that is handed no assignment.
+  assignment?: SpecAssignment;
+  // Whether the tool of the toolchain takes built crates; left out, it does.
+  canTakeBuiltCrates?: BellResult<boolean>;
+  // Left out, the clock stands at STARTED_AT_MS.
+  now?: () => number;
 };
+
+// What a check is handed: its run, and the entry of every package below the version, each by its name.
+export type SpecAssignment = {
+  runChanges?: Record<string, unknown>;
+  // Changes an entry, or leaves it out with null.
+  changeEntry?: (entry: SpecHandedEntry, plan: ArtifactEntryPlan) => SpecHandedEntry | null;
+  // Stands for the whole text of the assignment.
+  text?: string;
+  answerFile?: AnswerSpecFile;
+};
+
+export const specAssignmentUrl = buildSpecSignedUrl('assignment.json');
 
 export const buildReportedProgram = (name: string, text: string): { name: string; integrity: string; } =>
 {
@@ -215,6 +251,7 @@ const buildSpecEnvironment = (params: {
   readToken: string | null;
   timeoutSeconds: number;
   savesArtifacts: boolean;
+  hasAssignment: boolean;
 }): CheckerEnvironment =>
 {
   const environment = parseCheckerEnvironment({
@@ -223,6 +260,7 @@ const buildSpecEnvironment = (params: {
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(params.timeoutSeconds),
     PLATFORM_CHECK_READ_TOKEN: params.readToken ?? undefined,
     PLATFORM_CHECK_SAVE_ARTIFACTS: params.savesArtifacts ? 'true' : undefined,
+    PLATFORM_CHECK_ASSIGNMENT_URL: params.hasAssignment ? specAssignmentUrl : undefined,
   });
 
   if (!environment.success)
@@ -405,12 +443,111 @@ export const listSavedTexts = (run: SpecCheckEnd): { path: string; text: string;
     .map((object) => ({ path: object.path, text: object.bytes.toString('utf8') }));
 };
 
+// As the runner plans them, so a handed entry fits unless a spec changes it.
+const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: string): ArtifactEntryPlan[] =>
+{
+  const crateList = parseCrateList(crateListLine);
+
+  assert.ok(crateList.success);
+
+  const plans = planArtifactEntries({
+    compiler: checkIdentity.compiler,
+    provenance: artifactEntryInputsSchema.shape.provenance.parse({
+      ...getToolchainIntegrities(listedToolchain),
+      proofSystem: cargoRattleIdentity,
+    }),
+    packages: crateList.value.packages.map((listed) =>
+    {
+      const checkedPackage = checkedPackages.find((entry) => entry.name === listed.name);
+
+      assert.ok(checkedPackage !== undefined);
+
+      return {
+        name: checkedPackage.name,
+        version: checkedPackage.version,
+        integrity: checkedPackage.integrity,
+        crates: listed.crates,
+      };
+    }),
+  });
+
+  assert.ok(plans.success);
+
+  return plans.value;
+};
+
+const listVersionsBelow = (checkedPackages: CheckedPackage[]): Record<string, string> =>
+{
+  return Object.fromEntries(checkedPackages.slice(1).map((entry) => [entry.name, entry.version]));
+};
+
+// The assignment and every file behind it, each by its signed address.
+const buildSpecAssignmentFiles = (params: {
+  assignment: SpecAssignment;
+  packages: CheckedPackage[];
+  crateListLine: string;
+}): SpecSignedFiles =>
+{
+  const entries: Record<string, unknown> = {};
+  const files: SpecSignedFiles = new Map();
+
+  for (const plan of planSpecEntries(params.packages, params.crateListLine).slice(0, -1))
+  {
+    const built = buildSpecHandedEntry(plan);
+    const entry = params.assignment.changeEntry === undefined ? built : params.assignment.changeEntry(built, plan);
+
+    if (entry !== null)
+    {
+      entries[plan.inputs.name] = entry.handed;
+
+      for (const [url, bytes] of entry.files)
+      {
+        files.set(url, bytes);
+      }
+    }
+  }
+
+  const assignment = {
+    formatVersion: CHECK_ASSIGNMENT_FORMAT_VERSION,
+    run: { ...runningCheck, dependencies: listVersionsBelow(params.packages), ...params.assignment.runChanges },
+    entries: entries,
+  };
+
+  files.set(specAssignmentUrl, Buffer.from(params.assignment.text ?? JSON.stringify(assignment)));
+
+  return files;
+};
+
+// What opens or places a file reaches neither the log nor a document, and no process that reads a package.
+const assertSecretsKept = (run: SpecCheckEnd, secretTexts: string[]): void =>
+{
+  const confinedTexts = [run.prover, run.crateList].flatMap((command) =>
+  {
+    return command === null
+      ? []
+      : [command.environmentText, command.argumentsText, command.stdinText, command.jobText];
+  });
+  const places = [
+    { place: 'the log', bytes: Buffer.from(JSON.stringify(run.logEntries)) },
+    { place: 'the documents', bytes: Buffer.from(JSON.stringify(run.savedDocuments)) },
+    { place: 'a process of the checker user', bytes: Buffer.from(confinedTexts.join('\n')) },
+    ...run.homeFiles.map((file) => ({ place: file.path, bytes: file.bytes })),
+  ];
+
+  for (const secretText of secretTexts)
+  {
+    assert.deepEqual(places.filter(({ bytes }) => bytes.includes(secretText)).map(({ place }) => place), []);
+  }
+};
+
 // Runs a check whose confined commands are a script, against the registry the spec names. It loads without vitest, since
-// the image runs it too, so its folders go with the run and not with a test.
+// the image runs it too, so its folders go with the run and not with a test. Every run is held to assertSecretsKept.
 export const runSpecCheckAgainst = async (
   params: SpecCheckParams & {
     registryUrl: string;
     fetch: typeof fetch;
+    // Beside the parts of the signed addresses of an assignment.
+    secretTexts: string[];
     // null for a check of a public package.
     readToken: string | null;
     // Those whose tarballs the bucket of the registry holds, the one under check first, and each before those it depends
@@ -429,16 +566,20 @@ export const runSpecCheckAgainst = async (
     ? { ...processes.user, home: homeFolder.path }
     : buildOwnUser(homeFolder.path);
 
-  for (const folder of [programFolder, homeFolder])
-  {
-    await chown(folder.path, checkerUser.uid, checkerUser.gid);
-  }
-
+  await chown(programFolder.path, checkerUser.uid, checkerUser.gid);
+  // As in the image: the home belongs to the runner, and the user only enters it.
+  await chmod(homeFolder.path, 0o755);
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
 
   const savesArtifacts = params.savesArtifacts ?? false;
   const packageNames = params.packages.map((entry) => entry.name);
-  const output = { answer: params.answer ?? acceptedAnswer, programs: [], takenCrates: [], ...params.outputFields };
+  const crateListLines = params.crateListLines ?? [buildMainCrateListLine(params.packages)];
+  const output = {
+    answer: params.answer ?? acceptedAnswer,
+    programs: [],
+    builtCrateMismatch: null,
+    ...params.outputFields,
+  };
   const proverFolder = await createCommandFolder({
     programFolderPath: programFolder.path,
     commandName: 'prove',
@@ -459,7 +600,7 @@ export const runSpecCheckAgainst = async (
     programFolderPath: programFolder.path,
     commandName: 'list-crates',
     user: checkerUser,
-    outputLines: params.crateListLines ?? [buildMainCrateListLine(params.packages)],
+    outputLines: crateListLines,
     stderrLine: 'a line of the crate list',
     exitCode: params.crateListExitCode ?? 0,
   });
@@ -481,6 +622,16 @@ export const runSpecCheckAgainst = async (
     readToken: params.readToken,
     timeoutSeconds: params.timeoutSeconds ?? 3600,
     savesArtifacts: savesArtifacts,
+    hasAssignment: params.assignment !== undefined,
+  });
+  const fileHost = createSpecFileHost({
+    files: params.assignment === undefined ? new Map<string, Buffer>() : buildSpecAssignmentFiles({
+      assignment: params.assignment,
+      packages: params.packages,
+      crateListLine: crateListLines[0] ?? '',
+    }),
+    fetchOther: params.fetch,
+    answerFile: params.assignment?.answerFile,
   });
 
   const end = await runPlatformCheck({
@@ -495,12 +646,13 @@ export const runSpecCheckAgainst = async (
       },
       saveObject: saveObject,
     },
-    fetch: params.fetch,
+    fetch: fileHost.fetch,
     checkerUser: checkerUser,
     pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
     programCommand: ['/bin/sh', programPath, programFolder.path],
     toolchainsFolderPath: toolchainsFolder.path,
     bellVersion: versionSchema.parse('0.9.0'),
+    canTakeBuiltCrates: () => Promise.resolve(params.canTakeBuiltCrates ?? { success: true, value: true }),
     endCheckerProcesses: async (onStderrLine) =>
     {
       const hasProverRun = await hasCommandRun(programFolder.path, 'prove');
@@ -522,11 +674,11 @@ export const runSpecCheckAgainst = async (
 
       return hasProverRun ? processes.end : processes.endAfterCrateList ?? cleanEnd;
     },
-    now: () => STARTED_AT_MS,
+    now: params.now ?? (() => STARTED_AT_MS),
     log: createCheckLog(environment.memberAccess, recordLogEntry),
   });
 
-  return {
+  const run: SpecCheckEnd = {
     end: end,
     savedObjects: savedObjects,
     savedDocuments: savedObjects
@@ -538,24 +690,34 @@ export const runSpecCheckAgainst = async (
     homeFileNames: await readdir(homeFolder.path),
     homeFiles: await loadFilesBelow(homeFolder.path),
     bucketKeys: bucketKeys,
+    fileRequests: fileHost.requests,
     logEntries: logEntries,
   };
+
+  assertSecretsKept(run, [...specAddressParts, ...params.secretTexts]);
+
+  return run;
 };
 
 // Runs the check of a public package against a registry that stands in this process.
 export const runSpecCheck = async (
   params: SpecCheckParams & {
+    // The one under check first; left out, those of buildParserPackages.
+    packages?: CheckedPackage[];
     parserTarball?: Buffer;
     toolchainAnswer?: FakeRegistryAnswer;
     checkAnswer?: FakeRegistryAnswer;
+    // Of core_text.
     documentAnswer?: FakeRegistryAnswer;
   },
-): Promise<SpecCheckEnd> =>
+): Promise<SpecCheckEnd & { registryPaths: string[]; }> =>
 {
-  const packages = buildParserPackages();
-  const parserTarball = params.parserTarball ?? packages.parser.tarball;
-  const parser = { ...packages.parser, tarball: parserTarball, integrity: computeIntegrity(parserTarball) };
-  const text = packages.text;
+  const parserPackages = buildParserPackages();
+  const parserTarball = params.parserTarball ?? parserPackages.parser.tarball;
+  const packages = params.packages ?? [
+    { ...parserPackages.parser, tarball: parserTarball, integrity: computeIntegrity(parserTarball) },
+    parserPackages.text,
+  ];
   const registry = createFakeRegistry();
 
   registry.answerRoute('GET /api/v1/toolchain-list', [
@@ -563,21 +725,29 @@ export const runSpecCheck = async (
   ]);
   registry.answerRoute(
     `GET /api/v1/packages/acme__parser/versions/1.4.0/checks/${encodeURIComponent(compilerKey)}`,
-    [params.checkAnswer ?? buildJsonAnswer(200, runningCheck)],
+    [params.checkAnswer ?? buildJsonAnswer(200, { ...runningCheck, dependencies: listVersionsBelow(packages) })],
   );
-  registry.answerRoute(`GET /api/v1/packages/${parserName}/document`, [
-    buildJsonAnswer(200, buildSpecPackageDocument({ ...parser, sizeBytes: parser.tarball.length })),
-  ]);
-  registry.answerRoute(`GET /api/v1/packages/${textName}/document`, [
-    params.documentAnswer
-      ?? buildJsonAnswer(200, buildSpecPackageDocument({ ...text, sizeBytes: text.tarball.length })),
-  ]);
 
-  return runSpecCheckAgainst({
+  for (const entry of packages)
+  {
+    const document = buildSpecPackageDocument({ ...entry, sizeBytes: entry.tarball.length });
+
+    registry.answerRoute(`GET /api/v1/packages/${entry.name}/document`, [buildJsonAnswer(200, document)]);
+  }
+
+  if (params.documentAnswer !== undefined)
+  {
+    registry.answerRoute(`GET /api/v1/packages/${textName}/document`, [params.documentAnswer]);
+  }
+
+  const run = await runSpecCheckAgainst({
     ...params,
     registryUrl: 'https://registry.example.com',
     fetch: registry.fetch,
+    secretTexts: [],
     readToken: null,
-    packages: [parser, text],
+    packages: packages,
   });
+
+  return { ...run, registryPaths: registry.requests.map((request) => request.path) };
 };

@@ -5,6 +5,8 @@ import type { RequestListener } from 'node:http';
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { SpecCheckEnd, SpecCheckParams } from './run-platform-check.fixtures.ts';
 
+import assert from 'node:assert/strict';
+
 import { answerBytes, answerJson, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -111,10 +113,15 @@ export const runPrivateSpecCheck = async (
     ...params,
     registryUrl: registry.url,
     fetch: fetch,
+    secretTexts: [SPEC_READ_TOKEN, SPEC_SIGNATURE, storage.url],
     readToken: SPEC_READ_TOKEN,
     // The bucket holds the private tarballs too, so a run that asks it for one shows in the keys alone.
     packages: [parser, grammar, text],
   });
+  const logText = JSON.stringify(checkEnd.logEntries);
+
+  // A crate carries the name of its package, and so does each path of a crate.
+  assert.deepEqual([parserName, grammarName, textName].filter((name) => logText.includes(name)), []);
 
   return { ...checkEnd, registryRequests: registry.requests, storageRequests: storage.requests };
 };

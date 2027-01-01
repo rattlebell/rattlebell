@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
@@ -7,12 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { CheckerCommandRun, CheckerUser } from './user.ts';
 
 import { ownUid } from '../proved-program.fixtures.ts';
-import {
-  clearCheckerTemporaryFolder,
-  createCheckerFolders,
-  endCheckerUserProcesses,
-  runAsCheckerUser,
-} from './user.ts';
+import { createCheckerFoldersAnew, endCheckerUserProcesses, runAsCheckerUser } from './user.ts';
 
 const buildOwnUser = (home: string): CheckerUser =>
 {
@@ -25,46 +20,57 @@ const buildOwnUser = (home: string): CheckerUser =>
   };
 };
 
-describe('clearCheckerTemporaryFolder', () =>
+describe('createCheckerFoldersAnew', () =>
 {
-  it('removes all that stands in the folder, and nothing a link there names', async () =>
+  it('creates the work folder and the temporary folder in a home without them, and leaves the rest of it', async () =>
+  {
+    const home = await createTemporaryFolder();
+
+    await writeFile(join(home, 'job.json'), 'a job');
+
+    expect(await createCheckerFoldersAnew(buildOwnUser(home))).toEqual({ success: true, value: null });
+    expect((await readdir(home)).toSorted()).toEqual(['job.json', 'tmp', 'work']);
+  });
+
+  it.each(['work', 'tmp'])('removes all that stands in the folder %s, and nothing a link there names', async (name) =>
   {
     const home = await createTemporaryFolder();
     const otherFolderPath = await createTemporaryFolder();
     const user = buildOwnUser(home);
 
-    await createCheckerFolders(user);
+    await createCheckerFoldersAnew(user);
     await writeFile(join(otherFolderPath, 'kept'), 'kept');
-    await mkdir(join(home, 'tmp', 'crate-list', 'packages'), { recursive: true });
-    await writeFile(join(home, 'tmp', 'crate-list', 'packages', 'left'), 'left');
-    await symlink(otherFolderPath, join(home, 'tmp', 'link'));
+    await mkdir(join(home, name, 'crate-list', 'packages'), { recursive: true });
+    await writeFile(join(home, name, 'crate-list', 'packages', 'left'), 'left');
+    await symlink(otherFolderPath, join(home, name, 'link'));
 
-    expect(await clearCheckerTemporaryFolder(user)).toEqual({ success: true, value: null });
-    expect(await readdir(join(home, 'tmp'))).toEqual([]);
-    expect((await stat(join(home, 'tmp'))).uid).toBe(ownUid);
+    expect(await createCheckerFoldersAnew(user)).toEqual({ success: true, value: null });
+    expect(await readdir(join(home, name))).toEqual([]);
+    expect((await stat(join(home, name))).uid).toBe(ownUid);
     expect(await readdir(otherFolderPath)).toEqual(['kept']);
   });
 
-  it('puts a new folder in the place of a link, and leaves what that names', async () =>
+  it.each(['work', 'tmp'])('puts a new folder in the place of a link %s, and leaves what that names', async (name) =>
   {
     const home = await createTemporaryFolder();
     const otherFolderPath = await createTemporaryFolder();
 
     await writeFile(join(otherFolderPath, 'kept'), 'kept');
-    await symlink(otherFolderPath, join(home, 'tmp'));
+    await symlink(otherFolderPath, join(home, name));
 
-    expect(await clearCheckerTemporaryFolder(buildOwnUser(home))).toEqual({ success: true, value: null });
-    expect(await readdir(join(home, 'tmp'))).toEqual([]);
+    expect(await createCheckerFoldersAnew(buildOwnUser(home))).toEqual({ success: true, value: null });
+    expect((await lstat(join(home, name))).isDirectory()).toBe(true);
+    expect(await readdir(join(home, name))).toEqual([]);
     expect(await readdir(otherFolderPath)).toEqual(['kept']);
   });
 
-  it('answers why it could not clear the folder', async () =>
+  it('answers why it could not make the folders', async () =>
   {
     const home = join(await createTemporaryFolder(), 'no-home');
 
-    expect(await clearCheckerTemporaryFolder(buildOwnUser(home))).toEqual({
+    expect(await createCheckerFoldersAnew(buildOwnUser(home))).toEqual({
       success: false,
-      error: 'the temporary folder of the checker user could not be cleared: ENOENT',
+      error: 'the folders of the checker user could not be made anew: ENOENT',
     });
   });
 });
@@ -78,7 +84,7 @@ describe('runAsCheckerUser', () =>
     const user: CheckerUser = { ...buildOwnUser(home), startCommand: [startProgramPath] };
     const stderrLines: string[] = [];
 
-    await createCheckerFolders(user);
+    await createCheckerFoldersAnew(user);
     await writeFile(startProgramPath, '#!/bin/sh\nshift 2\nexec "$@"\n');
     await chmod(startProgramPath, 0o755);
 
