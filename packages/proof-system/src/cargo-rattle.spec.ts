@@ -1642,7 +1642,7 @@ describe('getMadeCratesFolderPath', () =>
 {
   it('answers a folder below the target folder of the tool', () =>
   {
-    expect(getMadeCratesFolderPath('/work/proof')).toBe('/work/proof/target/prove/crates');
+    expect(getMadeCratesFolderPath('/work/proof')).toBe(join('/work/proof', 'target', 'prove', 'crates'));
   });
 });
 
