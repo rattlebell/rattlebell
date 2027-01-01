@@ -48,12 +48,34 @@ const checkAssignmentSchema = z.object({
 
 export type CheckAssignment = z.infer<typeof checkAssignmentSchema>;
 
-// Its failure names the first faulty field and never a value, since the answer of the check carries it.
+// Each holds a record, whose keys name packages and files.
+const recordFieldNames: PropertyKey[] = ['dependencies', 'entries', 'artifactUrls'];
+
+const hideRecordKeys = (path: PropertyKey[]): PropertyKey[] =>
+{
+  return path.map((segment, i) =>
+  {
+    const parent = path[i - 1];
+
+    return parent !== undefined && recordFieldNames.includes(parent) ? '*' : segment;
+  });
+};
+
+// Its failure names the first faulty field, and neither a value nor the key of a record, since the answer and the log of
+// the check carry it.
 export const parseCheckAssignment = (text: string): Result<CheckAssignment, string> =>
 {
   const assignment = checkAssignmentSchema.safeParse(parseJsonText(text));
 
-  return assignment.success
-    ? { success: true, value: assignment.data }
-    : { success: false, error: formatInvalidFields(assignment.error.issues.slice(0, 1)) };
+  if (assignment.success)
+  {
+    return { success: true, value: assignment.data };
+  }
+
+  const firstIssues = assignment.error.issues.slice(0, 1).map((issue) =>
+  {
+    return { ...issue, path: hideRecordKeys(issue.path) };
+  });
+
+  return { success: false, error: formatInvalidFields(firstIssues) };
 };

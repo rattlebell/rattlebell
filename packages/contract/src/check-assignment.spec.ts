@@ -110,7 +110,7 @@ describe('parseCheckAssignment', () =>
     {
       case: 'an entry with a key that is no hex digest',
       assignment: buildAssignmentWithEntry({ ...specHandedEntry, key: buildSignedUrl('key') }),
-      field: '.key',
+      field: 'entries.*.key',
     },
     {
       case: 'an http address of a document',
@@ -118,7 +118,7 @@ describe('parseCheckAssignment', () =>
         ...specHandedEntry,
         document: { ...specDocument, url: specDocument.url.replace('https:', 'http:') },
       }),
-      field: '.document.url',
+      field: 'entries.*.document.url',
     },
     {
       case: 'an http address of a packed file',
@@ -126,30 +126,36 @@ describe('parseCheckAssignment', () =>
         ...specHandedEntry,
         artifactUrls: { [typingFileName]: buildSignedUrl(typingFileName).replace('https:', 'http:') },
       }),
-      field: '.artifactUrls.',
+      field: 'entries.*.artifactUrls.*',
     },
     {
       case: 'a document without a size',
       assignment: buildAssignmentWithEntry({ ...specHandedEntry, document: { ...specDocument, sizeBytes: undefined } }),
-      field: '.document.sizeBytes',
+      field: 'entries.*.document.sizeBytes',
     },
     {
       case: 'an entry without the functions its answer takes on trust',
       assignment: buildAssignmentWithEntry({ ...specHandedEntry, assumed: undefined }),
-      field: '.assumed',
+      field: 'entries.*.assumed',
     },
     {
-      case: 'an entry under a malformed package name',
-      assignment: { ...specAssignment, entries: { '../strings': specHandedEntry } },
-      field: 'entries.',
+      case: 'a version that is none of a package below',
+      assignment: { ...specAssignment, run: { ...specRun, dependencies: { [stringsName]: 2 } } },
+      field: 'run.dependencies.*',
     },
-  ])('refuses $case, and names the field without an address', (testCase) =>
+    {
+      case: 'an entry under an address in place of a package name',
+      assignment: { ...specAssignment, entries: { [specDocument.url]: specHandedEntry } },
+      field: 'entries.*',
+    },
+  ])('refuses $case, and names the field without an address or a package', (testCase) =>
   {
     const parsed = parseDocument(testCase.assignment);
 
-    expect(parsed).toEqual({ success: false, error: expect.stringContaining(testCase.field) as unknown });
+    expect(parsed).toEqual({ success: false, error: expect.stringContaining(`${testCase.field}: `) as unknown });
     expect(JSON.stringify(parsed)).not.toContain(SIGNATURE);
     expect(JSON.stringify(parsed)).not.toContain('files.example.com');
+    expect(JSON.stringify(parsed)).not.toContain(stringsName);
   });
 
   it('takes entries up to their count', () =>
