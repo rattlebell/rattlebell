@@ -236,27 +236,43 @@ type SpecPackageSetUp = SpecPublishedContent & {
   env?: Record<string, string>;
 };
 
-// The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
-export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promise<SpecPublishedPackage> =>
+// A real, empty home for program commands, including those that need no registry.
+export const createSpecProgramHome = async (): Promise<{
+  programsFolderPath: string;
+  options: Pick<CommandContext, 'cwd' | 'programs' | 'approvals' | 'keptPrograms' | 'commandFolderPath'>;
+}> =>
 {
-  const registry = await startSpecRegistry(answerPublishedContent(params));
   const homeFolderPath = await createTemporaryFolder();
   const programsFolderPath = join(homeFolderPath, PROGRAMS_FOLDER_NAME);
   const workingFolderPath = join(homeFolderPath, 'work');
-  const reportedEvents: CommandEvent[] = [];
 
   await mkdir(workingFolderPath);
 
   return {
-    context: buildSpecCommandContextFromFetch({
+    programsFolderPath: programsFolderPath,
+    options: {
       cwd: workingFolderPath,
-      env: params.env ?? {},
-      registryUrl: registry.url,
-      fetch: fetch,
       programs: createProgramStore(programsFolderPath),
       approvals: createProgramApprovals(join(homeFolderPath, PROGRAM_APPROVALS_FILE_NAME)),
       keptPrograms: createKeptPrograms(join(homeFolderPath, KEPT_PROGRAMS_FOLDER_NAME)),
       commandFolderPath: join(homeFolderPath, 'bin'),
+    },
+  };
+};
+
+// The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
+export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promise<SpecPublishedPackage> =>
+{
+  const registry = await startSpecRegistry(answerPublishedContent(params));
+  const home = await createSpecProgramHome();
+  const reportedEvents: CommandEvent[] = [];
+
+  return {
+    context: buildSpecCommandContextFromFetch({
+      ...home.options,
+      env: params.env ?? {},
+      registryUrl: registry.url,
+      fetch: fetch,
       host: params.host,
       token: params.token ?? null,
       report: (event) =>
@@ -266,7 +282,7 @@ export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promi
     }),
     registry: registry,
     reportedEvents: reportedEvents,
-    programsFolderPath: programsFolderPath,
+    programsFolderPath: home.programsFolderPath,
     republish: (content) =>
     {
       registry.publish(answerPublishedContent(content));
