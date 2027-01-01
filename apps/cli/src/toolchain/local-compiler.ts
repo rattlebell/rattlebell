@@ -21,11 +21,13 @@ import { ABSENT_SYSTEM_CODES, attemptFileSystemCall, attemptFileSystemCallTolera
 // library as sources, where the one of x86-64 Linux reads compiled interfaces.
 const COMPILER_PATH = 'rattle';
 const VERSION_PATH = 'VERSION';
+// The roots of the seven crates the Mac driver builds, including the ones std depends on.
+const libraryCrates = ['core', 'os', 'global', 'access', 'alloc', 'heap', 'std'];
 const packageFilePaths = [
   COMPILER_PATH,
   'cargo-rattle',
   'libantt_facade.dylib',
-  'library/std/src/lib.rt',
+  ...libraryCrates.map((name) => `library/${name}/src/lib.rt`),
   VERSION_PATH,
 ];
 

@@ -261,6 +261,12 @@ describe('bell doctor --target', () =>
   it.each([
     { missing: 'cargo-rattle' },
     { missing: 'VERSION' },
+    { missing: 'library/core/src/lib.rt' },
+    { missing: 'library/os/src/lib.rt' },
+    { missing: 'library/global/src/lib.rt' },
+    { missing: 'library/access/src/lib.rt' },
+    { missing: 'library/alloc/src/lib.rt' },
+    { missing: 'library/heap/src/lib.rt' },
     { missing: 'library/std/src/lib.rt' },
   ])('reports missing $missing separately from the native host', async ({ missing }) =>
   {
