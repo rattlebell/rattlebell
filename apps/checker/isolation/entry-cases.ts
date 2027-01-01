@@ -118,16 +118,17 @@ const holdAddressesHidden = async (user: CheckerUser): Promise<void> =>
   {
     // No name holds its part, since the arguments of the search hold the names.
     const namedParts = specAddressParts.map((part, i) => [`part ${i} of an address`, part] as const);
-    const foundPaths = await findTextPaths(userOfCheck, {
+    const { 'the job': jobPaths, ...otherPaths } = await findTextPaths(userOfCheck, {
       ...Object.fromEntries(namedParts),
       // The controls, a file of root in the home and the environment of a process.
       'the job': `{"rootName":"${parserName}"`,
       'the environment': `\0USER=${user.name}\0`,
     });
 
-    assert.deepEqual(foundPaths, {
+    // The fake program keeps copies of the job outside the home.
+    assert.ok(jobPaths?.includes(buildCheckerHomePaths(userOfCheck.home).jobFilePath));
+    assert.deepEqual(otherPaths, {
       ...Object.fromEntries(namedParts.map(([name]) => [name, []])),
-      'the job': [buildCheckerHomePaths(userOfCheck.home).jobFilePath],
       'the environment': ['/proc/self/environ'],
     });
   });
