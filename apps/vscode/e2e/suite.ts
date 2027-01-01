@@ -93,6 +93,7 @@ export type SuiteReport = {
   mutationAfterProof: SuiteProblem[];
   mutationAfterEdit: SuiteProblem[];
   mutationAfterFile: SuiteProblem[];
+  mutationAfterRejection: SuiteProblem[];
   lintProblems: SuiteProblem[];
   afterLintEdit: SuiteProblem[];
   afterLintError: SuiteProblem[];
@@ -404,6 +405,10 @@ const fillReport = async (report: SuiteReport): Promise<void> =>
       await source.save();
       await commands.executeCommand('rattlebell.mutateFile');
       report.mutationAfterFile = listProblems('bell mutate');
+      const other = await workspace.openTextDocument(Uri.joinPath(folder.uri, 'crates/codec/src/other.rt'));
+      await window.showTextDocument(other);
+      await commands.executeCommand('rattlebell.mutateFile');
+      report.mutationAfterRejection = listProblems('bell mutate');
       await commands.executeCommand('rattlebell.lintProjects');
       report.afterLintError = listProblems('bell lint');
       await commands.executeCommand('rattlebell.lintProjects');
@@ -539,6 +544,7 @@ export const run = async (): Promise<void> =>
     mutationAfterProof: [],
     mutationAfterEdit: [],
     mutationAfterFile: [],
+    mutationAfterRejection: [],
     lintProblems: [],
     afterLintEdit: [],
     afterLintError: [],

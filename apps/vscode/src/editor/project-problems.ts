@@ -152,6 +152,14 @@ const readProjects = async (
         break;
       }
 
+      // Compiling one file can also reject a sibling. Keep its earlier diagnostics and show the error in Output.
+      if (source !== null && problem.place !== null && problem.place.path !== source.path)
+      {
+        report.notes.push(`${toOneLine(problem.place.path)}:${problem.place.line} • ${problem.message}`);
+
+        continue;
+      }
+
       await addProblem(report, folder, command, problem, readLocation);
     }
   }

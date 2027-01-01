@@ -75,6 +75,13 @@ describe('callBellMutate', () =>
     await expect(callBellMutate({ ...await prepare(), filePath: 'src/other.rt' })).rejects.toThrow('src/other.rt');
   });
 
+  it('names the selected file scope when the command answers with a preview', async () =>
+  {
+    const params = await prepare({ listed: true, availableCount: 1, mutants: [change] });
+
+    await expect(callBellMutate({ ...params, filePath: change.place.path })).rejects.toThrow('the selected file');
+  });
+
   it('recognises the real project behind a linked folder', async () =>
   {
     const params = await prepare();

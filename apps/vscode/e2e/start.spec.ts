@@ -432,6 +432,20 @@ const buildMutationAnswers = (recordFolder: string, firstPath: string, secondPat
     place: { path: 'src/lib.rt', line: 2, column: 1 },
     outcome: { state: 'undecided', message: 'the try timed out' },
   };
+  const other = { path: 'crates/codec/src/other.rt', line: 1, column: 1 };
+  const rejection = {
+    code: 'build-failed',
+    message: 'The compiler rejected two sources.',
+    fix: 'Run bell build.',
+    rejectedSources: {
+      projectFolder: firstPath,
+      projectName: 'app',
+      errors: [
+        { crateName: 'app', message: 'Unknown value.', place: other },
+        { crateName: 'app', message: 'Missing call.', place: change.place },
+      ],
+    },
+  };
   const answer = (projectFolder: string, mutants: unknown[]) =>
   {
     return JSON.stringify({
@@ -450,6 +464,10 @@ const buildMutationAnswers = (recordFolder: string, firstPath: string, secondPat
 
   return `if [ "$1" = mutate ]; then
   printf '%s|%s\\n' "$PWD" "$*" >> '${recordFolder}/mutation.txt'
+  if [ "$7" = '${other.path}' ]; then
+    echo '${JSON.stringify({ ok: false, error: rejection })}'
+    exit 1
+  fi
   if [ "$PWD" = '${firstPath}' ]; then
     echo '${answer(firstPath, [caught, change])}'
   else
@@ -535,6 +553,7 @@ esac
   await writeFile(join(workspacePath, 'rattlebell.json'), manifestText);
   await mkdir(join(workspacePath, 'crates/codec/src'), { recursive: true });
   await writeFile(join(workspacePath, 'crates/codec/src/lib.rt'), 'pub fn one() -> u8\n    ensures {\n    ⊤ } { 1 }\n');
+  await writeFile(join(workspacePath, 'crates/codec/src/other.rt'), 'fn other() {}\n');
   await mkdir(join(secondProjectPath, '.vscode'), { recursive: true });
   await writeFile(
     join(secondProjectPath, 'rattlebell.json'),
@@ -835,7 +854,8 @@ ${run.secondProjectPath}|prove ${proofArgs}
   const mutation = `mutate --json --offline --registry ${run.registry.url}`;
   expect(run.mutationRecord).toBe(
     `${run.workspacePath}|${mutation}\n${run.secondProjectPath}|${mutation}\n`
-      + `${run.workspacePath}|${mutation} -- crates/codec/src/lib.rt\n`,
+      + `${run.workspacePath}|${mutation} -- crates/codec/src/lib.rt\n`
+      + `${run.workspacePath}|${mutation} -- crates/codec/src/other.rt\n`,
   );
   const undecided = {
     file: join(run.secondProjectPath, 'src/lib.rt'),
@@ -859,6 +879,15 @@ ${run.secondProjectPath}|prove ${proofArgs}
   expect(run.report.mutationAfterEdit).toEqual([undecided]);
   // The run on one file brings back its finding and keeps the one of the other project.
   expect(run.report.mutationAfterFile).toEqual(run.report.mutationProblems);
+  // A compiler error in a sibling must leave the finding of its earlier run in place too.
+  expect(run.report.mutationAfterRejection).toEqual([{
+    file: join(run.workspacePath, 'crates/codec/src/other.rt'),
+    severity: 0,
+    code: 'source-rejected',
+    line: 0,
+    column: 0,
+    message: 'Unknown value.',
+  }, ...run.report.mutationProblems]);
   expect(run.report.projectTasks).toEqual([0, 1].flatMap((folder) => [
     { folder: folder, name: 'bell build', group: 'build' },
     ...(folder === 1

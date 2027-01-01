@@ -33,7 +33,9 @@ export const callBellMutate = async ({ filePath, ...params }: MutateCall): Promi
     || result.sarifFile !== undefined
   )
   {
-    throw new Error('Expected a mutation run on the whole project with no extra options.');
+    const scope = filePath === null ? 'the whole project' : 'the selected file';
+
+    throw new Error(`Expected a mutation run on ${scope} with no extra options.`);
   }
 
   if (filePath !== null && result.mutants.some((mutant) => mutant.place.path !== filePath))
