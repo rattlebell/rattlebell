@@ -3,12 +3,18 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import type { FakeRegistry } from '@rattlebell/contract/client.fixtures';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { skipWithoutPosixShell } from '@rattlebell/child-process/program.fixtures';
+import { buildBytesAnswer, buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { buildSpecProgramCheck } from '@rattlebell/contract/package-document.fixtures';
+import {
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+  buildSpecProgramCheck,
+} from '@rattlebell/contract/package-document.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
@@ -20,7 +26,13 @@ import type { SpecProgramFile, SpecPublishedPackage } from './published-programs
 import { addGlobalCommand } from '../commands/add-global.ts';
 import { updateGlobalCommand } from '../commands/update-global.ts';
 import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
-import { buildSpecProgramFile } from './published-programs.ts';
+import { buildSpecCommandContextFromFetch } from './command-context.ts';
+import {
+  buildSpecProgramFile,
+  createSpecProgramHome,
+  SPEC_DOCUMENT_PATH,
+  SPEC_PACKAGE_VERSION,
+} from './published-programs.ts';
 
 // A program that says its name and its version, at a path of its version alone.
 export const buildSpecVersionFile = (name: string, version: string): SpecProgramFile =>
@@ -36,6 +48,39 @@ export const buildSpecProgramPlatform = (
 ): ReturnType<typeof buildSpecProgramCheck>[] =>
 {
   return [buildSpecProgramCheck([{ dependencies: {}, programs: files.map((file) => file.program) }])];
+};
+
+// A real home and an in-memory registry for specs of local commands and links.
+export const setUpSpecProgramFiles = async (files: SpecProgramFile[]): Promise<{
+  context: CommandContext;
+  programsFolderPath: string;
+  registry: FakeRegistry;
+}> =>
+{
+  const home = await createSpecProgramHome();
+  const registry = createFakeRegistry();
+  const document = buildSpecPackageDocumentFromVersions({
+    name: SPEC_PACKAGE_VERSION.name,
+    versions: [buildSpecPackageVersion({ ...SPEC_PACKAGE_VERSION, platform: buildSpecProgramPlatform(files) })],
+  });
+
+  registry.answerRoute(`GET ${SPEC_DOCUMENT_PATH}`, [buildJsonAnswer(200, document)]);
+
+  for (const file of files)
+  {
+    registry.answerRoute(`GET ${file.program.path}`, [buildBytesAnswer(200, file.bytes)]);
+  }
+
+  return {
+    context: buildSpecCommandContextFromFetch({
+      ...home.options,
+      env: {},
+      fetch: registry.fetch,
+      report: () => undefined,
+    }),
+    programsFolderPath: home.programsFolderPath,
+    registry: registry,
+  };
 };
 
 export const addSpecPrograms = async (params: {

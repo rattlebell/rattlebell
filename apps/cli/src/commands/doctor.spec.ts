@@ -5,7 +5,6 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import type { CommandContext } from '../command.ts';
-import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 import type { DoctorResult } from './doctor.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -26,9 +25,10 @@ import {
   buildSpecVersionFile,
   getSpecCommandPath,
   getSpecRecordPath,
+  setUpSpecProgramFiles,
 } from '../testing/kept-programs.ts';
 import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
-import { createSpecProgramHome, setUpSpecPublishedPackage } from '../testing/published-programs.ts';
+import { createSpecProgramHome } from '../testing/published-programs.ts';
 import { buildDoctorCommand } from './doctor.ts';
 
 const MACOS_15_RELEASE = '24.0.0';
@@ -67,13 +67,19 @@ const withPath = (context: CommandContext, ...folderPaths: string[]): CommandCon
 };
 
 // @acme/http with its two programs, kept in a folder the PATH holds.
-const setUpKeptPrograms = async (): Promise<SpecPublishedPackage> =>
+const setUpKeptPrograms = async (): Promise<{ context: CommandContext; programsFolderPath: string; }> =>
 {
-  const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
+  const { context, programsFolderPath, registry } = await setUpSpecProgramFiles([httpFile, migrateFile]);
 
-  getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+  getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+  registry.reset();
 
-  return { ...published, context: withPath(published.context, published.context.commandFolderPath) };
+  onTestFinished(() =>
+  {
+    expect(registry.requests).toEqual([]);
+  });
+
+  return { context: withPath(context, context.commandFolderPath), programsFolderPath: programsFolderPath };
 };
 
 const setUpHost = async (host: Partial<CommandContext['host']>, pathFolder: string): Promise<CommandContext> =>
@@ -93,9 +99,8 @@ describe('bell doctor', () =>
 {
   it.skipIf(process.platform === 'win32')('finds executable links, asks no registry, and writes nothing', async () =>
   {
-    const { context, registry, programsFolderPath } = await setUpKeptPrograms();
+    const { context, programsFolderPath } = await setUpKeptPrograms();
     const homeFolderPath = dirname(programsFolderPath);
-    const requestCount = registry.requests.length;
     const entriesBefore = await readdir(homeFolderPath, { recursive: true });
     const { result, exitStatus, plain } = await examine(context);
 
@@ -117,7 +122,6 @@ describe('bell doctor', () =>
       'bell 0.4.0 on linux/x64\nThis machine runs the Rattle compiler\nThis machine runs published programs\n'
         + 'Your PATH finds 2 kept commands, each with its whole file\n',
     );
-    expect(registry.requests).toHaveLength(requestCount);
     expect(await readdir(homeFolderPath, { recursive: true })).toEqual(entriesBefore);
   });
 
@@ -475,14 +479,14 @@ describe('the kept programs in bell doctor', () =>
 {
   it.skipIf(process.platform === 'win32')('shows a package as bell ls -g does, where a link is gone', async () =>
   {
-    const { context, registry } = await setUpKeptPrograms();
+    const { context } = await setUpKeptPrograms();
 
     await rm(getSpecCommandPath(context, 'http'));
 
     const { result, plain } = await examine(context);
 
     expect(result.keptPrograms).toMatchObject({ state: 'problem', pathFaults: [], unrecordedLinks: [] });
-    expect(plain).toContain(`\`bell update -g --registry ${registry.url} @acme/http\` brings the commands back`);
+    expect(plain).toContain(`\`bell update -g --registry ${context.registryUrl} @acme/http\` brings the commands back`);
   });
 
   it('names a folder the PATH lacks once, with the line that adds it', async () =>
@@ -512,6 +516,27 @@ describe('the kept programs in bell doctor', () =>
     });
     expect(plain).toContain(`http starts ${join(otherFolderPath, 'http')}, not the kept`);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'passes over a command only its group can execute and reports the same fault on a kept file',
+    async () =>
+    {
+      const { context } = await setUpKeptPrograms();
+      const other = join(context.cwd, 'http');
+      await writeFile(other, '#!/bin/sh\n');
+      await chmod(other, 0o654);
+      const path = withPath(context, context.cwd, context.commandFolderPath);
+
+      expect((await examine(path)).result.keptPrograms).toMatchObject({ state: 'ok', pathFaults: [] });
+
+      const commandPath = getSpecCommandPath(context, 'http');
+      await chmod(await readlink(commandPath), 0o654);
+
+      expect((await examine(path)).result.keptPrograms).toMatchObject({
+        pathFaults: [{ kind: 'not-executable', name: 'http', path: commandPath }],
+      });
+    },
+  );
 
   it.skipIf(process.platform === 'win32')('takes a linked folder on the PATH for the one it leads to', async () =>
   {
