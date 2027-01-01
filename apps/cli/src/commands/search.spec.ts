@@ -9,7 +9,7 @@ import { toKeyword } from '@rattlebell/contract/keywords';
 import { membersRoutes } from '@rattlebell/contract/routes/members';
 import { packageListingSchema } from '@rattlebell/contract/routes/packages';
 
-import type { SearchResult } from './search.ts';
+import type { SearchResult, SearchSort } from './search.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -314,7 +314,7 @@ describe('bell search', () =>
     }
   });
 
-  it.each<{ ranking: NonNullable<SearchResult['ranking']>; column: string; }>([
+  it.each<{ ranking: SearchSort; column: string; }>([
     { ranking: 'score', column: 'Score' },
     { ranking: 'likes', column: 'Likes' },
     { ranking: 'stars', column: 'Likes' },

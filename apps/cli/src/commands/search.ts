@@ -44,7 +44,7 @@ type SearchListing =
 // Without bells, the name between stars and likes, which no release of bell took.
 const searchSortSchema = packageSortSchema.exclude(['bells']);
 
-type SearchSort = z.infer<typeof searchSortSchema>;
+export type SearchSort = z.infer<typeof searchSortSchema>;
 
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
