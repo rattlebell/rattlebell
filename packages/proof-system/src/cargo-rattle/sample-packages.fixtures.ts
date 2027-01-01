@@ -71,6 +71,11 @@ const GREETING_TEXT = `pub fn greeting_volume() -> u8
 
 export const greetingPackage = buildGreetingPackage(GREETING_TEXT);
 
+export const buildGreetingPackageWith = (addedText: string): SamplePackage =>
+{
+  return buildGreetingPackage(`${GREETING_TEXT}\n${addedText}`);
+};
+
 // The proofs do not support the associated type of its trait yet.
 export const greetingLenderPackage = buildGreetingPackage(`pub trait Lender {
     type Lent<'a, T> where Self: 'a, T: 'a;
@@ -237,16 +242,16 @@ fn fails_below() {
   },
 );
 
-// A function of another language that nothing calls, so a proof takes it on trust.
-const buildForeignDeclaration = (functionName: string): string =>
+// Functions of another language that nothing calls, so a proof takes them on trust.
+export const buildForeignBlock = (functionNames: string[]): string =>
 {
   return `unsafe extern "C" {
-    pub fn ${functionName}() -> i32;
+${functionNames.map((functionName) => `    pub fn ${functionName}() -> i32;`).join('\n')}
 }
 `;
 };
 
-export const shoutWithForeignFunctionPackage = buildShoutPackageWith(buildForeignDeclaration('getpid'));
+export const shoutWithForeignFunctionPackage = buildShoutPackageWith(buildForeignBlock(['getpid']));
 
 // Each of its crates declares a function of another language: the library, tone below it, spare, which no package above
 // reaches, and the program serve.
@@ -260,7 +265,7 @@ pub fn greeting_volume() -> u8
     tone::base_volume()
 }
 
-${buildForeignDeclaration('getppid')}`),
+${buildForeignBlock(['getppid'])}`),
     {
       tone: `pub fn base_volume() -> u8
     ensures { result ≡ 1 }
@@ -268,17 +273,16 @@ ${buildForeignDeclaration('getppid')}`),
     1
 }
 
-${buildForeignDeclaration('getuid')}`,
-      spare: buildForeignDeclaration('geteuid'),
+${buildForeignBlock(['getuid'])}`,
+      spare: buildForeignBlock(['geteuid']),
     },
   ),
-  { serve: `fn main() {}\n\n${buildForeignDeclaration('getgid')}` },
+  { serve: `fn main() {}\n\n${buildForeignBlock(['getgid'])}` },
 );
 
 // A macro writes its function of another language, which the compiler sees and a scan of the source does not, so the tool
 // says that its list may lack some.
-export const greetingWithMacroForeignFunctionPackage = buildGreetingPackage(`${GREETING_TEXT}
-macro_rules! declare {
+export const greetingWithMacroForeignFunctionPackage = buildGreetingPackageWith(`macro_rules! declare {
     ($name:ident) => {
         unsafe extern "C" {
             pub fn $name() -> i32;

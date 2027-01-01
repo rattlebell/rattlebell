@@ -154,10 +154,8 @@ describe('buildTakeOrders', () =>
       },
       builtCratesFolderPath: '/in/work/built',
       crates: {
-        acme__base: {
-          files: { 'acme__base.rti': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' },
-        },
-        acme__base___table: { files: {} },
+        acme__base: { 'acme__base.rti': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' },
+        acme__base___table: {},
       },
     });
   });

@@ -107,17 +107,12 @@ export const findBuiltFolderFault = (
 
 export const TAKE_ORDERS_FILE_NAME = 'orders.json';
 
-type TakeOrder = {
-  // The SHA-256 of each unpacked file by its name.
-  files: Record<string, string>;
-};
-
 // As take-crates.py reads them, with each path as the tool names it and each SHA-256 in hex.
 export type TakeOrders = {
   tool: { path: ToolPath; sha256: string; };
   builtCratesFolderPath: ToolPath;
-  // By the name of the crate.
-  crates: Record<string, TakeOrder>;
+  // By the name of the crate, the SHA-256 of each unpacked file by its name.
+  crates: Record<string, Record<string, string>>;
 };
 
 // For built crates without a fault of findNamedCrateFault.
@@ -127,14 +122,14 @@ export const buildTakeOrders = (params: {
   builtCrates: BuiltCrate[];
 }): TakeOrders =>
 {
-  const crates = params.builtCrates.map((builtCrate): [string, TakeOrder] =>
+  const crates = params.builtCrates.map((builtCrate): [string, Record<string, string>] =>
   {
     const files = Object.entries(builtCrate.files).map(([fileName, file]): [string, string] =>
     {
       return [fileName, integrityToHexDigest(file.integrity)];
     });
 
-    return [builtCrate.name, { files: Object.fromEntries(files) }];
+    return [builtCrate.name, Object.fromEntries(files)];
   });
 
   return {

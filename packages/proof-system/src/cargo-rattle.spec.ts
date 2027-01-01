@@ -408,7 +408,7 @@ describe('proveProject with built crates', () =>
     expect(JSON.parse(ordersText)).toMatchObject({
       tool: { path: '/in/toolchain/cargo_rattle.py' },
       builtCratesFolderPath: '/in/work/built',
-      crates: { acme__greeting: { files: { 'acme__greeting.rti': expect.any(String) as unknown } } },
+      crates: { acme__greeting: { 'acme__greeting.rti': expect.any(String) as unknown } },
     });
   });
 

@@ -5,7 +5,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SavedPrefix } from '../lib/partial-download.ts';
 import type { ArchiveSource } from '../lib/unpacked-archive-store.ts';
 
-import { toServedFileBody } from '@rattlebell/archive/served-file-stream';
+import { hasStoredBytes, toServedFileBody } from '@rattlebell/archive/served-file-stream';
 
 import { discardPrefix, openSavedPrefix, savePrefix } from '../lib/partial-download.ts';
 
@@ -52,7 +52,7 @@ const fetchPart = async (download: Download, offset?: number): Promise<BellResul
   if (
     status === 206
     && headers.get('content-range')?.toLowerCase() === range
-    && (headers.get('content-encoding') ?? 'identity').toLowerCase() === 'identity'
+    && hasStoredBytes(answer.value)
   )
   {
     return { success: true, value: { body: body.value, skipBytes: 0 } };

@@ -15,7 +15,8 @@ import {
   addFiles,
   appName,
   appPackage,
-  buildGreetingPackage,
+  buildForeignBlock,
+  buildGreetingPackageWith,
   buildShoutPackageWith,
   greetingName,
   greetingWithForeignFunctionsPackage,
@@ -29,25 +30,6 @@ const SAMPLE_PROOFS_TIMEOUT_MS = 15 * 60 * 1000;
 const listFunctionNames = (stem: string, count: number): string[] =>
 {
   return Array.from({ length: count }, (_, index) => `${stem}_${index.toString().padStart(2, '0')}`);
-};
-
-const buildForeignBlock = (functionNames: string[]): string =>
-{
-  return `unsafe extern "C" {
-${functionNames.map((name) => `    pub fn ${name}() -> i32;`).join('\n')}
-}
-`;
-};
-
-const buildGreetingPackageWith = (addedText: string): SamplePackage =>
-{
-  return buildGreetingPackage(`pub fn greeting_volume() -> u8
-    ensures { result ≡ 1 }
-{
-    1
-}
-
-${addedText}`);
 };
 
 const greetingFunctionNames = listFunctionNames('read', 30);

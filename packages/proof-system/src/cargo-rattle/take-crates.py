@@ -36,11 +36,11 @@ def load_tool(path, sha256):
 
 # Leaves the files where the steps of the crate would have, and tells the tool that a step made them. So the tool hashes
 # them, and compares that hash again at the end of the run.
-def take_crate(tool, proof, item, built_crates_folder_path, order):
+def take_crate(tool, proof, item, built_crates_folder_path, file_hashes):
     name = item['crate'].name
     crate_folder_path = item['pc'].folder
 
-    for file_name, sha256 in order['files'].items():
+    for file_name, sha256 in file_hashes.items():
         file_path = crate_folder_path / file_name
 
         os.replace(os.path.join(built_crates_folder_path, name, file_name), file_path)
@@ -63,12 +63,12 @@ def replace_prove_crate(tool, orders):
     prove_crate = tool.Prove.prove_crate
 
     def take_or_prove_crate(proof, item):
-        order = orders['crates'].get(item['crate'].name)
+        file_hashes = orders['crates'].get(item['crate'].name)
 
-        if order is None:
+        if file_hashes is None:
             prove_crate(proof, item)
         else:
-            take_crate(tool, proof, item, orders['builtCratesFolderPath'], order)
+            take_crate(tool, proof, item, orders['builtCratesFolderPath'], file_hashes)
 
     tool.Prove.prove_crate = take_or_prove_crate
 

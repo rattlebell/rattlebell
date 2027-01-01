@@ -8,6 +8,12 @@ type ServedFile = {
   fileText: string;
 };
 
+// fetch decodes the body of an encoded answer, so its bytes have another hash than those of the file as it is stored.
+export const hasStoredBytes = (answer: Response): boolean =>
+{
+  return (answer.headers.get('content-encoding') ?? 'identity').toLowerCase() === 'identity';
+};
+
 // Keep a refusal from the registry and name the file if the answer came without a body.
 export const toServedFileBody = (params: ServedFile): BellResult<ReadableStream<Uint8Array>> =>
 {

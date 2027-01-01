@@ -6,7 +6,20 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Readable } from 'node:stream';
 
-import { toServedFileStream } from './served-file-stream.ts';
+import { hasStoredBytes, toServedFileStream } from './served-file-stream.ts';
+
+describe('hasStoredBytes', () =>
+{
+  it.each([
+    { title: 'holds for an answer that names no encoding', headers: {}, expected: true },
+    { title: 'holds for identity', headers: { 'content-encoding': 'identity' }, expected: true },
+    { title: 'holds for identity in other letter case', headers: { 'content-encoding': 'Identity' }, expected: true },
+    { title: 'fails for gzip', headers: { 'content-encoding': 'gzip' }, expected: false },
+  ])('$title', ({ headers, expected }) =>
+  {
+    expect(hasStoredBytes(new Response('file bytes', { headers: headers }))).toBe(expected);
+  });
+});
 
 const streamResponse = (response: Response): BellResult<Readable> =>
 {

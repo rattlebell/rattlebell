@@ -1,7 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Readable } from 'node:stream';
 
-import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
+import { hasStoredBytes, toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
 import { fetchServedFile } from '@rattlebell/contract/client';
 
@@ -29,11 +29,6 @@ const hideFetchFaults = (fetchFile: typeof fetch): typeof fetch =>
   {
     return fetchFile(input, init).catch(() => Promise.reject(new Error('the download got no answer')));
   };
-};
-
-const hasStoredBytes = (answer: Response): boolean =>
-{
-  return (answer.headers.get('content-encoding') ?? 'identity').toLowerCase() === 'identity';
 };
 
 // Its failure names no part of the address: the query opens the file, and the path says where it lies.
