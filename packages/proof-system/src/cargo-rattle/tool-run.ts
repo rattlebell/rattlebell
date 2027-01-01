@@ -47,8 +47,8 @@ export type ToolHost = {
   pathVariable: string;
   // Where the tool finds the folders of a run; null where it finds each at its path of this machine.
   containerFolders: ContainerFolders | null;
-  // The program take-crates.py beside this file, where the tool can read it; null where every proof makes each crate
-  // itself.
+  // The program take-crates.py beside this file, where the tool can read it; null where no proof is handed a built crate,
+  // since one that is ends with an error then.
   crateTakerPath: string | null;
   startTool: StartTool;
 };
