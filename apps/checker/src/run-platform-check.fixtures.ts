@@ -10,6 +10,7 @@ import type {
   SpecHandedEntry,
   SpecSignedFiles,
 } from './artifact-entry/handed-entries.fixtures.ts';
+import type { CheckEntryPlans } from './artifact-entry/plan-check-entry.ts';
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog, CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
@@ -27,15 +28,14 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { artifactEntryInputsSchema, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { CHECK_ASSIGNMENT_FORMAT_VERSION } from '@rattlebell/contract/check-assignment';
 import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { getCompilerArchives, getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
+import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
 import {
@@ -44,6 +44,7 @@ import {
   createSpecFileHost,
   specAddressParts,
 } from './artifact-entry/handed-entries.fixtures.ts';
+import { planCheckEntries } from './artifact-entry/plan-check-entry.ts';
 import { createCheckLog } from './check/command.ts';
 import {
   acceptedAnswer,
@@ -59,18 +60,18 @@ import { createSpecObjectStorage } from './platform-check-storage.fixtures.ts';
 import { buildSpecArtifactTexts, saveSpecArtifacts } from './proof-folder.fixtures.ts';
 import { buildProofFolderPath, parseCrateList, proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
-import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
+import { getSpecToolchain, listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
 
 export const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
 export const compilerKey = formatCompilerKey(checkIdentity.compiler);
+const specBellVersion = versionSchema.parse('0.9.0');
 
 // The commands this program starts itself again with, each with a folder of its own below that of the fake program.
 type SpecCommandName = 'list-crates' | 'prove';
 
-// Stands for this program under one of its commands: in the folder of the command, it keeps its ids, its env, its stdin,
-// its arguments, and the names in its temporary folder. What the spec left for it there, it puts in its place: the line
-// on stderr, the files of the work folder and of the temporary folder, and the output. It exits with the code the spec
-// left, or waits for its timeout where that is null.
+// Stands for this program under one of its commands: in the folder of the command, it keeps what it got, with the job as
+// it stood by then. What the spec left for it there, it puts in its place, and it exits with the code the spec left, or
+// waits for its timeout where that is null.
 const FAKE_PROGRAM_SCRIPT = `command_folder="$1/$2"
 shift
 id -u > "$command_folder/uid"
@@ -78,6 +79,7 @@ id -g > "$command_folder/gid"
 env > "$command_folder/env"
 cat > "$command_folder/stdin"
 printf '%s\\n' "$@" > "$command_folder/arguments"
+cat "$2" > "$command_folder/job"
 ls -A "$TMPDIR" > "$command_folder/temporary-names"
 cat "$command_folder/stderr" >&2
 cp -R "$command_folder/work/." "$HOME/work"
@@ -114,7 +116,7 @@ type UserIds = Pick<CheckerUser, 'uid' | 'gid'>;
 type SpecConfinedCommand = UserIds & {
   argumentsText: string;
   stdinText: string;
-  // The file its arguments name, and what the schema read from it.
+  // The file its arguments name, as it stood when the command started, and what the schema read from it.
   jobText: string;
   job: ProverJob;
   // Its environment as env prints it, and the names of the variables in it.
@@ -254,7 +256,8 @@ const buildSpecEnvironment = (params: {
   readToken: string | null;
   timeoutSeconds: number;
   savesArtifacts: boolean;
-  hasAssignment: boolean;
+  // null for a check that is handed no assignment.
+  assignmentBytes: Buffer | null;
 }): CheckerEnvironment =>
 {
   const environment = parseCheckerEnvironment({
@@ -263,7 +266,10 @@ const buildSpecEnvironment = (params: {
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(params.timeoutSeconds),
     PLATFORM_CHECK_READ_TOKEN: params.readToken ?? undefined,
     PLATFORM_CHECK_SAVE_ARTIFACTS: params.savesArtifacts ? 'true' : undefined,
-    PLATFORM_CHECK_ASSIGNMENT_URL: params.hasAssignment ? specAssignmentUrl : undefined,
+    PLATFORM_CHECK_ASSIGNMENT_URL: params.assignmentBytes === null ? undefined : specAssignmentUrl,
+    PLATFORM_CHECK_ASSIGNMENT_INTEGRITY: params.assignmentBytes === null
+      ? undefined
+      : computeIntegrity(params.assignmentBytes),
   });
 
   if (!environment.success)
@@ -404,11 +410,10 @@ const loadConfinedCommand = async (
 
   const folderPath = getCommandFolderPath(programFolderPath, commandName);
   const argumentsText = await readFile(join(folderPath, 'arguments'), 'utf8');
-  const [firstArgument, jobFilePath] = argumentsText.split('\n');
 
-  assert.equal(firstArgument, commandName);
+  assert.equal(argumentsText.split('\n')[0], commandName);
 
-  const jobText = await readFile(jobFilePath ?? '', 'utf8');
+  const jobText = await readFile(join(folderPath, 'job'), 'utf8');
   const job = proverJobSchema.parse(JSON.parse(jobText));
   const environmentText = await readFile(join(folderPath, 'env'), 'utf8');
 
@@ -458,31 +463,22 @@ export const listFactsOf = (run: SpecCheckEnd, event: CheckerLogEvent): CheckerL
 };
 
 // As the runner plans them, so a handed entry fits unless a spec changes it.
-const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: string): ArtifactEntryPlan[] =>
+const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: string): CheckEntryPlans =>
 {
   const crateList = parseCrateList(crateListLine);
 
   assert.ok(crateList.success);
 
-  const plans = planArtifactEntries({
+  const plans = planCheckEntries({
+    crateList: crateList.value,
+    versions: checkedPackages,
+    rootName: checkIdentity.name,
     compiler: checkIdentity.compiler,
-    provenance: artifactEntryInputsSchema.shape.provenance.parse({
-      ...getToolchainIntegrities(listedToolchain),
+    provenance: {
+      ...getSpecToolchain().integrities,
       proofSystem: cargoRattleIdentity,
-    }),
-    packages: crateList.value.packages.map((listed) =>
-    {
-      const checkedPackage = checkedPackages.find((entry) => entry.name === listed.name);
-
-      assert.ok(checkedPackage !== undefined);
-
-      return {
-        name: checkedPackage.name,
-        version: checkedPackage.version,
-        integrity: checkedPackage.integrity,
-        crates: listed.crates,
-      };
-    }),
+      bellVersion: specBellVersion,
+    },
   });
 
   assert.ok(plans.success);
@@ -505,7 +501,7 @@ const buildSpecAssignmentFiles = (params: {
   const entries: Record<string, unknown> = {};
   const files: SpecSignedFiles = new Map();
 
-  for (const plan of planSpecEntries(params.packages, params.crateListLine).slice(0, -1))
+  for (const plan of planSpecEntries(params.packages, params.crateListLine).below)
   {
     const built = buildSpecHandedEntry(plan);
     const entry = params.assignment.changeEntry === undefined ? built : params.assignment.changeEntry(built, plan);
@@ -548,7 +544,7 @@ const listCommandPlaces = (processText: string, command: SpecConfinedCommand | n
 };
 
 // What a process that reads the packages gets of the runner.
-export const listConfinedPlaces = (run: SpecCheckEnd): SpecPlace[] =>
+const listConfinedPlaces = (run: SpecCheckEnd): SpecPlace[] =>
 {
   return [
     ...listCommandPlaces('the crate list', run.crateList),
@@ -610,7 +606,7 @@ export const runSpecCheckAgainst = async (
   const output = {
     answer: params.answer ?? acceptedAnswer,
     programs: [],
-    builtCrateMismatch: null,
+    isBuiltCrateMismatch: false,
     ...params.outputFields,
   };
   const proverFolder = await createCommandFolder({
@@ -650,19 +646,22 @@ export const runSpecCheckAgainst = async (
     logEntries.push({ event: event, facts: facts });
   };
 
+  const signedFiles: SpecSignedFiles = params.assignment === undefined
+    ? new Map<string, Buffer>()
+    : buildSpecAssignmentFiles({
+      assignment: params.assignment,
+      packages: params.packages,
+      crateListLine: crateListLines[0] ?? '',
+    });
   const environment = buildSpecEnvironment({
     registryUrl: params.registryUrl,
     readToken: params.readToken,
     timeoutSeconds: params.timeoutSeconds ?? 3600,
     savesArtifacts: savesArtifacts,
-    hasAssignment: params.assignment !== undefined,
+    assignmentBytes: signedFiles.get(specAssignmentUrl) ?? null,
   });
   const fileHost = createSpecFileHost({
-    files: params.assignment === undefined ? new Map<string, Buffer>() : buildSpecAssignmentFiles({
-      assignment: params.assignment,
-      packages: params.packages,
-      crateListLine: crateListLines[0] ?? '',
-    }),
+    files: signedFiles,
     fetchOther: params.fetch,
     answerFile: params.assignment?.answerFile,
   });
@@ -686,7 +685,7 @@ export const runSpecCheckAgainst = async (
     pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
     programCommand: params.programCommand ?? ['/bin/sh', programPath, programFolder.path],
     toolchainsFolderPath: toolchainsFolder.path,
-    bellVersion: versionSchema.parse('0.9.0'),
+    bellVersion: specBellVersion,
     canTakeBuiltCrates: () => Promise.resolve(params.canTakeBuiltCrates ?? { success: true, value: true }),
     endCheckerProcesses: async (onStderrLine) =>
     {

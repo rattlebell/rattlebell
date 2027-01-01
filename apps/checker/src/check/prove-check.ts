@@ -2,8 +2,8 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 import type { CheckAssignment } from '@rattlebell/contract/check-assignment';
 import type { CheckRun } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
-import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
+import type { CheckEntryPlans } from '../artifact-entry/plan-check-entry.ts';
 import type { CheckerLogEvent } from '../checker/log.ts';
 import type { ConfinedRun, ConfinedRunFault, ProverReport } from '../prover-job.ts';
 import type { EntryPlanning, ListedCheck } from './listed-check.ts';
@@ -40,11 +40,11 @@ import { buildCheckCombination, listCheckedVersions } from './versions.ts';
 // null for a check without an assignment, which then asks the registry for its run.
 const loadCheckAssignment = async (check: ListedCheck): Promise<Result<CheckAssignment | null, string>> =>
 {
-  const { assignmentUrl } = check.run.environment;
+  const { assignment } = check.run.environment;
 
-  return assignmentUrl === null
+  return assignment === null
     ? { success: true, value: null }
-    : loadAssignment(bindFetchToSignal(check.run.fetch, check.signal), assignmentUrl);
+    : loadAssignment(bindFetchToSignal(check.run.fetch, check.signal), assignment);
 };
 
 const loadListedRun = async (check: ListedCheck): Promise<Result<CheckRun, string>> =>
@@ -127,12 +127,11 @@ const runConfined = async (params: {
   return { ...command, processesEnd: processesEnd };
 };
 
-type EntriesPlanning = Result<ArtifactEntryPlan[], ConfinedRunFault>;
+type EntriesPlanning = Result<CheckEntryPlans, ConfinedRunFault>;
 
 const noTimePlanning = { success: false as const, error: { kind: 'timed-out' as const, reason: NO_ENTRY_TIME_REASON } };
 
-// Of every package of the check, that under check last. The plans stand before the prover process starts, so nothing that
-// process writes reaches a key.
+// The plans stand before the prover process starts, so nothing that process writes reaches a key.
 const planEntries = async (params: {
   check: ListedCheck;
   versions: CheckedVersion[];
@@ -140,15 +139,13 @@ const planEntries = async (params: {
   timeout: ChildProcessTimeout | null;
 }): Promise<EntriesPlanning> =>
 {
-  const { check, timeout } = params;
-
-  if (timeout === null)
+  if (params.timeout === null)
   {
     return noTimePlanning;
   }
 
   const line = readCrateListLine(
-    await runConfined({ check: check, commandName: 'list-crates', timeout: timeout }),
+    await runConfined({ check: params.check, commandName: 'list-crates', timeout: params.timeout }),
   );
 
   if (!line.success && line.error.kind === 'processes-live-on')
@@ -157,7 +154,7 @@ const planEntries = async (params: {
   }
 
   // Whatever the end of the list was, so the proof has the room on the disk that the unpacked packages took.
-  const folders = await attemptEntry(() => createCheckerFoldersAnew(check.run.checkerUser));
+  const folders = await attemptEntry(() => createCheckerFoldersAnew(params.check.run.checkerUser));
 
   if (!folders.success)
   {
@@ -183,9 +180,9 @@ const planEntries = async (params: {
       ? planCheckEntries({
         crateList: crateList.value,
         versions: params.versions,
-        rootName: check.run.environment.name,
-        compiler: check.toolchain.compiler,
-        provenance: check.provenance,
+        rootName: params.check.run.environment.name,
+        compiler: params.check.toolchain.compiler,
+        provenance: params.check.provenance,
       })
       : crateList;
   });
@@ -193,21 +190,9 @@ const planEntries = async (params: {
   return plans.success ? plans : { success: false, error: { kind: 'failed', reason: plans.error } };
 };
 
-const pickLastPlan = (planning: EntriesPlanning): EntryPlanning =>
+const pickOwnPlan = (planning: EntriesPlanning): EntryPlanning =>
 {
-  if (!planning.success)
-  {
-    return planning;
-  }
-
-  const lastPlan = planning.value.at(-1);
-
-  if (lastPlan === undefined)
-  {
-    throw new Error('The plans of a check hold none of the version under check.');
-  }
-
-  return { success: true, value: lastPlan };
+  return planning.success ? { success: true, value: planning.value.own } : planning;
 };
 
 type CheckPlans = {
@@ -223,20 +208,19 @@ const planCheck = async (params: {
   hasHandedEntries: boolean;
 }): Promise<CheckPlans> =>
 {
-  const { check, hasHandedEntries } = params;
-  const { savesArtifacts } = check.run.environment;
+  const { savesArtifacts } = params.check.run.environment;
 
-  if (!savesArtifacts && !hasHandedEntries)
+  if (!savesArtifacts && !params.hasHandedEntries)
   {
     return { planning: null, ownEntryPlanning: null };
   }
 
-  const distance = getHardStopDistance(check);
+  const distance = getHardStopDistance(params.check);
   const ownTimeout = savesArtifacts ? getOwnCrateListTimeout(distance) : null;
-  const handedTimeout = hasHandedEntries ? getHandedCrateListTimeout(distance) : null;
-  const planning = await measureStep(check.run, 'crates', () =>
+  const handedTimeout = params.hasHandedEntries ? getHandedCrateListTimeout(distance) : null;
+  const planning = await measureStep(params.check.run, 'crates', () =>
   {
-    return planEntries({ check: check, versions: params.versions, timeout: ownTimeout ?? handedTimeout });
+    return planEntries({ check: params.check, versions: params.versions, timeout: ownTimeout ?? handedTimeout });
   });
 
   if (!savesArtifacts)
@@ -245,7 +229,7 @@ const planCheck = async (params: {
   }
 
   // A list made for the handed entries gives the own one no time back.
-  return { planning: planning, ownEntryPlanning: ownTimeout === null ? noTimePlanning : pickLastPlan(planning) };
+  return { planning: planning, ownEntryPlanning: ownTimeout === null ? noTimePlanning : pickOwnPlan(planning) };
 };
 
 const runProver = async (check: ListedCheck): Promise<ProverReport> =>
@@ -266,12 +250,18 @@ export type CheckProof = {
   ownEntryPlanning: EntryPlanning | null;
 };
 
-const buildUnprovedCheck = (reason: string): CheckProof =>
-{
-  return { report: buildNoVerdictReport(reason), ownEntryPlanning: null };
+// As the proof ended, before the runner decides what the check says of it.
+type EndedProof = CheckProof & {
+  // Whether the proof took crates of handed entries.
+  hasTakenEntries: boolean;
 };
 
-const proveCheck = async (check: ListedCheck): Promise<CheckProof> =>
+const buildUnprovedCheck = (reason: string): EndedProof =>
+{
+  return { report: buildNoVerdictReport(reason), hasTakenEntries: false, ownEntryPlanning: null };
+};
+
+const proveCheck = async (check: ListedCheck): Promise<EndedProof> =>
 {
   const assignment = await loadCheckAssignment(check);
 
@@ -338,7 +328,7 @@ const proveCheck = async (check: ListedCheck): Promise<CheckProof> =>
   const takenEntries = await takeHandedEntries({
     check: check,
     entries: entries,
-    plansBelow: planning !== null && planning.success ? planning.value.slice(0, -1) : null,
+    plansBelow: planning !== null && planning.success ? planning.value.below : null,
   });
 
   if (takenEntries.length > 0)
@@ -352,31 +342,41 @@ const proveCheck = async (check: ListedCheck): Promise<CheckProof> =>
     {
       return buildUnprovedCheck(replaced.error);
     }
+
+    check.run.log('entries-taken', {
+      packages: takenEntries.map(({ entry }) => entry.name),
+      count: takenEntries.length,
+    });
   }
 
   const report = await measureStep(check.run, 'proof', () => runProver(check));
 
-  return {
-    report: decideTakenReport({ check: check, takenEntries: takenEntries, report: report }),
-    ownEntryPlanning: ownEntryPlanning,
-  };
+  return { report: report, hasTakenEntries: takenEntries.length > 0, ownEntryPlanning: ownEntryPlanning };
+};
+
+// What the check says of a proof that took no crate of a handed entry.
+const decideOwnReport = (check: ListedCheck, report: ProverReport): ProverReport =>
+{
+  if (report.answer.state !== 'undecided' || report.answer.cause.kind !== 'no-verdict')
+  {
+    return report;
+  }
+
+  check.run.log('check-undecided', { reason: report.answer.cause.message });
+
+  // A load the hard stop aborted fails with a cause of its own.
+  return check.signal.aborted
+    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
+    : report;
 };
 
 // The answer of a check, which the saves after it take as it stands.
 export const decideCheck = async (check: ListedCheck): Promise<CheckProof> =>
 {
-  const proof = await proveCheck(check);
-  const { answer } = proof.report;
+  const { report, hasTakenEntries, ownEntryPlanning } = await proveCheck(check);
 
-  if (answer.state !== 'undecided' || answer.cause.kind !== 'no-verdict')
-  {
-    return proof;
-  }
-
-  check.run.log('check-undecided', { reason: answer.cause.message });
-
-  // A load the hard stop aborted fails with a cause of its own.
-  return check.signal.aborted
-    ? { ...proof, report: buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds)) }
-    : proof;
+  return {
+    report: hasTakenEntries ? decideTakenReport(check, report) : decideOwnReport(check, report),
+    ownEntryPlanning: ownEntryPlanning,
+  };
 };

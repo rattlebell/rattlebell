@@ -19,7 +19,7 @@ import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
 import { loadSignedFile } from '../signed-file.ts';
-import { isHandedEntryPlanned, selectTakenCrates } from './handed-artifacts.ts';
+import { selectTakenCrates } from './handed-artifacts.ts';
 
 const ENTRY_LOAD_CONCURRENCY = 8;
 
@@ -35,6 +35,11 @@ export type HandedEntryLoad = {
   entry: PackageHandedEntry;
   // Every crate the proof takes of the package, or why it makes the package itself.
   outcome: Result<BuiltCrate[], EntryLeftOutReason>;
+};
+
+export const leaveAllOut = (entries: PackageHandedEntry[], reason: EntryLeftOutReason): HandedEntryLoad[] =>
+{
+  return entries.map((entry) => ({ entry: entry, outcome: { success: false, error: reason } }));
 };
 
 type EntriesLoad = {
@@ -198,8 +203,9 @@ const loadEntry = async (params: {
   const { handed, name } = params.entry;
   const plan = params.load.plansBelow.find((candidate) => candidate.inputs.name === name);
 
-  // Before any download, so an entry of another key costs none.
-  if (plan === undefined || !isHandedEntryPlanned(handed, plan))
+  // The key covers every input of an entry, so this one comparison holds them all against what the runner knows. It stands
+  // before any download, so an entry of another key costs none.
+  if (plan === undefined || handed.key !== plan.key)
   {
     return { success: false, error: 'other-key' };
   }
@@ -258,7 +264,7 @@ export const loadHandedEntries = async (
 
   if (!created.success)
   {
-    return params.entries.map((entry) => ({ entry: entry, outcome: { success: false, error: 'not-loaded' } }));
+    return leaveAllOut(params.entries, 'not-loaded');
   }
 
   const room: RoomLedger = { freeBytes: params.roomBytes };

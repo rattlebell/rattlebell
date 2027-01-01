@@ -43,7 +43,6 @@ import {
   parserDownloadPath,
   runPrivateSpecCheck,
   SPEC_READ_TOKEN,
-  SPEC_SIGNATURE,
   SPEC_SOURCE_LINE,
 } from './private-check.fixtures.ts';
 import { buildSpecArtifactTexts } from './proof-folder.fixtures.ts';
@@ -82,6 +81,7 @@ const buildNoVerdictDocument = (reason: unknown): unknown =>
 afterEach(() =>
 {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe('runPlatformCheck', () =>
@@ -737,9 +737,9 @@ describe('runPlatformCheck that is handed entries', () =>
       'crate-list-stderr',
       'crates',
       'entries',
+      'entries-taken',
       'prover-stderr',
       'proof',
-      'entries-taken',
       'check-answered',
       'result-saved',
     ]);
@@ -774,14 +774,11 @@ describe('runPlatformCheck that is handed entries', () =>
   {
     vi.stubEnv('PLATFORM_CHECK_ASSIGNMENT_URL', specAssignmentUrl);
 
+    // Throws where a place of one of them holds a part of the address.
     const run = await runHandedSpecCheck({});
 
-    for (const command of [run.crateList, run.prover])
-    {
-      expect(command?.variableNames).not.toContain('PLATFORM_CHECK_ASSIGNMENT_URL');
-      expect(command?.environmentText).not.toContain(specAssignmentUrl);
-      expect(command?.jobText).not.toContain(specAssignmentUrl);
-    }
+    expect(run.crateList).not.toBeNull();
+    expect(run.prover).not.toBeNull();
   });
 
   it('runs as without an assignment where that hands it no entry', async () =>
@@ -922,7 +919,8 @@ describe('runPlatformCheck that is handed entries', () =>
     expect(listSavedPaths(run)).toEqual(['result.json']);
     expect(run.savedDocuments).toEqual([discardedDocument]);
     expect(listFactsOf(run, 'proof-discarded')).toEqual([testCase.facts]);
-    expect(listFactsOf(run, 'entries-taken')).toEqual([]);
+    expect(listFactsOf(run, 'entries-taken')).toEqual([{ packages: listBuiltCrateNames(run), count: 2 }]);
+    expect(listFactsOf(run, 'built-crate-mismatch-reported')).toEqual([]);
   });
 
   it('throws a proof over entries away that its timeout stops', async () =>
@@ -949,15 +947,45 @@ describe('runPlatformCheck that is handed entries', () =>
     ]);
   });
 
-  it('logs a taken file that is another one once the proof reads it', async () =>
+  it('throws a proof over entries away that ends once the hard stop has passed, with the same answer', async () =>
   {
-    const mismatch = 'core_text.rti has another hash';
+    const hardStop = new AbortController();
+
+    // The first timeout a check sets is that of its hard stop.
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(hardStop.signal);
+
     const run = await runHandedSpecCheck({
-      answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'a built crate is another one' } },
-      outputFields: { builtCrateMismatch: mismatch },
+      exitCode: 1,
+      onProcessesEnd: () =>
+      {
+        hardStop.abort();
+
+        return Promise.resolve();
+      },
     });
 
-    expect(listFactsOf(run, 'entry-hash-mismatch')).toEqual([{ reason: mismatch }]);
+    expect(hardStop.signal.aborted).toBe(true);
+    expect(listBuiltCrateNames(run)).toHaveLength(2);
+    expect(run.savedDocuments).toEqual([discardedDocument]);
+    expect(listFactsOf(run, 'proof-discarded')).toEqual([
+      {
+        state: 'undecided',
+        cause: 'no-verdict',
+        reason: JSON.stringify({ kind: 'no-verdict', message: 'the prover process exited with the code 1' }),
+      },
+    ]);
+  });
+
+  it('logs the mismatch a prover process reports as its word alone, and not as one the runner found', async () =>
+  {
+    const run = await runHandedSpecCheck({
+      answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'a built crate is another one' } },
+      outputFields: { isBuiltCrateMismatch: true },
+    });
+
+    expect(listFactsOf(run, 'built-crate-mismatch-reported')).toEqual([{}]);
+    expect(listFactsOf(run, 'entry-hash-mismatch')).toEqual([]);
+    expect(listFactsOf(run, 'proof-discarded')).toHaveLength(1);
     expect(run.savedDocuments).toEqual([discardedDocument]);
   });
 
@@ -1014,6 +1042,11 @@ describe('runPlatformCheck that is handed entries', () =>
       },
       reason: 'the assignment of the check could not be loaded: the download was refused with the status 403',
     },
+    {
+      title: 'is not the one it was started with',
+      assignment: { answerFile: (url) => url === specAssignmentUrl ? Promise.resolve(new Response('{}')) : null },
+      reason: 'the assignment of the check is not the one the check was started with',
+    },
   ])('saves undecided, and starts no process, where its assignment $title', async (testCase) =>
   {
     const run = await runHandedSpecCheck({ assignment: testCase.assignment });
@@ -1023,12 +1056,16 @@ describe('runPlatformCheck that is handed entries', () =>
     expect(run.prover).toBeNull();
   });
 
+  const buildStepEntry = (step: string): unknown =>
+  {
+    return { event: 'step-ended', facts: { step: step, durationMs: 0 } };
+  };
+
   it.each<{ title: string; run: Parameters<typeof runPrivateSpecCheck>[0]; entries: unknown[]; }>([
     {
       title: 'takes them',
       run: {},
       entries: [
-        { event: 'entries-taken', facts: { count: 2 } },
         { event: 'check-answered', facts: { state: 'accepted' } },
         { event: 'result-saved', facts: { state: 'accepted' } },
       ],
@@ -1036,11 +1073,14 @@ describe('runPlatformCheck that is handed entries', () =>
     {
       title: 'throws its proof away',
       run: {
-        answer: refusedAnswer,
-        outputFields: { builtCrateMismatch: 'acme__grammar.rti has another hash' },
+        answer: {
+          state: 'undecided',
+          cause: { kind: 'no-verdict', message: 'acme__grammar.rti has another hash' },
+        },
+        outputFields: { isBuiltCrateMismatch: true },
       },
       entries: [
-        { event: 'entry-hash-mismatch', facts: {} },
+        { event: 'built-crate-mismatch-reported', facts: {} },
         { event: 'proof-discarded', facts: {} },
         { event: 'check-answered', facts: { state: 'undecided' } },
         { event: 'result-saved', facts: { state: 'undecided' } },
@@ -1051,10 +1091,9 @@ describe('runPlatformCheck that is handed entries', () =>
     const run = await runPrivateSpecCheck({ assignment: {}, ...testCase.run });
 
     expect(run.logEntries).toEqual([
-      ...['toolchain', 'tarballs', 'crates', 'entries', 'proof'].map((step) =>
-      {
-        return { event: 'step-ended', facts: { step: step, durationMs: 0 } };
-      }),
+      ...['toolchain', 'tarballs', 'crates', 'entries'].map(buildStepEntry),
+      { event: 'entries-taken', facts: { count: 2 } },
+      buildStepEntry('proof'),
       ...testCase.entries,
     ]);
   });
@@ -1183,11 +1222,9 @@ describe('runPlatformCheck with a read token', () =>
     },
   ])('puts neither the token nor a signature into the result document or the log of $title', async (testCase) =>
   {
+    // Throws where one of them holds either.
     const run = await runPrivateSpecCheck(testCase.run);
-    const text = `${JSON.stringify(run.savedDocuments)}${JSON.stringify(run.logEntries)}`;
 
     expect(run.end).toBe('result-saved');
-    expect(text).not.toContain(SPEC_READ_TOKEN);
-    expect(text).not.toContain(SPEC_SIGNATURE);
   });
 });

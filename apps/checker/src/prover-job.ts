@@ -16,11 +16,7 @@ import {
 } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
-import {
-  ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT,
-  CHECK_SOURCE_MESSAGE_MAX_LENGTH,
-  PACKAGE_PROGRAM_MAX_COUNT,
-} from '@rattlebell/contract/limits';
+import { ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT, PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { crateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { hasUniqueNames } from '@rattlebell/contract/unique-texts';
@@ -86,11 +82,17 @@ const proverReportSchema = z.object({
     PACKAGE_PROGRAM_MAX_COUNT,
     z.array(checkedProgramSchema.pick({ name: true, integrity: true })),
   ).refine(hasUniqueNames, 'two programs have one name'),
-  // The cause where a file of a built crate unpacks to something else than the job says; null for every other report.
-  builtCrateMismatch: z.string().max(CHECK_SOURCE_MESSAGE_MAX_LENGTH).nullable(),
+  // Whether a file of a built crate unpacked to something else than the job says, which the message of the answer names.
+  isBuiltCrateMismatch: z.boolean(),
 }).refine(
   (report) => report.programs.length === 0 || report.answer.state === 'accepted',
   'programs stand beside an answer that is not accepted',
+).refine(
+  ({ answer, isBuiltCrateMismatch }) =>
+  {
+    return !isBuiltCrateMismatch || (answer.state === 'undecided' && answer.cause.kind === 'no-verdict');
+  },
+  'a mismatch stands beside an answer that has a verdict or ran out of time',
 );
 
 export type ProverReport = z.infer<typeof proverReportSchema>;
@@ -98,7 +100,7 @@ export type ProverReport = z.infer<typeof proverReportSchema>;
 // The report of a check that ends without a proof.
 export const buildAnswerReport = (answer: CheckAnswer): ProverReport =>
 {
-  return { answer: answer, programs: [], builtCrateMismatch: null };
+  return { answer: answer, programs: [], isBuiltCrateMismatch: false };
 };
 
 export const buildNoVerdictReport = (reason: string): ProverReport =>

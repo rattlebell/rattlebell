@@ -4,7 +4,7 @@ import type { HandedEntry } from '@rattlebell/contract/check-assignment';
 import { parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { describe, expect, it } from 'vitest';
 
-import { isHandedEntryPlanned, selectTakenCrates } from './handed-artifacts.ts';
+import { selectTakenCrates } from './handed-artifacts.ts';
 import { buildSpecHandedEntry, buildSpecPlan, getSpecArtifactUrl } from './handed-entries.fixtures.ts';
 
 // The crate bench stands above the main one, so nothing a package above reaches it.
@@ -37,15 +37,6 @@ const leaveOutUrl = (fileName: string): HandedEntry =>
 
   return { ...handed, artifactUrls: Object.fromEntries(artifactUrls) };
 };
-
-describe('isHandedEntryPlanned', () =>
-{
-  it('holds for an entry of the key of the plan alone', () =>
-  {
-    expect(isHandedEntryPlanned(handed, plan)).toBe(true);
-    expect(isHandedEntryPlanned(handed, otherPlan)).toBe(false);
-  });
-});
 
 describe('selectTakenCrates', () =>
 {

@@ -369,7 +369,7 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
         expect({ ...report, toolStartCount: toolStartCount }).toEqual({
           answer: { state: 'undecided', cause: { kind: 'no-verdict', message: cause } },
           programs: [],
-          builtCrateMismatch: undecidedCase.isMismatch ? cause : null,
+          isBuiltCrateMismatch: undecidedCase.isMismatch,
           toolStartCount: undecidedCase.toolStartCount,
         });
       });

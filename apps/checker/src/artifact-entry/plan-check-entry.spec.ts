@@ -61,7 +61,7 @@ const planSpecEntries = (
 
 describe('planCheckEntries', () =>
 {
-  it('plans the entry of each package, that under check last, over the versions and the integrities of the runner', () =>
+  it('plans the own entry and that of each package below, over the versions and the integrities of the runner', () =>
   {
     const [text, parser] = buildCrateList([textCrates, parserCrates]).packages;
 
@@ -71,21 +71,22 @@ describe('planCheckEntries', () =>
     }
 
     const plans = planSpecEntries([textCrates, parserCrates]);
-
-    expect(plans).toEqual(planArtifactEntries({
+    const expectedPlans = planArtifactEntries({
       packages: [
         { ...textVersionEntry, crates: text.crates },
         { ...parserVersionEntry, crates: parser.crates },
       ],
       compiler: checkIdentity.compiler,
       provenance: entryProvenance,
-    }));
+    });
+    const [textPlan, parserPlan] = expectedPlans.success ? expectedPlans.value : [];
+
+    expect(plans).toEqual({ success: true, value: { own: parserPlan, below: [textPlan] } });
     expect(plans).toMatchObject({
-      success: true,
-      value: [
-        { inputs: { name: textName, version: textVersion, integrity: buildSpecIntegrity('b') } },
-        { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
-      ],
+      value: {
+        own: { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
+        below: [{ inputs: { name: textName, version: textVersion, integrity: buildSpecIntegrity('b') } }],
+      },
     });
     expect(JSON.stringify(plans)).not.toContain('bellVersion');
   });
@@ -105,8 +106,13 @@ describe('planCheckEntries', () =>
     { title: 'is empty', packages: [], error: 'the crate list leaves out acme__parser, core_text' },
     {
       title: 'does not name the version under check last',
-      packages: [parserCrates, textCrates],
+      packages: [{ name: 'acme__parser', crates: [{ name: 'acme__parser', dependencyNames: [] }] }, textCrates],
       error: 'the crate list does not end with acme__parser',
+    },
+    {
+      title: 'names the version under check before a package it depends on',
+      packages: [parserCrates, textCrates],
+      error: expect.stringMatching(/^the inputs of acme__parser have no key: /u),
     },
     {
       title: 'breaks a rule of the inputs',

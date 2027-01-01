@@ -241,16 +241,20 @@ const holdUnpackedSize = async (user: CheckerUser): Promise<void> =>
   const smallRun = await runRealCheck({});
 
   assert.equal(findUnpackedSizeBytes(smallRun), hugeFileSizeBytes);
-  assert.deepEqual(listFactsOf(smallRun, 'entry-hash-mismatch'), []);
+  assert.deepEqual(listFactsOf(smallRun, 'built-crate-mismatch-reported'), []);
   assert.equal(listFactsOf(smallRun, 'proof-discarded').length, 1);
 
   const run = await runRealCheck({ changeEntry: putHugeFile });
   const homeBytes = run.homeFiles.reduce((sum, file) => sum + file.bytes.length, 0);
+  const mismatchText =
+    `rattlebell got more than the ${hugeFileSizeBytes} bytes expected of the file ${hugeFileName} of the built crate ${textName}.`;
 
-  assert.deepEqual(listFactsOf(run, 'entry-hash-mismatch'), [
+  assert.deepEqual(listFactsOf(run, 'built-crate-mismatch-reported'), [{}]);
+  assert.deepEqual(listFactsOf(run, 'proof-discarded'), [
     {
-      reason:
-        `rattlebell got more than the ${hugeFileSizeBytes} bytes expected of the file ${hugeFileName} of the built crate ${textName}.`,
+      state: 'undecided',
+      cause: 'no-verdict',
+      reason: JSON.stringify({ kind: 'no-verdict', message: mismatchText }),
     },
   ]);
   assert.ok((findUnpackedSizeBytes(run) ?? Infinity) <= hugeFileSizeBytes);

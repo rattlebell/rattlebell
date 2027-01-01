@@ -3,7 +3,7 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
 import type { SpecHandedEntry } from '../src/artifact-entry/handed-entries.fixtures.ts';
-import type { SpecCheckEnd, SpecCheckParams } from '../src/run-platform-check.fixtures.ts';
+import type { SpecCheckParams } from '../src/run-platform-check.fixtures.ts';
 
 import assert from 'node:assert/strict';
 import { rename, symlink, truncate, writeFile } from 'node:fs/promises';
@@ -21,13 +21,12 @@ import {
   refusedAnswer,
   textName,
 } from '../src/checked-packages.fixtures.ts';
-import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
+import { runPrivateSpecCheck, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
 import { getSpecArtifactPath } from '../src/proof-folder.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
 import {
   buildReportedProgram,
   listBuiltCrateNames,
-  listConfinedPlaces,
   listFactsOf,
   listSavedTexts,
   runSpecCheck,
@@ -41,16 +40,6 @@ const processesLiveOnAnswer: CheckAnswer = {
     kind: 'no-verdict',
     message: 'the end of the processes of the checker user was stopped by its timeout',
   },
-};
-
-const assertNoPlaceHolds = (run: SpecCheckEnd, secretTexts: string[]): void =>
-{
-  const places = listConfinedPlaces(run);
-
-  for (const secretText of secretTexts)
-  {
-    assert.deepEqual(places.filter(({ bytes }) => bytes.includes(secretText)).map(({ place }) => place), []);
-  }
 };
 
 // The size stays, so the hash alone tells the file from its own.
@@ -117,18 +106,19 @@ export const runnerCases: Record<string, () => Promise<void>> = {
   },
   'prover-gets-no-secret-of-a-private-check': async () =>
   {
+    // Throws where anything the prover process gets holds the read token or a signature.
     const run = await runPrivateSpecCheck({});
 
     assert.ok(run.prover !== null);
 
-    // The control: the job file and the three tarballs are among what is searched.
+    // The control: the job file and the three tarballs are among what the run searched.
     assert.equal(run.homeFiles.length, 4);
     assert.deepEqual(run.storageRequests.map((request) => request.path.includes(SPEC_SIGNATURE)), [true, true]);
-    assertNoPlaceHolds(run, [SPEC_READ_TOKEN, SPEC_SIGNATURE]);
   },
   // Neither the process of the crate list nor the prover process.
   'no-process-of-checker-gets-an-address-the-check-is-handed': async () =>
   {
+    // Throws where anything one of them gets holds a part of an address.
     const run = await runPrivateSpecCheck({ assignment: {} });
 
     assert.ok(run.crateList !== null);
@@ -139,7 +129,6 @@ export const runnerCases: Record<string, () => Promise<void>> = {
     assert.equal(run.homeFiles.length, 4 + 2 * requiredArtifactKinds.proof.length);
     assert.equal(run.fileRequests.length, 1 + 2 * (1 + requiredArtifactKinds.proof.length));
     assert.ok(run.fileRequests.every(({ url }) => specAddressParts.every((part) => url.includes(part))));
-    assertNoPlaceHolds(run, [...specAddressParts, SPEC_READ_TOKEN, SPEC_SIGNATURE]);
   },
   'nothing-of-a-proof-over-entries-is-taken-unless-it-is-accepted': async () =>
   {

@@ -10,9 +10,15 @@ import type { CrateList } from '../prover-job.ts';
 import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 
-// The plan of the entry of every package of a check, that of the version under check last, or why there is none. The names
-// and the crates of the list come from a process that read the packages; every version and integrity is one the runner
-// knows.
+export type CheckEntryPlans = {
+  // Of the version under check.
+  own: ArtifactEntryPlan;
+  // Of every package below it, and of those alone.
+  below: ArtifactEntryPlan[];
+};
+
+// The plan of the entry of every package of a check, or why there is none. The names and the crates of the list come from
+// a process that read the packages; every version and integrity is one the runner knows.
 export const planCheckEntries = (params: {
   crateList: CrateList;
   // The version under check and every version below it.
@@ -20,7 +26,7 @@ export const planCheckEntries = (params: {
   rootName: PackageName;
   compiler: CompilerIdentity;
   provenance: CheckProvenance;
-}): Result<ArtifactEntryPlan[], string> =>
+}): Result<CheckEntryPlans, string> =>
 {
   const unlistedVersions = new Map(params.versions.map((version) => [version.name, version]));
   const packages: ArtifactEntryPackage[] = [];
@@ -51,15 +57,22 @@ export const planCheckEntries = (params: {
     return { success: false, error: `the crate list leaves out ${[...unlistedVersions.keys()].join(', ')}` };
   }
 
-  if (packages.at(-1)?.name !== params.rootName)
-  {
-    return { success: false, error: `the crate list does not end with ${params.rootName}` };
-  }
-
-  return planArtifactEntries({
+  const plans = planArtifactEntries({
     packages: packages,
     compiler: params.compiler,
     // The schema drops what is no input of an entry.
     provenance: artifactEntryInputsSchema.shape.provenance.parse(params.provenance),
   });
+
+  if (!plans.success)
+  {
+    return plans;
+  }
+
+  // In the order of the packages.
+  const own = plans.value.at(-1);
+
+  return own === undefined || own.inputs.name !== params.rootName
+    ? { success: false, error: `the crate list does not end with ${params.rootName}` }
+    : { success: true, value: { own: own, below: plans.value.slice(0, -1) } };
 };

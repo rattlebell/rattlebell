@@ -11,23 +11,12 @@ import { computeArtifactEntryKey } from '@rattlebell/proof-system/artifact-entry
 // What a check takes of the artifact entries it is handed. The plan is what the runner knows itself; the handed entry and
 // its document only ever agree with it or not.
 
-export type EntryLeftOutReason =
-  // Of every entry of a run.
-  | 'tool-takes-none'
-  | 'no-crate-list'
-  // Of one entry.
-  | 'other-key'
-  | 'not-loaded'
-  | 'hash-mismatch'
-  | 'unreadable'
-  | 'incomplete'
-  | 'no-room'
-  | 'out-of-time';
-
 // As the log says it, without an address and without a text of the entry.
-export const entryLeftOutTexts: Record<EntryLeftOutReason, string> = {
+export const entryLeftOutTexts = {
+  // Of every entry of a run.
   'tool-takes-none': 'the proof tool of the toolchain takes no built crate',
   'no-crate-list': 'the check has no list of its crates to compare the entry with',
+  // Of one entry.
   'other-key': 'the entry was made from other inputs than the package has in this check',
   'not-loaded': 'a file of the entry could not be loaded',
   'hash-mismatch': 'a file of the entry has another hash or size than its own',
@@ -35,13 +24,9 @@ export const entryLeftOutTexts: Record<EntryLeftOutReason, string> = {
   'incomplete': 'the entry lacks a file the proof needs',
   'no-room': 'the files of the entry find no room on the disk',
   'out-of-time': 'the time to load the entries ran out',
-};
+} satisfies Record<string, string>;
 
-// The key covers every input of an entry, so this one comparison holds them all against what the runner knows.
-export const isHandedEntryPlanned = (handed: HandedEntry, plan: ArtifactEntryPlan): boolean =>
-{
-  return handed.key === plan.key;
-};
+export type EntryLeftOutReason = keyof typeof entryLeftOutTexts;
 
 export type TakenArtifact = Pick<Artifact, 'plain' | 'packed'> & {
   // Unpacked, by buildArtifactFileName.
