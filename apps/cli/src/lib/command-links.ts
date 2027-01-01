@@ -1,4 +1,4 @@
-import { stat, symlink } from 'node:fs/promises';
+import { access, constants, stat, symlink } from 'node:fs/promises';
 import path, { delimiter, dirname, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -162,7 +162,17 @@ export const findCommandPath = async (params: {
     const candidatePath = resolve(params.currentFolderPath, entry, params.name);
     const stats = await attemptSystemCall(() => stat(candidatePath));
 
-    if (stats.success && stats.value.isFile() && (stats.value.mode & EXECUTE_RIGHT_BITS) !== 0)
+    if (!stats.success || !stats.value.isFile())
+    {
+      continue;
+    }
+
+    // On Unix a group execute bit alone gives the owner no permission. Windows treats X_OK as an existence check.
+    const executable = process.platform === 'win32'
+      ? (stats.value.mode & EXECUTE_RIGHT_BITS) !== 0
+      : (await attemptSystemCall(() => access(candidatePath, constants.X_OK))).success;
+
+    if (executable)
     {
       return candidatePath;
     }

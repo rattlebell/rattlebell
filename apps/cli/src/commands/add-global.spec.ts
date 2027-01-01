@@ -35,6 +35,7 @@ import {
   getSpecCommandPath,
   getSpecRecordPath,
   runSpecShell,
+  setUpSpecProgramFiles,
   stopAfterSpecRecord,
 } from '../testing/kept-programs.ts';
 import { createSpecLocalCompiler, SPEC_LOCAL_COMMIT } from '../testing/local-compiler.ts';
@@ -527,6 +528,28 @@ describe('the question of bell add -g', () =>
 
 describe('a command name that is taken', () =>
 {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'leaves a namesake elsewhere on the PATH alone when only its group can execute it',
+    async () =>
+    {
+      const { context } = await setUpSpecProgramFiles([httpFile]);
+      const other = join(context.cwd, 'http');
+      await writeFile(other, 'of the person');
+      await chmod(other, 0o654);
+
+      const result = getSpecValue(
+        await addSpecPrograms({
+          context: { ...context, env: { PATH: [context.cwd, context.commandFolderPath].join(delimiter) } },
+          argument: '@acme/http',
+        }),
+      );
+
+      expect(result.outcome).toBe('added');
+      expect(await readFile(other, 'utf8')).toBe('of the person');
+      expect(await runSpecShell(context, 'http')).toBe('http 1.2.0');
+    },
+  );
+
   it.each([
     {
       title: 'a file in the command folder',
