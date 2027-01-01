@@ -33,29 +33,29 @@ Use `bell search <word>... --all` to follow every page the registry offers, in t
 
 To browse the registry in a different order, use `bell search --sort <ranking>`. It lists the first 50 packages. Add `--all` for every page the registry offers, or `--keyword <keyword>` to rank only packages with that keyword. Ties go by package name.
 
-- `bells` shows the packages with the most [bells](#the-bells-of-a-package) first.
+- `likes` shows the packages with the most [likes](#the-likes-of-a-package) first.
 - `score` shows the highest [scores](/docs/package-scores) first. Packages without a score come last.
 - `newest` shows the most recently introduced packages first. It uses the UTC date of the first publication, so releasing another version keeps the package in its place.
 - `weekly-downloads` shows the packages with the most [weekly downloads](/docs/downloads#the-numbers) first.
 
 Word searches always put the closest matches first. Combining words with `--sort`, naming an unknown ranking, giving a keyword with no normal form, or writing too many words or characters fails with `invalid-request` before `bell` asks the registry.
 
-Each line shows the name, the newest published version that is not yanked, and the description. When the registry supplies [scores](#the-score-of-a-package) or the number of [bells](#the-bells-of-a-package), they appear in their own columns. A dash means the figure is unavailable. A zero is a measured value.
+Each line shows the name, the newest published version that is not yanked, and the description. When the registry supplies [scores](#the-score-of-a-package) or the number of [likes](#the-likes-of-a-package), they appear in their own columns. A dash means the figure is unavailable. A zero is a measured value.
 
 ```sh
 $ bell search file
-Package           Version  Score  Bells  Description
+Package           Version  Score  Likes  Description
 file_path         1.2.0    87.4   12     Paths of files, parsed and joined without surprises.
 @acme/file_watch  0.3.1    -      0      Watches a folder for changed files.
 ```
 
 A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `no version to add` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. A score always belongs to the newest version the platform accepted, which can be older than the one listed. When no package matches, `bell search` says so.
 
-With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [bells](#the-bells-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
+With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [likes](#the-likes-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
 ### Private packages in a search
 
-When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without bells and downloads. It matches them on your machine. When a word holds the full name of a private package, such as `@acme/billing` or `@acme/billing@1.0.0`, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
+When you may read [private packages](/docs/publishing#private-packages), `bell search` lists those that match in a section of their own, without likes and downloads. It matches them on your machine. When a word holds the full name of a private package, such as `@acme/billing` or `@acme/billing@1.0.0`, `bell` sends no search to the registry. With `--sort`, it lists public packages alone, since the rankings are public.
 
 ## bell functions
 
@@ -162,18 +162,18 @@ Version  State        Published                 Publisher             Platform c
 
 The versions stand in the order of their numbers, the lowest first. A dash in the Publisher column means that the registry recorded no publisher for that version. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`, and so does a private package you may not read.
 
-For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no bells.
+For a [private package](/docs/publishing#private-packages) you may read, a row says that it is private. It has no weekly downloads and no likes.
 
 An unpublished version keeps its line, because its number stays taken; see [Unpublishing](/docs/unpublishing).
 
-### Score and bells
+### Score and likes
 
 ```sh
 bell info @acme/file_path --stats
 bell info @acme/file_path@1.2.3 --stats --json
 ```
 
-Add `--stats` to see the [contract score](/docs/package-scores) and how many accounts gave the package a [bell](#the-bells-of-a-package). The score names the version it measures, even when you ask about a different version. The number of bells covers the whole package.
+Add `--stats` to see the [contract score](/docs/package-scores) and how many accounts [like](#the-likes-of-a-package) the package. The score names the version it measures, even when you ask about a different version. The number of likes covers the whole package.
 
 Only `--stats` makes the two extra requests. If one fails, you still see the other figure and the package. Both figures are unavailable [offline](/docs/offline). The [JSON result](/docs/json-output) includes the levels behind the score.
 
@@ -201,7 +201,7 @@ To see the functions a package offers, with their contracts, run `bell docs <nam
 
 The search stands in the header of every page and suggests packages while you type. Enter lists the closest matches on the page [/packages](/packages), 20 to a page, as described under [how a package matches](#how-a-package-matches).
 
-Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, the number of [bells](#the-bells-of-a-package), and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
+Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, the number of [likes](#the-likes-of-a-package), and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
 
 The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It has a sidebar and a main column. On a phone, the sidebar stands above the main column in a compact form.
 
@@ -209,7 +209,7 @@ The sidebar shows, in this order:
 
 - the line that adds the package to a project, such as `bell add @acme/file_path`, with a button that copies it;
 - the [score](/docs/package-scores);
-- the number of its [bells](#the-bells-of-a-package), and the button that gives it yours;
+- the number of its [likes](#the-likes-of-a-package), and the button that gives it yours;
 - the weekly downloads, with a line of the last 52 weeks;
 - the repository;
 - the owning scope;
@@ -246,14 +246,14 @@ The score says how much the contracts of a package tell you, from 0 to 100 with 
 - on the page of a package, and in the preview image of a link to it;
 - in the suggestions of the search.
 
-`bell search` shows the score beside the package. In `bell search --json`, `score` holds the whole part and `scoreTenths` holds the score in tenths of a point. Use [bell info --stats](#score-and-bells) to see which version earned it.
+`bell search` shows the score beside the package. In `bell search --json`, `score` holds the whole part and `scoreTenths` holds the score in tenths of a point. Use [bell info --stats](#score-and-likes) to see which version earned it.
 
-### The bells of a package
+### The likes of a package
 
-A bell, the kind that rings, shows that you like a package. To give one, sign in and use the button on the page of the package; the same button takes your bell back. An account gives a package one bell at most.
+A like tells others that you think well of a package. To give one, sign in and use the button on the page of the package; the same button takes your like back. An account gives a package one like at most.
 
-The number of bells is public and covers all time, unlike the weekly downloads. Who gave a bell is not public: nobody else sees that one is yours. Your own account shows you the list of the packages you gave a bell.
+The number of likes is public and covers all time, unlike the weekly downloads. Who likes a package is not public: nobody else sees that a like is yours. Your own account shows you the list of the packages you like.
 
-The home page and [/trending](/trending) name the packages with the most bells, and [/packages](/packages) also sorts by bells, the most first. Bells do not change the order of a search; see [how a package matches](#how-a-package-matches).
+The home page and [/trending](/trending) name the packages with the most likes, and [/packages](/packages) also sorts by likes, the most first. Likes do not change the order of a search; see [how a package matches](#how-a-package-matches).
 
-The commands `bell search` and [bell info --stats](#score-and-bells) show the number of bells. In `bell search --json`, each listing holds it in `bellCount`.
+The commands `bell search` and [bell info --stats](#score-and-likes) show the number of likes. In `bell search --json`, each listing holds it in `likeCount`.

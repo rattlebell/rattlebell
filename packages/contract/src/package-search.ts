@@ -13,18 +13,18 @@ export const packageRankings = ['stars', 'score', 'newest', 'weekly-downloads'] 
 
 export type PackageRanking = (typeof packageRankings)[number];
 
-// The rankings as bell search offers them behind --sort. A reader knows the stars of the registry as bells.
-export const packageSorts = packageRankings.map((ranking) => ranking === 'stars' ? 'bells' : ranking);
+// The rankings as bell search offers them behind --sort. A reader knows the stars of the registry as likes.
+export const packageSorts = packageRankings.map((ranking) => ranking === 'stars' ? 'likes' : ranking);
 export const packageSortChoices = formatChoices(packageSorts);
 
-// Also takes stars, the older name of bells, because scripts pass it.
-export const packageSortSchema = z.enum([...packageSorts, 'stars']);
+// Also takes stars and bells, the older names of likes, because scripts and links to the website carry them.
+export const packageSortSchema = z.enum([...packageSorts, 'bells', 'stars']);
 
 export type PackageSort = z.infer<typeof packageSortSchema>;
 
 export const toPackageRanking = (sort: PackageSort): PackageRanking =>
 {
-  return sort === 'bells' ? 'stars' : sort;
+  return sort === 'likes' || sort === 'bells' ? 'stars' : sort;
 };
 
 const whitespaceRunExpression = /\s+/u;

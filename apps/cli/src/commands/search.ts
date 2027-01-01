@@ -1,9 +1,10 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Keyword } from '@rattlebell/contract/keywords';
-import type { PackageRanking, PackageSearchText, PackageSort } from '@rattlebell/contract/package-search';
+import type { PackageRanking, PackageSearchText } from '@rattlebell/contract/package-search';
 import type { MemberPackageListing } from '@rattlebell/contract/routes/members';
 import type { DatedPackageListing, PackageListing } from '@rattlebell/contract/routes/packages';
+import type { z } from 'zod';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -37,8 +38,13 @@ type SearchListing =
   & (Omit<PackageListing, 'totalWeeklyDownloads'> | Omit<DatedPackageListing, 'totalWeeklyDownloads'>)
   & {
     // The starCount of the listing is its older name, and stays because scripts read it from the --json result.
-    bellCount: PackageListing['starCount'];
+    likeCount: PackageListing['starCount'];
   };
+
+// Without bells, the name between stars and likes, which no release of bell took.
+const searchSortSchema = packageSortSchema.exclude(['bells']);
+
+type SearchSort = z.infer<typeof searchSortSchema>;
 
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
@@ -46,7 +52,7 @@ export type SearchResult = {
   // The keyword the registry matched, in its normal form; null when the search took none.
   keyword: Keyword | null;
   // Only for --sort, as the call named it. Ranked listings also give the time of first publication.
-  ranking?: PackageSort;
+  ranking?: SearchSort;
   // Every match among the private packages of the scopes the run reads, by name; empty for a ranking, which is public.
   privatePackages: MemberPackageListing[];
   // Public packages alone, here and in similarPackages: the closest matches, the requested ranking, or every package by name.
@@ -156,7 +162,7 @@ const listPrivatePackages = async (registry: RegistryClient, params: {
 
 const toSearchListing = (listing: RegistryListing): SearchListing =>
 {
-  const searchListing: SearchListing & Partial<RegistryListing> = { ...listing, bellCount: listing.starCount };
+  const searchListing: SearchListing & Partial<RegistryListing> = { ...listing, likeCount: listing.starCount };
 
   delete searchListing.totalWeeklyDownloads;
 
@@ -183,10 +189,10 @@ const formatNoMatchText = (result: SearchResult): string =>
   return `No ${kindText}package with the keyword "${result.keyword}" matches "${result.query}"`;
 };
 
-// A private listing holds neither downloads nor bells, and only a ranked one the time of first publication.
+// A private listing holds neither downloads nor likes, and only a ranked one the time of first publication.
 type ShownListing =
   & MemberPackageListing
-  & Partial<Pick<SearchListing, 'weeklyDownloads' | 'bellCount'>>
+  & Partial<Pick<SearchListing, 'weeklyDownloads' | 'likeCount'>>
   & Partial<Pick<DatedPackageListing, 'firstPublishedAt'>>;
 
 const buildVersionCell = (listing: ShownListing): RichText =>
@@ -208,24 +214,24 @@ const formatFigure = (figure: number | null | undefined): string =>
   return typeof figure === 'number' ? formatNumber(figure) : '-';
 };
 
-const buildPackageTable = (listings: ShownListing[], sort?: PackageSort): Block =>
+const buildPackageTable = (listings: ShownListing[], sort?: SearchSort): Block =>
 {
   const ranking = sort === undefined ? null : toPackageRanking(sort);
   const scores = ranking === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
-  const bells = ranking === 'stars' || listings.some((listing) => typeof listing.bellCount === 'number');
+  const likes = ranking === 'stars' || listings.some((listing) => typeof listing.likeCount === 'number');
   const newest = ranking === 'newest';
   const downloads = ranking === 'weekly-downloads';
 
   return {
     kind: 'table',
-    header: scores || bells || newest || downloads
+    header: scores || likes || newest || downloads
       ? [
         'Package',
         'Version',
         ...newest ? ['First published'] : [],
         ...downloads ? ['Downloads (7d)'] : [],
         ...scores ? ['Score'] : [],
-        ...bells ? ['Bells'] : [],
+        ...likes ? ['Likes'] : [],
         'Description',
       ]
       : null,
@@ -237,7 +243,7 @@ const buildPackageTable = (listings: ShownListing[], sort?: PackageSort): Block 
         ...newest ? [listing.firstPublishedAt?.slice(0, 10) ?? '-'] : [],
         ...downloads ? [formatFigure(listing.weeklyDownloads)] : [],
         ...scores ? [formatPackageScore(listing) ?? '-'] : [],
-        ...bells ? [formatFigure(listing.bellCount)] : [],
+        ...likes ? [formatFigure(listing.likeCount)] : [],
         listing.description,
       ];
     }),
@@ -263,7 +269,7 @@ export const searchCommand: Command<'search', SearchResult> = {
 
     const text = input.positionals.join(' ');
     const query = toPackageSearchText(text);
-    const sort = packageSortSchema.nullable().safeParse(input.options.sort);
+    const sort = searchSortSchema.nullable().safeParse(input.options.sort);
 
     if (!sort.success)
     {

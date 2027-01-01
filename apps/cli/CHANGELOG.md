@@ -26,7 +26,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 - change the text of `bell search`, `bell diff`, and `bell tree --depth` (#230, #309, #338)
 
-  This concerns only a script that reads this text. The text of `bell search` starts with a line of column names and has the columns Score and Bells before the description. In `bell diff`, a change in your project starts with its file, line, and column. In `bell tree --depth`, a package that several paths reach stands at its shortest one, so lines can move. Read the output of `--json` instead: it holds every field it had before.
+  This concerns only a script that reads this text. The text of `bell search` starts with a line of column names and has the columns Score and Likes before the description. In `bell diff`, a change in your project starts with its file, line, and column. In `bell tree --depth`, a package that several paths reach stands at its shortest one, so lines can move. Read the output of `--json` instead: it holds every field it had before.
 
 ### Features
 
@@ -66,9 +66,9 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 - check sources, read lints, measure contracts, find missing ones, and preview mutations through `bell mcp` (#334, #339, #341, #360, #369)
 - start `bell tree` at one package, follow its dependents with `--invert`, or draw a graph with `--dot` (#265, #295, #342)
 - show one shortest chain or a limited number in `bell why` with `--shortest` and `--limit` (#254, #353)
-- show scores and bells in `bell search` and `bell info --stats` (#230, #391)
+- show scores and likes in `bell search` and `bell info --stats` (#230, #391, #401)
 
-  A [bell](https://rattlebell.com/docs/finding-packages#the-bells-of-a-package) shows that someone likes a package, and was called a star before. `bell search --sort bells` lists the packages with the most bells first. With `--json`, the number stands in `bellCount`. The field `starCount` is its older name and stays, with the same value.
+  A [like](https://rattlebell.com/docs/finding-packages#the-likes-of-a-package) was called a star before. `bell search --sort likes` lists the packages with the most likes first. With `--json`, the number stands in `likeCount`. The field `starCount` is its older name and stays, with the same value.
 
 - rank packages with `bell search --sort`, and list every match with `--all` (#227, #248)
 - find functions by their contracts, names, and types with `bell functions`, also through `bell mcp` (#388)
