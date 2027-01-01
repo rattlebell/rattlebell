@@ -1,8 +1,8 @@
 import { setTimeout as waitFor } from 'node:timers/promises';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildEndingFetch } from './ending-fetch.ts';
 import { buildRegistryFetch, buildRepeatingFetch } from './registry-fetch.ts';
 
 vi.mock('node:timers/promises', { spy: true });

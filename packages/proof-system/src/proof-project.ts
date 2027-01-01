@@ -1,11 +1,5 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
-import type {
-  CrateName,
-  InternalCrateFolderName,
-  InternalCrateName,
-  PackageName,
-  ProgramName,
-} from '@rattlebell/contract/names';
+import type { CrateName, InternalCrateFolderName, PackageName, ProgramName } from '@rattlebell/contract/names';
 
 import type { CrateCycle } from './crate/graph.ts';
 import type {
@@ -23,7 +17,7 @@ import { getFileName } from '@rattlebell/contract/file-name';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { getRootProgramName, listSortedPackageNames, splitInternalCrateName } from '@rattlebell/contract/names';
 
-import { buildCrateClosures, orderByUses } from './crate/graph.ts';
+import { listReachedCrateNames, orderByUses } from './crate/graph.ts';
 import { crateRootFileNames } from './source-folders.ts';
 
 // What a proof takes from rattlebell.json, as the package or the project states it there.
@@ -182,21 +176,21 @@ export const buildProofProject = (params: {
   return { kind: 'built', project: { crates: orderedCrates.value, programs: params.programs } };
 };
 
-// The internal crates of a package that its main crate uses, directly or through another.
-const listReachedCrateNames = (crate: ProofCrate): Set<InternalCrateName> =>
+// The main crate of a package and the internal ones it uses, directly or through another.
+const listCrateNamesUpToMain = (crate: ProofCrate): Set<CrateName> =>
 {
-  const closures = buildCrateClosures(crate.internalCrates.found.map((internalCrate) =>
+  const crates = [crate, ...crate.internalCrates.found].map(({ name, usedCrateNames }) =>
   {
-    return { name: internalCrate.name, dependencyNames: internalCrate.usedCrateNames };
-  }));
+    return { name: name, dependencyNames: usedCrateNames };
+  });
 
-  return new Set(crate.usedCrateNames.flatMap((name) => [...closures.get(name) ?? []]));
+  return listReachedCrateNames<CrateName>(crates, crate.name);
 };
 
 // The package as one that depends on it gets it: without the internal crates its main crate does not reach.
 export const toDependencyCrate = (crate: ProofCrate): ProofCrate =>
 {
-  const reachedNames = listReachedCrateNames(crate);
+  const reachedNames = listCrateNamesUpToMain(crate);
 
   return {
     ...crate,
@@ -248,7 +242,7 @@ export type PackageCrate = CrateFolder<CrateName> & {
 // The main crate of a package and every internal one, each after those it depends on.
 export const listPackageCrates = (crate: ProofCrate): PackageCrate[] =>
 {
-  const reachedNames = listReachedCrateNames(crate);
+  const reachedNames = listCrateNamesUpToMain(crate);
   const buildInternalPackageCrate = (entry: ProofInternalCrate): PackageCrate =>
   {
     return {

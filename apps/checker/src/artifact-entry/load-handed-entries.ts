@@ -237,7 +237,6 @@ const loadEntry = async (params: {
       version: plan.inputs.version,
       folderPath: buildCrateFolderPath(params.load, crate),
       files: Object.fromEntries(crate.artifacts.map((artifact) => [artifact.fileName, artifact.plain])),
-      assumed: handed.assumed,
     };
   });
 

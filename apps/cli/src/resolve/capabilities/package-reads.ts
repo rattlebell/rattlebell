@@ -2,7 +2,7 @@ import type { CapabilityReading } from '@rattlebell/contract/capabilities';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { collectReachableNames } from '../../lib/locked-packages.ts';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
 // What the compiler read of each package asked for, or why it read nothing.
 export type PackageReadings = Map<PackageName, BellResult<CapabilityReading>>;

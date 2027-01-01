@@ -1,6 +1,7 @@
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
+
 import type { CommandContext } from '../command.ts';
 
-import { buildEndingFetch } from './ending-fetch.ts';
 import { openRegistryAccess } from './registry-access.ts';
 
 export type InterruptibleContext = {

@@ -2,9 +2,9 @@ import type { FakeRegistry } from '@rattlebell/contract/client.fixtures';
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 
 import { answerRedirect, startSpecRegistry } from '@rattlebell/child-process/spec-registry.fixtures';
+import { createDeadlineFetch } from '@rattlebell/contract/bound-fetch';
 import { buildJsonAnswer, createFakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
-import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildSpecVersionEntry, specCompiler } from '@rattlebell/contract/package-document.fixtures';

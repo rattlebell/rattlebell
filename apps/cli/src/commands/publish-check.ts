@@ -5,13 +5,13 @@ import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { getVersionCheckState } from '@rattlebell/contract/package-document';
 
 import type { CommandContext } from '../command.ts';
 import type { Block } from '../output/blocks.ts';
 
-import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
 import { formatLoginCall } from '../lib/registry.ts';
 import { buildStatus, parseProse } from '../output/blocks.ts';

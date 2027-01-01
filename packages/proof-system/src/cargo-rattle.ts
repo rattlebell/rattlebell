@@ -429,7 +429,6 @@ const prepareCrateTaking = async (params: {
   const written = await writeBuiltCrates({
     builtCrates: params.builtCrates,
     orders: buildTakeOrders({
-      toolProject: params.prepared.toolProject,
       toolPath: joinToolPath(toolchainFolderPath, CRATE_TAKING_TOOL_FILE_NAME),
       builtCratesFolderPath: folders.builtCratesFolderPath,
       builtCrates: params.builtCrates,

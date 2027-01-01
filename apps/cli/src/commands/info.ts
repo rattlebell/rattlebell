@@ -7,6 +7,7 @@ import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
 import type { CandidateContext, ReleaseAgeWait } from '@rattlebell/resolver/version-refusals';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import {
@@ -40,7 +41,6 @@ import {
 import type { Command, CommandContext } from '../command.ts';
 import type { Block, OutputReader, RichText, Span } from '../output/blocks.ts';
 
-import { buildEndingFetch } from '../lib/ending-fetch.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatPackageScore } from '../lib/format-package-score.ts';
 import { loadLockfile } from '../lib/lockfile.ts';

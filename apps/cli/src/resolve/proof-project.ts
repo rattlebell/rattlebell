@@ -9,9 +9,9 @@ import type { DependencyPrograms } from './run-choice.ts';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
 import { buildFileSystemError } from '../lib/file-system-error.ts';
-import { collectReachableNames } from '../lib/locked-packages.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
 export const buildCycleError = (cycleNames: PackageName[]): BellError =>

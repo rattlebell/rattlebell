@@ -9,7 +9,6 @@ import {
 import {
   collectNamesLeadingTo,
   collectNamesReachableFromManifest,
-  collectReachableNames,
   findLockedVersion,
   findRegistryVersion,
   formatLockedPackage,
@@ -45,42 +44,6 @@ describe('findLockedVersion', () =>
 
     expect(names.map((name) => findLockedVersion(lockfile, name))).toEqual(['1.4.0', null, null]);
     expect(findLockedVersion(null, toSpecName('json'))).toBeNull();
-  });
-});
-
-describe('collectReachableNames', () =>
-{
-  const collectNames = (startNames: string[], nextNames: Record<string, string[]>): [string, string | null][] =>
-  {
-    const reachedFrom = collectReachableNames<string>({
-      startNames: startNames,
-      getNextNames: (name) =>
-      {
-        return nextNames[name] ?? [];
-      },
-    });
-
-    return [...reachedFrom];
-  };
-
-  it('answers the start names and every name their edges lead to, no unreachable one, and ends at a cycle', () =>
-  {
-    expect(collectNames(['a'], { a: ['b'], b: ['a', 'c'], c: [], d: ['a'] })).toEqual([
-      ['a', null],
-      ['b', 'a'],
-      ['c', 'b'],
-    ]);
-  });
-
-  it('goes breadth-first, so each name stands with the first of the names nearest to a start', () =>
-  {
-    expect(collectNames(['a', 'b'], { a: ['c'], b: ['e', 'd'], c: ['d', 'e'], d: ['e'] })).toEqual([
-      ['a', null],
-      ['b', null],
-      ['c', 'a'],
-      ['e', 'b'],
-      ['d', 'b'],
-    ]);
   });
 });
 

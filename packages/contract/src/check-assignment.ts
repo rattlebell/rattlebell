@@ -4,7 +4,7 @@ import type { Result } from './errors.ts';
 
 import { artifactEntryKeySchema } from './artifact-entry.ts';
 import { buildBoundedRecordSchema } from './bounded-collections.ts';
-import { assumedFunctionsSchema, runningCheckRunSchema } from './checks.ts';
+import { runningCheckRunSchema } from './checks.ts';
 import { formatInvalidFields } from './errors.ts';
 import { parseJsonText } from './json-text.ts';
 import { ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT, ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT } from './limits.ts';
@@ -29,8 +29,6 @@ const handedEntrySchema = z.object({
     ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT,
     z.record(z.string(), signedUrlSchema),
   ),
-  // Of the accepted answer of the very run that saved the entry.
-  assumed: assumedFunctionsSchema,
 });
 
 export type HandedEntry = z.infer<typeof handedEntrySchema>;

@@ -1,5 +1,5 @@
 import type { BellError } from '@rattlebell/contract/errors';
-import type { CrateName, PackageName } from '@rattlebell/contract/names';
+import type { CrateName } from '@rattlebell/contract/names';
 
 import type { BuiltCrate } from '../proof-system.ts';
 import type { ToolPath } from './tool-places.ts';
@@ -10,11 +10,9 @@ import {
   buildPackedArtifactFileName,
   requiredArtifactKinds,
 } from '@rattlebell/contract/artifact-entry';
-import { crateNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { buildOutsideCauseError } from './outside-cause-error.ts';
-import { findAnsweringPackageName, getDeclaringCrateName } from './tool-project.ts';
 
 // What a proof takes of a crate an earlier one built, and what it refuses before the tool starts.
 
@@ -112,10 +110,6 @@ export const TAKE_ORDERS_FILE_NAME = 'orders.json';
 type TakeOrder = {
   // The SHA-256 of each unpacked file by its name.
   files: Record<string, string>;
-  // The functions of another language that the tool lists for the crate.
-  foreignFunctionNames: string[];
-  // False where the crate may have more of them.
-  isForeignListWhole: boolean;
 };
 
 // As take-crates.py reads them, with each path as the tool names it and each SHA-256 in hex.
@@ -126,47 +120,13 @@ export type TakeOrders = {
   crates: Record<string, TakeOrder>;
 };
 
-// For each package the one of its built crates that adds the functions of the library of the compiler, such as std::exit,
-// since nothing says which crate calls them: the main one, else the first. A crate the proof makes lists its own.
-const findLibraryCallerNames = (toolProject: ToolProject, builtCrates: BuiltCrate[]): Set<CrateName> =>
-{
-  const callerNames = new Map<PackageName | null, CrateName>();
-
-  for (const { name } of builtCrates)
-  {
-    const packageName = findAnsweringPackageName(toolProject, name);
-
-    if (name === packageName || !callerNames.has(packageName))
-    {
-      callerNames.set(packageName, name);
-    }
-  }
-
-  return new Set(callerNames.values());
-};
-
-// Of the functions its package assumes, those a full proof would list for the crate. One of another crate comes with that
-// crate. Where the project lacks the crate, such as a program of the package, a full proof does not see it either.
-const listForeignFunctionNames = (builtCrate: BuiltCrate, isLibraryCaller: boolean): string[] =>
-{
-  return builtCrate.assumed.functionNames.filter((functionName) =>
-  {
-    const declaringName = getDeclaringCrateName(functionName);
-
-    // The names of the library crates are reserved, so none of them is one of a package.
-    return declaringName === builtCrate.name || (isLibraryCaller && !crateNameSchema.safeParse(declaringName).success);
-  });
-};
-
 // For built crates without a fault of findNamedCrateFault.
 export const buildTakeOrders = (params: {
-  toolProject: ToolProject;
   toolPath: ToolPath;
   builtCratesFolderPath: ToolPath;
   builtCrates: BuiltCrate[];
 }): TakeOrders =>
 {
-  const libraryCallerNames = findLibraryCallerNames(params.toolProject, params.builtCrates);
   const crates = params.builtCrates.map((builtCrate): [string, TakeOrder] =>
   {
     const files = Object.entries(builtCrate.files).map(([fileName, file]): [string, string] =>
@@ -174,11 +134,7 @@ export const buildTakeOrders = (params: {
       return [fileName, integrityToHexDigest(file.integrity)];
     });
 
-    return [builtCrate.name, {
-      files: Object.fromEntries(files),
-      foreignFunctionNames: listForeignFunctionNames(builtCrate, libraryCallerNames.has(builtCrate.name)),
-      isForeignListWhole: builtCrate.assumed.isComplete,
-    }];
+    return [builtCrate.name, { files: Object.fromEntries(files) }];
   });
 
   return {

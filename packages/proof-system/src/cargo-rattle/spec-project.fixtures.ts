@@ -7,7 +7,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildPackedArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { crateNameSchema } from '@rattlebell/contract/names';
@@ -95,15 +95,13 @@ export const getSpecBuiltFileText = (fileName: string): string =>
   return `the content of ${fileName}`;
 };
 
-// With the integrity of each file a proof takes, whose folder stands nowhere. Its package assumes no function.
+// With the integrity of each file a proof takes, whose folder stands nowhere.
 export const buildSpecBuiltCrate = (name: string, versionText = '1.0.0'): BuiltCrate =>
 {
   const crateName = crateNameSchema.parse(name);
   const files = listBuiltFileNames(crateName).map((fileName) =>
   {
-    const bytes = Buffer.from(getSpecBuiltFileText(fileName));
-
-    return [fileName, { integrity: computeIntegrity(bytes), sizeBytes: bytes.length }] as const;
+    return [fileName, computeSizedIntegrity(Buffer.from(getSpecBuiltFileText(fileName)))] as const;
   });
 
   return {
@@ -111,7 +109,6 @@ export const buildSpecBuiltCrate = (name: string, versionText = '1.0.0'): BuiltC
     version: versionSchema.parse(versionText),
     folderPath: `/built/${name}`,
     files: Object.fromEntries(files),
-    assumed: { functionNames: [], isComplete: true },
   };
 };
 

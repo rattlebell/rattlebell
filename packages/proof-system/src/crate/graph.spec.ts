@@ -4,7 +4,7 @@ import type { CrateCycle } from './graph.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildCrateClosures, orderByUses } from './graph.ts';
+import { buildCrateClosures, collectReachableNames, listReachedCrateNames, orderByUses } from './graph.ts';
 
 type SpecCrate = { name: string; usedNames: string[]; };
 
@@ -66,6 +66,58 @@ describe('orderByUses', () =>
   {
     expect(orderSpecCrates({ app: ['gone', 'app'] }, ['app'])).toEqual({ success: false, error: 'app lacks gone' });
     expect(orderSpecCrates({ app: ['app', 'gone'] }, ['app'])).toMatchObject({ error: { kind: 'cycle' } });
+  });
+});
+
+describe('collectReachableNames', () =>
+{
+  const collectNames = (startNames: string[], nextNames: Record<string, string[]>): [string, string | null][] =>
+  {
+    const reachedFrom = collectReachableNames<string>({
+      startNames: startNames,
+      getNextNames: (name) =>
+      {
+        return nextNames[name] ?? [];
+      },
+    });
+
+    return [...reachedFrom];
+  };
+
+  it('answers the start names and every name their edges lead to, no unreachable one, and ends at a cycle', () =>
+  {
+    expect(collectNames(['a'], { a: ['b'], b: ['a', 'c'], c: [], d: ['a'] })).toEqual([
+      ['a', null],
+      ['b', 'a'],
+      ['c', 'b'],
+    ]);
+  });
+
+  it('goes breadth-first, so each name stands with the first of the names nearest to a start', () =>
+  {
+    expect(collectNames(['a', 'b'], { a: ['c'], b: ['e', 'd'], c: ['d', 'e'], d: ['e'] })).toEqual([
+      ['a', null],
+      ['b', null],
+      ['c', 'a'],
+      ['e', 'b'],
+      ['d', 'b'],
+    ]);
+  });
+});
+
+describe('listReachedCrateNames', () =>
+{
+  it('answers the main crate and those it reaches, in the order given, whatever the order of their uses', () =>
+  {
+    const crates = [
+      { name: 'main', dependencyNames: ['std', 'codec'] },
+      { name: 'codec', dependencyNames: ['table', 'other_package'] },
+      { name: 'spare', dependencyNames: ['table', 'main'] },
+      { name: 'table', dependencyNames: [] },
+    ];
+
+    expect([...listReachedCrateNames(crates, 'main')]).toEqual(['main', 'codec', 'table']);
+    expect([...listReachedCrateNames(crates.toReversed(), 'main')]).toEqual(['table', 'codec', 'main']);
   });
 });
 

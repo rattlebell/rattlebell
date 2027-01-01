@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildEndingFetch } from './ending-fetch.ts';
+import { buildEndingFetch, forbidRedirects } from './bound-fetch.ts';
 
 const REQUEST_URL = 'https://r.test/file';
 
@@ -38,5 +38,23 @@ describe('buildEndingFetch', () =>
     canceller.abort();
 
     expect(listAborted()).toEqual([true, true, true]);
+  });
+});
+
+describe('forbidRedirects', () =>
+{
+  it('keeps what else a request says', async () =>
+  {
+    const inits: (RequestInit | undefined)[] = [];
+    const fetchFile = forbidRedirects((_input, init) =>
+    {
+      inits.push(init);
+
+      return Promise.resolve(new Response());
+    });
+
+    await fetchFile(REQUEST_URL, { headers: { accept: 'text/plain' }, redirect: 'follow' });
+
+    expect(inits).toEqual([{ headers: { accept: 'text/plain' }, redirect: 'error' }]);
   });
 });

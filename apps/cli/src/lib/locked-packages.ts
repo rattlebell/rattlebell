@@ -7,6 +7,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findLockedRegistryPackage } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
@@ -120,30 +121,6 @@ export const listPackageChanges = (
   });
 
   return changes.filter((change): change is PackageChange => change !== null);
-};
-
-// The start names and every name the edges of getNextNames lead to from them, each with the name that reached it first,
-// null for a start name. The walk goes breadth-first, so following a name back gives a shortest way to it.
-export const collectReachableNames = <TName extends string>(params: {
-  startNames: TName[];
-  getNextNames: (name: TName) => TName[];
-}): Map<TName, TName | null> =>
-{
-  const reachedFrom = new Map<TName, TName | null>(params.startNames.map((name) => [name, null]));
-
-  // The iteration of a Map also visits the keys set during it, in the order they were set.
-  for (const name of reachedFrom.keys())
-  {
-    for (const nextName of params.getNextNames(name))
-    {
-      if (!reachedFrom.has(nextName))
-      {
-        reachedFrom.set(nextName, name);
-      }
-    }
-  }
-
-  return reachedFrom;
 };
 
 export const collectDependents = (entries: [PackageName, LockedPackage][]): Map<PackageName, PackageName[]> =>

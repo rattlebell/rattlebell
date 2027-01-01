@@ -65,6 +65,46 @@ export const orderByUses = <TName extends string, TCrate extends { name: TName; 
   return { success: true, value: [...orderedCrates.values()] };
 };
 
+// The start names and every name the edges of getNextNames lead to from them, each with the name that reached it first,
+// null for a start name. The walk goes breadth-first, so following a name back gives a shortest way to it.
+export const collectReachableNames = <TName extends string>(params: {
+  startNames: TName[];
+  getNextNames: (name: TName) => TName[];
+}): Map<TName, TName | null> =>
+{
+  const reachedFrom = new Map<TName, TName | null>(params.startNames.map((name) => [name, null]));
+
+  // The iteration of a Map also visits the keys set during it, in the order they were set.
+  for (const name of reachedFrom.keys())
+  {
+    for (const nextName of params.getNextNames(name))
+    {
+      if (!reachedFrom.has(nextName))
+      {
+        reachedFrom.set(nextName, name);
+      }
+    }
+  }
+
+  return reachedFrom;
+};
+
+// The crates of a package that one above it gets: the main crate, where it starts, and each internal one below that. In
+// the order of the crates, which need not be that of their uses. A name that is none of them counts as no crate.
+export const listReachedCrateNames = <TName extends string>(
+  crates: { name: TName; dependencyNames: TName[]; }[],
+  mainCrateName: TName,
+): Set<TName> =>
+{
+  const dependencyNames = new Map(crates.map((crate) => [crate.name, crate.dependencyNames]));
+  const reachedNames = collectReachableNames({
+    startNames: [mainCrateName],
+    getNextNames: (name) => dependencyNames.get(name) ?? [],
+  });
+
+  return new Set(crates.map((crate) => crate.name).filter((name) => reachedNames.has(name)));
+};
+
 // The names of every crate below each crate, and its own as the last one. Each crate stands after those it depends on; a
 // name that is none of them, such as one of a crate left out, counts as no crate.
 export const buildCrateClosures = <TName extends string>(

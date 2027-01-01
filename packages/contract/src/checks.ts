@@ -76,7 +76,7 @@ export const unprovedGoalSchema = z.object({
 export type UnprovedGoal = z.infer<typeof unprovedGoalSchema>;
 
 // What a proof takes on trust: the contracts of functions of another language.
-export const assumedFunctionsSchema = z.object({
+const assumedFunctionsSchema = z.object({
   functionNames: reportedNamesSchema,
   // False where there may be more than the names: the proof system could not read every place, or a bound cut them.
   isComplete: z.boolean(),

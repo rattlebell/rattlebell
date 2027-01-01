@@ -41,7 +41,6 @@ const specHandedEntry = {
   key: specPackageBelow.key,
   document: specDocument,
   artifactUrls: { [typingFileName]: buildSignedUrl(typingFileName) },
-  assumed: { functionNames: ['acme__strings::getpid'], isComplete: true },
 };
 
 const specAssignment = {
@@ -82,7 +81,6 @@ describe('parseCheckAssignment', () =>
           ...specHandedEntry,
           ...specUnknownFields,
           document: { ...specDocument, ...specUnknownFields },
-          assumed: { ...specHandedEntry.assumed, ...specUnknownFields },
         },
       },
     };
@@ -132,11 +130,6 @@ describe('parseCheckAssignment', () =>
       case: 'a document without a size',
       assignment: buildAssignmentWithEntry({ ...specHandedEntry, document: { ...specDocument, sizeBytes: undefined } }),
       field: 'entries.*.document.sizeBytes',
-    },
-    {
-      case: 'an entry without the functions its answer takes on trust',
-      assignment: buildAssignmentWithEntry({ ...specHandedEntry, assumed: undefined }),
-      field: 'entries.*.assumed',
     },
     {
       case: 'a version that is none of a package below',

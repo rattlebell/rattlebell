@@ -30,12 +30,7 @@ import {
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
-import {
-  buildSpecBuiltCrate,
-  createSpecBuiltCrate,
-  getSpecBuiltFileText,
-  specProjectWithInternalCrates,
-} from './spec-project.fixtures.ts';
+import { buildSpecBuiltCrate, createSpecBuiltCrate, getSpecBuiltFileText } from './spec-project.fixtures.ts';
 import { getToolFolders, toolPathSchema } from './tool-places.ts';
 import { buildProofToolProject, buildTestToolProject, buildToolProject } from './tool-project.ts';
 
@@ -452,7 +447,6 @@ describe('writeBuiltCrates', () =>
   {
     const folders = getToolFolders(join(await createTemporaryFolder(), 'work'), join);
     const orders = buildTakeOrders({
-      toolProject: buildProofToolProject(specProjectWithInternalCrates),
       toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
       builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
       builtCrates: builtCrates,
@@ -585,6 +579,24 @@ describe('writeBuiltCrates', () =>
       },
     });
     expect(size).toBeLessThanOrEqual(sizeBytes);
+  });
+
+  it('writes over no file that stands where one unpacks', async () =>
+  {
+    const builtCrate = await createSpecBuiltCrate('acme__base');
+    const { orders, folders } = await writeSpecCrates([builtCrate]);
+    const standingTexts = await loadFolderTexts(folders.builtCratesFolderPath);
+
+    expect(await writeBuiltCrates({ builtCrates: [builtCrate], orders: orders, folders: folders })).toMatchObject({
+      success: false,
+      error: {
+        code: 'internal',
+        message: expect.stringContaining(
+          'Writing the file acme__base.rti of the built crate acme__base failed: EEXIST',
+        ) as unknown,
+      },
+    });
+    expect(await loadFolderTexts(folders.builtCratesFolderPath)).toEqual(standingTexts);
   });
 
   // The rights of a file stop neither root nor a user of Windows.

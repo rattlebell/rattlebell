@@ -8,6 +8,7 @@ import type { MemberScopes } from '@rattlebell/contract/routes/members';
 import type { PackageVisibility } from '@rattlebell/contract/routes/publish';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
 import { fetchServedFile } from '@rattlebell/contract/client';
 import { downloadSignedFile, loadMembersFirst } from '@rattlebell/contract/member-reading';
 import {
@@ -87,7 +88,6 @@ const buildNoTwinError = (name: PackageName): BellError =>
   };
 };
 
-// A redirect would hand the signed URL to a host the registry did not name.
 const fetchSignedTarball = (params: {
   fetch: typeof fetch;
   signedUrl: string;
@@ -95,7 +95,7 @@ const fetchSignedTarball = (params: {
 }): Promise<BellResult<Response>> =>
 {
   return fetchServedFile({
-    fetch: (input, init) => params.fetch(input, { ...init, redirect: 'error' }),
+    fetch: forbidRedirects(params.fetch),
     url: params.signedUrl,
     buildUnansweredError: (address) =>
     {

@@ -1,11 +1,5 @@
 import type { ReadableFunction } from '@rattlebell/contract/capabilities';
-import type {
-  AssumedFunctions,
-  CheckAnswer,
-  CheckProvenance,
-  ProofSystemIdentity,
-  SourcePlace,
-} from '@rattlebell/contract/checks';
+import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -151,8 +145,6 @@ export type BuiltCrate = {
   folderPath: string;
   // Of each file once it is unpacked, by its name.
   files: Record<string, SizedIntegrity>;
-  // Of the accepted answer of the package that holds the crate.
-  assumed: AssumedFunctions;
 };
 
 // Once the tool was handed built crates, the proof refuses no crate: what it does not accept is undecided, since a taken

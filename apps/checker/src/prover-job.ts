@@ -8,12 +8,7 @@ import type { CheckerCommandRun } from './checker/user.ts';
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { artifactEntryInputsSchema } from '@rattlebell/contract/artifact-entry';
 import { buildBoundedListSchema } from '@rattlebell/contract/bounded-collections';
-import {
-  assumedFunctionsSchema,
-  checkAnswerSchema,
-  checkedProgramSchema,
-  checkProvenanceSchema,
-} from '@rattlebell/contract/checks';
+import { checkAnswerSchema, checkedProgramSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
@@ -54,7 +49,6 @@ export const proverJobSchema = z.object({
     version: versionSchema,
     folderPath: z.string(),
     files: z.record(z.string(), sizedIntegritySchema),
-    assumed: assumedFunctionsSchema,
   })),
   // An empty folder that belongs to the checker user.
   workFolderPath: z.string(),
