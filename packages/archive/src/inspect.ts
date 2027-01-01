@@ -35,6 +35,8 @@ export type ArchiveContents = {
   manifestText: string | null;
   // The bytes of the files of the archive in sum, as they will stand on disk.
   unpackedBytes: number;
+  // Counts explicit directories and links too. The package writer emits regular files alone.
+  entryCount: number;
   filePaths: Set<string>;
   siblingLinks: ArchiveEntrySiblingLink[];
 };
@@ -155,6 +157,7 @@ const buildAdmissionVisitor = (
       return {
         manifestText: manifestText,
         unpackedBytes: ledger.totals.unpackedBytes,
+        entryCount: ledger.totals.entryCount,
         filePaths: ledger.filePaths,
         siblingLinks: ledger.siblingLinks,
       };

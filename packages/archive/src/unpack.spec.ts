@@ -150,8 +150,11 @@ describe('unpackArchive', () =>
     for (const [relativePath, content] of Object.entries(PACKAGE_FILES))
     {
       const filePath = path.join(run.targetFolderPath, relativePath);
+      const info = await fs.stat(filePath);
+
       expect(await fs.readFile(filePath, 'utf8')).toBe(content);
-      expect((await fs.stat(filePath)).mode & 0o777).toBe(toSystemFileMode(0o644));
+      expect(info.mode & 0o777).toBe(toSystemFileMode(0o644));
+      expect(info.mtime).toEqual(new Date('1985-10-26T08:15:00.000Z'));
     }
   });
 
@@ -166,6 +169,59 @@ describe('unpackArchive', () =>
 
     expect(run.result).toEqual({ success: true, value: null });
   }, 2000);
+
+  it('unpacks files sharing long paths, including empty files and files that span many chunks', async () =>
+  {
+    const folder = 'sources/'.repeat(15);
+    const large = Buffer.from('pub fn answer() -> u8 { 42 }\n'.repeat(12_000));
+    const entries: ArchiveFixtureEntry[] = [
+      { type: 'File', path: `${folder}first.rt`, body: 'first', mode: 0o640 },
+      { type: 'File', path: `${folder}empty.rt`, body: '', mode: 0o644 },
+      { type: 'File', path: `${folder}more/large.rt`, body: large, mode: 0o644 },
+      { type: 'File', path: `${folder}last.rt`, body: 'last', mode: 0o644 },
+    ];
+
+    const run = await unpackIntoWorkFolder({ bytes: buildGzipArchive(entries), rules: packageArchiveRules });
+
+    expect(run.result).toEqual({ success: true, value: null });
+    for (const entry of entries)
+    {
+      const filePath = path.join(run.targetFolderPath, entry.path);
+
+      expect((await fs.readFile(filePath)).equals(Buffer.from(entry.body))).toBe(true);
+      expect((await fs.stat(filePath)).mode & 0o777).toBe(toSystemFileMode(entry.mode));
+    }
+  });
+
+  it('keeps explicit empty folders and a folder named again after a file in it', async () =>
+  {
+    const bytes = buildGzipArchive([
+      { type: 'Directory', path: 'docs/empty/', body: '', mode: 0o755 },
+      { type: 'File', path: 'src/part/main.rt', body: 'fn main() {}', mode: 0o644 },
+      { type: 'Directory', path: 'src/part/', body: '', mode: 0o755 },
+    ]);
+
+    const run = await unpackIntoWorkFolder({ bytes: bytes, rules: packageArchiveRules });
+
+    expect(run.result).toEqual({ success: true, value: null });
+    expect(await fs.readdir(path.join(run.targetFolderPath, 'docs/empty'))).toEqual([]);
+    expect(await fs.readFile(path.join(run.targetFolderPath, 'src/part/main.rt'), 'utf8')).toBe('fn main() {}');
+  });
+
+  it('still unpacks into an existing tree with a file of the same name', async () =>
+  {
+    const target = await createTemporaryFolder();
+    await writeFolderFiles(target, { 'src/main.rt': 'earlier', 'src/other.rt': 'untouched' });
+    const run = await unpackIntoWorkFolder({
+      targetFolderPath: target,
+      bytes: buildGzipArchive(buildFileEntries({ 'src/main.rt': 'later' })),
+      rules: packageArchiveRules,
+    });
+
+    expect(run.result).toEqual({ success: true, value: null });
+    expect(await fs.readFile(path.join(target, 'src/main.rt'), 'utf8')).toBe('later');
+    expect(await fs.readFile(path.join(target, 'src/other.rt'), 'utf8')).toBe('untouched');
+  });
 
   it('answers integrity-mismatch and writes no entry', async () =>
   {
