@@ -4,7 +4,6 @@ import type { Keyword } from '@rattlebell/contract/keywords';
 import type { PackageRanking, PackageSearchText } from '@rattlebell/contract/package-search';
 import type { MemberPackageListing } from '@rattlebell/contract/routes/members';
 import type { DatedPackageListing, PackageListing } from '@rattlebell/contract/routes/packages';
-import type { z } from 'zod';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -15,11 +14,12 @@ import {
   isMatchingSearch,
   packageSearchTextSchema,
   packageSortChoices,
-  packageSortSchema,
+  packageSorts,
   toPackageRanking,
   toPackageSearchText,
 } from '@rattlebell/contract/package-search';
 import { searchRoutes } from '@rattlebell/contract/routes/search';
+import { z } from 'zod';
 
 import type { Command } from '../command.ts';
 import type { Block, RichText } from '../output/blocks.ts';
@@ -41,8 +41,8 @@ type SearchListing =
     likeCount: PackageListing['starCount'];
   };
 
-// Without bells, the name between stars and likes, which no release of bell took.
-const searchSortSchema = packageSortSchema.exclude(['bells']);
+// The offered sorts alone: packageSortSchema also takes their older names, which no release of bell took.
+const searchSortSchema = z.enum(packageSorts);
 
 export type SearchSort = z.infer<typeof searchSortSchema>;
 
@@ -216,11 +216,10 @@ const formatFigure = (figure: number | null | undefined): string =>
 
 const buildPackageTable = (listings: ShownListing[], sort?: SearchSort): Block =>
 {
-  const ranking = sort === undefined ? null : toPackageRanking(sort);
-  const scores = ranking === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
-  const likes = ranking === 'stars' || listings.some((listing) => typeof listing.likeCount === 'number');
-  const newest = ranking === 'newest';
-  const downloads = ranking === 'weekly-downloads';
+  const scores = sort === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
+  const likes = sort === 'likes' || listings.some((listing) => typeof listing.likeCount === 'number');
+  const newest = sort === 'newest';
+  const downloads = sort === 'weekly-downloads';
 
   return {
     kind: 'table',

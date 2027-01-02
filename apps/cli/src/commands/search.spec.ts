@@ -274,8 +274,6 @@ describe('bell search', () =>
     { sort: 'newest', ranking: 'newest', column: 'First published', figure: '2025-03-09' },
     { sort: 'weekly-downloads', ranking: 'weekly-downloads', column: 'Downloads (7d)', figure: '42' },
     { sort: 'likes', ranking: 'stars', column: 'Likes', figure: '6' },
-    // The older name of likes, which scripts pass.
-    { sort: 'stars', ranking: 'stars', column: 'Likes', figure: '6' },
     { sort: 'score', ranking: 'score', column: 'Score', figure: '88.2' },
   ])('shows the first page by $sort with its deciding column in either form', async (example) =>
   {
@@ -317,7 +315,6 @@ describe('bell search', () =>
   it.each<{ ranking: SearchSort; column: string; }>([
     { ranking: 'score', column: 'Score' },
     { ranking: 'likes', column: 'Likes' },
-    { ranking: 'stars', column: 'Likes' },
   ])('keeps the column $column of the ranking $ranking when no package has the figure', ({ ranking, column }) =>
   {
     const result = buildSearchResult({
@@ -365,8 +362,9 @@ describe('bell search', () =>
 
   it.each([
     { sort: 'name', positionals: [], fix: 'Write one of likes, score, newest, or weekly-downloads after --sort.' },
-    // The contract takes it for the website alone.
+    // The contract takes the older names of likes for the website alone.
     { sort: 'bells', positionals: [], fix: 'Write one of likes, score, newest, or weekly-downloads after --sort.' },
+    { sort: 'stars', positionals: [], fix: 'Write one of likes, score, newest, or weekly-downloads after --sort.' },
     {
       sort: 'likes',
       positionals: ['file'],
