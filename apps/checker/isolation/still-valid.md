@@ -48,6 +48,7 @@ apps/checker/src/checker/user.ts: a stdout past its 16 MiB gave no verdict befor
 apps/checker/src/artifact-entry/handed-artifacts.ts: the caller now names the kinds of files it needs, and a check names those of a proof, so it takes and leaves out the same entries as before.
 apps/checker/src/artifact-entry/load-handed-entries.ts: it hands the kinds of its caller on, and a check names those of a proof, so it loads the same files with the same hashes and the same room as before.
 apps/checker/src/artifact-entry/plan-check-entry.ts: only the type of a parameter names less, so a check plans the same entries with the same keys as before.
+apps/checker/src/check/prove-check.ts: it hands the loader of its assignment the parse and the name of the task, which the loader held before, so a check reads and refuses the same assignments with the same texts.
 apps/checker/src/check/taken-entries.ts: it names the kinds of a proof, which the loader took on its own before.
 apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and a plan of a spec only leaves out the version of bell, which was no part of it before.
 ```

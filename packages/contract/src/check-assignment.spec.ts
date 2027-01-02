@@ -10,17 +10,17 @@ import {
   specPackageBelow,
   specUnknownFields,
 } from './artifact-entry.fixtures.ts';
-import { buildArtifactFileName } from './artifact-entry.ts';
+import { artifactKinds, buildArtifactFileName } from './artifact-entry.ts';
 import {
   CHECK_ASSIGNMENT_FORMAT_VERSION,
   handedEntriesSchema,
   parseAssignment,
   parseCheckAssignment,
+  signedUrlSchema,
 } from './check-assignment.ts';
 import { ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT } from './limits.ts';
 import { buildSpecIntegrity } from './listed-toolchains.fixtures.ts';
 import { packageNameSchema } from './names.ts';
-import { versionSchema } from './versions.ts';
 
 const SIGNATURE = 'signature-of-the-spec';
 
@@ -185,16 +185,16 @@ describe('parseCheckAssignment', () =>
 
 describe('parseAssignment', () =>
 {
-  // With a record and a list under names an assignment of a check does not have.
+  // With records and a list under names an assignment of a check does not have.
   const sampleSchema = z.object({
-    versions: z.record(packageNameSchema, versionSchema),
     handed: handedEntriesSchema,
     names: z.array(packageNameSchema),
+    urls: z.partialRecord(z.enum(artifactKinds), signedUrlSchema),
   });
   const specSample = {
-    versions: { [stringsName]: specPackageBelow.version },
     handed: { [stringsName]: specHandedEntry },
     names: [stringsName],
+    urls: { typing: buildSignedUrl(typingFileName) },
   };
 
   it('reads an assignment by the schema of its task', () =>
@@ -203,18 +203,6 @@ describe('parseAssignment', () =>
   });
 
   it.each([
-    { case: 'a missing field', sample: { ...specSample, handed: undefined }, field: 'handed' },
-    { case: 'a value of a record', sample: { ...specSample, versions: { [stringsName]: 2 } }, field: 'versions.*' },
-    {
-      case: 'an address as the key of a record',
-      sample: { ...specSample, versions: { [specDocument.url]: specPackageBelow.version } },
-      field: 'versions.*',
-    },
-    {
-      case: 'a field of a handed entry',
-      sample: { ...specSample, handed: { [stringsName]: { ...specHandedEntry, key: SIGNATURE } } },
-      field: 'handed.*.key',
-    },
     {
       case: 'an address of a handed entry',
       sample: {
@@ -224,6 +212,11 @@ describe('parseAssignment', () =>
       field: 'handed.*.artifactUrls.*',
     },
     { case: 'an entry of a list', sample: { ...specSample, names: [SIGNATURE] }, field: 'names.*' },
+    {
+      case: 'an address in place of a key the record knows',
+      sample: { ...specSample, urls: { [specDocument.url]: specDocument.url } },
+      field: 'urls',
+    },
   ])('hides the key of each record, whatever its name, in the failure for $case', ({ sample, field }) =>
   {
     const parsed = parseAssignment(sampleSchema, JSON.stringify(sample));

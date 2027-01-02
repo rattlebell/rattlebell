@@ -11,9 +11,9 @@ import { ARTIFACT_ENTRY_ARTIFACT_MAX_COUNT, ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COU
 import { findOwnEntry, packageNameSchema } from './names.ts';
 import { sizedIntegritySchema } from './versions.ts';
 
-// What whoever starts a check hands to its task alone: the run, and the artifact entries the task may take. No route
-// answers one, since the addresses in it open files nobody else may load. Whoever holds the address of an assignment
-// holds all of it.
+// What whoever starts a task hands to it alone. Every assignment shares the artifact entries the task may take and the
+// parse, and the one of a check adds the run. No route answers an assignment, since the addresses in it open files nobody
+// else may load. Whoever holds the address of an assignment holds all of it.
 
 // A change an older checker would misread takes the next number. A new field does not, since the parse drops it.
 export const CHECK_ASSIGNMENT_FORMAT_VERSION = 1;
@@ -102,7 +102,12 @@ export const parseAssignment = <TAssignment>(
 
   const firstIssues = assignment.error.issues.slice(0, 1).map((issue) =>
   {
-    return { ...issue, path: hideRecordKeys(schema, issue.path) };
+    return {
+      ...issue,
+      path: hideRecordKeys(schema, issue.path),
+      // The message of zod repeats each unknown key.
+      message: issue.code === 'unrecognized_keys' ? 'holds a key it does not know' : issue.message,
+    };
   });
 
   return { success: false, error: formatInvalidFields(firstIssues) };

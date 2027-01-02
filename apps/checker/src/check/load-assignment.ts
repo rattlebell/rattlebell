@@ -1,10 +1,8 @@
-import type { CheckAssignment } from '@rattlebell/contract/check-assignment';
 import type { BellError, Result } from '@rattlebell/contract/errors';
 
 import type { SignedAssignment } from '../checker/environment.ts';
 
 import { drainServedFile, gatherServedFile } from '@rattlebell/archive/served-file';
-import { parseCheckAssignment } from '@rattlebell/contract/check-assignment';
 import { CHECK_ASSIGNMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
@@ -71,17 +69,4 @@ export const loadSignedAssignment = async <TAssignment>(params: {
   return assignment.success
     ? assignment
     : { success: false, error: `${fileText} is not valid: ${assignment.error}` };
-};
-
-export const loadAssignment = (
-  fetchAssignment: typeof fetch,
-  signedAssignment: SignedAssignment,
-): Promise<Result<CheckAssignment, string>> =>
-{
-  return loadSignedAssignment({
-    fetch: fetchAssignment,
-    signedAssignment: signedAssignment,
-    taskText: 'check',
-    parse: parseCheckAssignment,
-  });
 };
