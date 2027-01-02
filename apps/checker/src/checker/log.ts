@@ -1,29 +1,7 @@
-export type CheckerLogEvent =
-  | 'environment-invalid'
-  | 'checker-user-invalid'
-  | 'storage-unavailable'
-  | 'run-started'
-  | 'toolchain-not-listed'
-  | 'step-ended'
-  | 'crate-list-stderr'
-  | 'prover-stderr'
-  | 'check-answered'
-  | 'check-undecided'
-  | 'program-not-saved'
-  | 'artifact-entry-not-saved'
-  | 'result-saved'
-  | 'result-not-saved'
-  | 'toolchain-prepared'
-  | 'toolchain-not-prepared';
-
-// Never a credential, never a value of the environment but the identifiers of the check, never the body of an answer.
-export type CheckerLogFacts = Record<string, string | number | string[]>;
-
-export type CheckerLog = (event: CheckerLogEvent, facts: CheckerLogFacts) => void;
-
-// The facts the log of a private check keeps of each event, null for an event it leaves out: no name, no line of source,
-// and no reason that could quote one. docs/platform-checker.md lists what such a check then records nowhere.
-const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
+// Every event of the log, with the facts that of a private check keeps of it, null for an event it leaves out: no name,
+// no line of source, and no reason that could quote one. docs/platform-checker.md lists what such a check then records
+// nowhere.
+const privateCheckFactNames = {
   'environment-invalid': ['variableNames'],
   'checker-user-invalid': ['userName', 'reason'],
   'storage-unavailable': ['failure', 'reason'],
@@ -32,6 +10,12 @@ const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
   'step-ended': ['step', 'durationMs'],
   'crate-list-stderr': null,
   'prover-stderr': null,
+  'entry-left-out': [],
+  'entry-hash-mismatch': [],
+  'entries-taken': ['count'],
+  // The word of the confined process, which nothing of the runner compared, so its line says no more than that.
+  'built-crate-mismatch-reported': [],
+  'proof-discarded': [],
   'check-answered': ['state'],
   'check-undecided': null,
   'program-not-saved': null,
@@ -40,13 +24,21 @@ const privateCheckFactNames: Record<CheckerLogEvent, string[] | null> = {
   'result-not-saved': ['reason'],
   'toolchain-prepared': null,
   'toolchain-not-prepared': null,
-};
+} satisfies Record<string, string[] | null>;
+
+export type CheckerLogEvent = keyof typeof privateCheckFactNames;
+
+// Never a credential or a signed address, never a value of the environment but the identifiers of the check, and never
+// the body of an answer but that of a discarded proof, which stands nowhere else.
+export type CheckerLogFacts = Record<string, string | number | string[]>;
+
+export type CheckerLog = (event: CheckerLogEvent, facts: CheckerLogFacts) => void;
 
 export const createPrivateCheckLog = (log: CheckerLog): CheckerLog =>
 {
   return (event, facts) =>
   {
-    const factNames = privateCheckFactNames[event];
+    const factNames: string[] | null = privateCheckFactNames[event];
 
     if (factNames === null)
     {

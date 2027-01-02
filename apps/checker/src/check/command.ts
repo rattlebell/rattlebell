@@ -5,6 +5,7 @@ import type { MemberAccess } from '../checker/environment.ts';
 import type { CheckerLog, CheckerLogFacts } from '../checker/log.ts';
 
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
+import { canTakeBuiltCrates } from '@rattlebell/proof-system/cargo-rattle';
 
 import { createAwsPlatformCheckStorage } from '../aws-platform-check-storage.ts';
 import { parseCheckerEnvironment } from '../checker/environment.ts';
@@ -92,6 +93,7 @@ export const runCheckCommand = async (programCommand: string[]): Promise<number>
     programCommand: programCommand,
     toolchainsFolderPath: TOOLCHAINS_FOLDER_PATH,
     bellVersion: BELL_VERSION,
+    canTakeBuiltCrates: canTakeBuiltCrates,
     endCheckerProcesses: (onStderrLine) =>
     {
       return endCheckerUserProcesses(checkerUser.value, onStderrLine);

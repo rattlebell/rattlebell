@@ -1,29 +1,44 @@
 import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
-import type { SpecCheckEnd, SpecPackageCrates } from './run-platform-check.fixtures.ts';
+import type { EntryLeftOutReason } from './artifact-entry/handed-artifacts.ts';
+import type { SpecHandedEntry } from './artifact-entry/handed-entries.fixtures.ts';
+import type { SpecAssignment, SpecCheckEnd, SpecPackageCrates } from './run-platform-check.fixtures.ts';
 
+import { basename, dirname } from 'node:path';
 import { Readable } from 'node:stream';
+import { zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import {
   answerBytes,
   answerJson,
   answerRedirect,
   startSpecRegistry,
 } from '@rattlebell/child-process/spec-registry.fixtures';
-import { parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { artifactEntryKeySchema, parseArtifactEntry, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { buildJsonAnswer, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import { CHECK_ASSIGNMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { acceptedAnswer, checkIdentity, parserName, textName } from './checked-packages.fixtures.ts';
+import { entryLeftOutTexts } from './artifact-entry/handed-artifacts.ts';
+import { buildSpecHandedEntry, putSpecArtifact, waitForAbort } from './artifact-entry/handed-entries.fixtures.ts';
+import {
+  acceptedAnswer,
+  buildGrammarPackages,
+  checkIdentity,
+  discardedAnswer,
+  parserName,
+  refusedAnswer,
+  textName,
+} from './checked-packages.fixtures.ts';
 import {
   memberCheckPath,
   parserDownloadPath,
   runPrivateSpecCheck,
   SPEC_READ_TOKEN,
-  SPEC_SIGNATURE,
   SPEC_SOURCE_LINE,
 } from './private-check.fixtures.ts';
 import { buildSpecArtifactTexts } from './proof-folder.fixtures.ts';
@@ -31,9 +46,12 @@ import {
   buildCrateListLine,
   buildReportedProgram,
   compilerKey,
+  listBuiltCrateNames,
+  listFactsOf,
   listSavedTexts,
   runningCheck,
   runSpecCheck,
+  specAssignmentUrl,
   STARTED_AT_MS,
 } from './run-platform-check.fixtures.ts';
 import { listedToolchain } from './spec-toolchain.fixtures.ts';
@@ -59,6 +77,7 @@ const buildNoVerdictDocument = (reason: unknown): unknown =>
 afterEach(() =>
 {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe('runPlatformCheck', () =>
@@ -420,7 +439,7 @@ describe('runPlatformCheck that saves the artifacts', () =>
     expect(run.savedDocuments).toEqual([
       buildSavedDocument(acceptedAnswer, {
         programs: [{ ...buildReportedProgram('serve', 'a server'), sizeBytes: 8 }],
-        artifactEntry: { integrity: computeIntegrity(bytes), sizeBytes: bytes.length },
+        artifactEntry: computeSizedIntegrity(bytes),
       }),
     ]);
     expect(entry.inputs).toMatchObject({
@@ -527,21 +546,7 @@ describe('runPlatformCheck that saves the artifacts', () =>
   });
 
   it.each<{ title: string; answer: CheckAnswer; }>([
-    {
-      title: 'refused for a goal',
-      answer: {
-        state: 'refused',
-        cause: {
-          kind: 'goals-unproved',
-          goals: [{
-            place: { path: 'src/lib.rt', line: 1, column: 1 },
-            functionName: 'acme__parser::parse',
-            message: 'a goal',
-          }],
-          goalCount: 1,
-        },
-      },
-    },
+    { title: 'refused for a goal', answer: refusedAnswer },
     {
       title: 'refused since the compiler rejects its source',
       answer: { state: 'refused', cause: { kind: 'source-rejected', message: 'no such name', place: null } },
@@ -656,6 +661,421 @@ describe('runPlatformCheck that saves the artifacts', () =>
   });
 });
 
+const { parser: handedParser, grammar: handedGrammar, text: handedText } = buildGrammarPackages();
+
+// Two packages below the version, so a run can leave the entry of one out and take the other.
+const handedPackages = [handedParser, handedGrammar, handedText];
+
+const runHandedSpecCheck = (params: Parameters<typeof runSpecCheck>[0]): ReturnType<typeof runSpecCheck> =>
+{
+  return runSpecCheck({ packages: handedPackages, assignment: {}, ...params });
+};
+
+// Changes the entry of core_text alone.
+const changeTextEntry = (
+  change: (entry: SpecHandedEntry, plan: ArtifactEntryPlan) => SpecHandedEntry,
+): SpecAssignment =>
+{
+  return { changeEntry: (entry, plan) => plan.inputs.name === textName ? change(entry, plan) : entry };
+};
+
+const discardedDocument = buildSavedDocument(discardedAnswer);
+
+describe('runPlatformCheck that is handed entries', () =>
+{
+  it('hands the prover process the files of each package below the version, and its answer stands', async () =>
+  {
+    const run = await runHandedSpecCheck({});
+    const builtCrates = run.prover?.job.builtCrates ?? [];
+
+    expect(listBuiltCrateNames(run).toSorted()).toEqual(['acme__grammar', 'core_text']);
+
+    for (const crate of builtCrates)
+    {
+      const texts = buildSpecArtifactTexts([crate.name], requiredArtifactKinds.proof)[crate.name];
+      const fileNames = requiredArtifactKinds.proof.map((kind) => `${crate.name}.${kind}`);
+      const spooledFiles = run.homeFiles.filter((file) => dirname(file.path) === crate.folderPath);
+
+      expect(Object.keys(crate.files).toSorted()).toEqual(fileNames.toSorted());
+      expect(spooledFiles.map((file) => [basename(file.path), zstdDecompressSync(file.bytes).toString()]).toSorted())
+        .toEqual(Object.entries(texts ?? {}).map(([kind, text]) => [`${crate.name}.${kind}.zst`, text]).toSorted());
+    }
+
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.logEntries.map(({ event, facts }) => event === 'step-ended' ? facts['step'] : event)).toEqual([
+      'toolchain',
+      'tarballs',
+      'crate-list-stderr',
+      'crates',
+      'entries',
+      'entries-taken',
+      'prover-stderr',
+      'proof',
+      'check-answered',
+      'result-saved',
+    ]);
+    expect(listFactsOf(run, 'entries-taken')).toEqual([
+      { packages: builtCrates.map((crate) => crate.name), count: 2 },
+    ]);
+  });
+
+  it('takes its run from the assignment, and asks the registry for none', async () =>
+  {
+    const run = await runHandedSpecCheck({});
+    const otherRun = await runSpecCheck({ packages: handedPackages });
+
+    expect(run.registryPaths.filter((path) => path.includes('/checks/'))).toEqual([]);
+    expect(otherRun.registryPaths.filter((path) => path.includes('/checks/'))).toHaveLength(1);
+    expect(run.prover?.job.packages.map((entry) => entry.name)).toEqual(
+      otherRun.prover?.job.packages.map((entry) => entry.name),
+    );
+  });
+
+  it('loads each file without a token, and lets no redirect of one through', async () =>
+  {
+    const run = await runHandedSpecCheck({});
+
+    // The assignment, then the document and the files of each of two entries.
+    expect(run.fileRequests).toHaveLength(1 + 2 * (1 + requiredArtifactKinds.proof.length));
+    expect(run.fileRequests.every((request) => request.authorization === null)).toBe(true);
+    expect(run.fileRequests.every((request) => request.redirect === 'error')).toBe(true);
+  });
+
+  it('keeps the address of its assignment from each process of the checker user', async () =>
+  {
+    vi.stubEnv('PLATFORM_CHECK_ASSIGNMENT_URL', specAssignmentUrl);
+
+    // Throws where a place of one of them holds a part of the address.
+    const run = await runHandedSpecCheck({});
+
+    expect(run.crateList).not.toBeNull();
+    expect(run.prover).not.toBeNull();
+  });
+
+  it('runs as without an assignment where that hands it no entry', async () =>
+  {
+    const run = await runHandedSpecCheck({ assignment: { changeEntry: () => null } });
+    const otherRun = await runSpecCheck({ packages: handedPackages });
+
+    expect(run.crateList).toBeNull();
+    expect(run.logEntries).toEqual(otherRun.logEntries);
+    expect(run.homeFileNames).toEqual(otherRun.homeFileNames);
+    expect(run.savedDocuments).toEqual(otherRun.savedDocuments);
+    expect({ ...run.prover?.job, packages: null, toolchain: null, workFolderPath: null }).toEqual(
+      { ...otherRun.prover?.job, packages: null, toolchain: null, workFolderPath: null },
+    );
+  });
+
+  it.each<{ reason: EntryLeftOutReason; assignment: SpecAssignment; timeoutSeconds?: number; }>([
+    {
+      reason: 'other-key',
+      assignment: changeTextEntry((_entry, plan) =>
+      {
+        return buildSpecHandedEntry({ ...plan, key: artifactEntryKeySchema.parse('3c'.repeat(32)) });
+      }),
+    },
+    {
+      reason: 'not-loaded',
+      assignment: changeTextEntry((entry) => ({ ...entry, files: new Map() })),
+    },
+    {
+      reason: 'hash-mismatch',
+      assignment: changeTextEntry((entry) => putSpecArtifact(entry, 'core_text.rti', Buffer.from('other bytes'))),
+    },
+    {
+      reason: 'unreadable',
+      assignment: changeTextEntry((_entry, plan) =>
+      {
+        return buildSpecHandedEntry(plan, (document) => ({ ...document, formatVersion: 99 }));
+      }),
+    },
+    {
+      reason: 'incomplete',
+      assignment: changeTextEntry((entry) => ({ ...entry, handed: { ...entry.handed, artifactUrls: {} } })),
+    },
+    {
+      reason: 'out-of-time',
+      assignment: {
+        answerFile: (url, signal) => url.includes('core_text') ? waitForAbort(url, signal) : null,
+      },
+      // The hard stop stands 30 s before the timeout, and the load has a tenth of the 15 s to it.
+      timeoutSeconds: 45,
+    },
+  ])('makes a package itself whose entry is left out as $reason, and takes the other', async (testCase) =>
+  {
+    const run = await runHandedSpecCheck({
+      assignment: testCase.assignment,
+      timeoutSeconds: testCase.timeoutSeconds ?? 3600,
+    });
+    const event = testCase.reason === 'hash-mismatch' ? 'entry-hash-mismatch' : 'entry-left-out';
+
+    expect(listBuiltCrateNames(run)).toEqual(['acme__grammar']);
+    expect(run.homeFiles.filter((file) => file.path.includes('/entries/core_text/'))).toEqual([]);
+    expect(listFactsOf(run, event)).toEqual([
+      { name: 'core_text', version: '2.0.1', reason: entryLeftOutTexts[testCase.reason] },
+    ]);
+    expect(listFactsOf(run, 'entries-taken')).toEqual([{ packages: ['acme__grammar'], count: 1 }]);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+  });
+
+  it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: EntryLeftOutReason; }>([
+    {
+      title: 'the tool takes no built crate',
+      run: { canTakeBuiltCrates: { success: true, value: false } },
+      reason: 'tool-takes-none',
+    },
+    {
+      title: 'the tool cannot be read',
+      run: {
+        canTakeBuiltCrates: {
+          success: false,
+          error: { code: 'not-found', message: 'The tool is missing.', fix: 'Install it.' },
+        },
+      },
+      reason: 'tool-takes-none',
+    },
+    { title: 'the crate list fails', run: { crateListExitCode: 1 }, reason: 'no-crate-list' },
+  ])('lets the answer stand as it is over no entry, where $title', async (testCase) =>
+  {
+    const run = await runHandedSpecCheck({ answer: refusedAnswer, ...testCase.run });
+    const leftOutFacts = listFactsOf(run, 'entry-left-out');
+
+    expect(listBuiltCrateNames(run)).toEqual([]);
+    expect(leftOutFacts).toHaveLength(2);
+    expect(leftOutFacts).toContainEqual({
+      name: 'core_text',
+      version: '2.0.1',
+      reason: entryLeftOutTexts[testCase.reason],
+    });
+    expect(run.savedDocuments).toEqual([buildSavedDocument(refusedAnswer)]);
+    expect(listFactsOf(run, 'proof-discarded')).toEqual([]);
+    expect(listFactsOf(run, 'artifact-entry-not-saved')).toEqual([]);
+  });
+
+  it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; facts: unknown; }>([
+    {
+      title: 'refused',
+      run: { answer: refusedAnswer },
+      facts: { state: 'refused', cause: 'goals-unproved', reason: JSON.stringify(refusedAnswer.cause) },
+    },
+    {
+      title: 'undecided',
+      run: { answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'the disk is full' } } },
+      facts: {
+        state: 'undecided',
+        cause: 'no-verdict',
+        reason: JSON.stringify({ kind: 'no-verdict', message: 'the disk is full' }),
+      },
+    },
+    {
+      title: 'dead',
+      run: { exitCode: 1 },
+      facts: {
+        state: 'undecided',
+        cause: 'no-verdict',
+        reason: JSON.stringify({ kind: 'no-verdict', message: 'the prover process exited with the code 1' }),
+      },
+    },
+  ])('throws a proof over entries away that ends $title, and says why in the log alone', async (testCase) =>
+  {
+    const run = await runHandedSpecCheck({ savesArtifacts: true, ...testCase.run });
+
+    expect(listBuiltCrateNames(run)).toHaveLength(2);
+    expect(run.end).toBe('result-saved');
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(run.savedDocuments).toEqual([discardedDocument]);
+    expect(listFactsOf(run, 'proof-discarded')).toEqual([testCase.facts]);
+    expect(listFactsOf(run, 'entries-taken')).toEqual([{ packages: listBuiltCrateNames(run), count: 2 }]);
+    expect(listFactsOf(run, 'built-crate-mismatch-reported')).toEqual([]);
+  });
+
+  it('throws a proof over entries away that its timeout stops', async () =>
+  {
+    let nowMs = STARTED_AT_MS;
+    const run = await runHandedSpecCheck({
+      exitCode: null,
+      now: () => nowMs,
+      assignment: {
+        answerFile: (url) =>
+        {
+          // Once an entry loads, the hard stop, 30 s before the timeout, leaves the prover process 1 s.
+          nowMs = url === specAssignmentUrl ? nowMs : STARTED_AT_MS + 3_567_000;
+
+          return null;
+        },
+      },
+    });
+
+    expect(listBuiltCrateNames(run)).toHaveLength(2);
+    expect(run.savedDocuments).toEqual([discardedDocument]);
+    expect(listFactsOf(run, 'proof-discarded')).toEqual([
+      { state: 'undecided', cause: 'timed-out', reason: '{"kind":"timed-out","timeoutSeconds":3600}' },
+    ]);
+  });
+
+  it('throws a proof over entries away that ends once the hard stop has passed, with the same answer', async () =>
+  {
+    const hardStop = new AbortController();
+
+    // The first timeout a check sets is that of its hard stop.
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(hardStop.signal);
+
+    const run = await runHandedSpecCheck({
+      exitCode: 1,
+      onProcessesEnd: () =>
+      {
+        hardStop.abort();
+
+        return Promise.resolve();
+      },
+    });
+
+    expect(hardStop.signal.aborted).toBe(true);
+    expect(listBuiltCrateNames(run)).toHaveLength(2);
+    expect(run.savedDocuments).toEqual([discardedDocument]);
+    expect(listFactsOf(run, 'proof-discarded')).toEqual([
+      {
+        state: 'undecided',
+        cause: 'no-verdict',
+        reason: JSON.stringify({ kind: 'no-verdict', message: 'the prover process exited with the code 1' }),
+      },
+    ]);
+  });
+
+  it('logs the mismatch a prover process reports as its word alone, and not as one the runner found', async () =>
+  {
+    const run = await runHandedSpecCheck({
+      answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'a built crate is another one' } },
+      outputFields: { isBuiltCrateMismatch: true },
+    });
+
+    expect(listFactsOf(run, 'built-crate-mismatch-reported')).toEqual([{}]);
+    expect(listFactsOf(run, 'entry-hash-mismatch')).toEqual([]);
+    expect(listFactsOf(run, 'proof-discarded')).toHaveLength(1);
+    expect(run.savedDocuments).toEqual([discardedDocument]);
+  });
+
+  it('saves the same entry of its own as a run without handed ones', async () =>
+  {
+    const run = await runHandedSpecCheck({ savesArtifacts: true });
+    const otherRun = await runSpecCheck({ packages: handedPackages, savesArtifacts: true });
+
+    expect(listBuiltCrateNames(run)).toHaveLength(2);
+    expect(listSavedPaths(run)).toEqual(listSavedPaths(otherRun));
+    expect(loadSavedEntry(run).entry).toEqual(loadSavedEntry(otherRun).entry);
+  });
+
+  it('saves no entry of its own where it is not asked to, and logs nothing of one', async () =>
+  {
+    const run = await runHandedSpecCheck({});
+
+    expect(run.crateList).not.toBeNull();
+    expect(listSavedPaths(run)).toEqual(['result.json']);
+    expect(listEntryFaults(run)).toEqual([]);
+  });
+
+  it.each<{ title: string; assignment: SpecAssignment; reason: string; }>([
+    {
+      title: 'is of another version',
+      assignment: { runChanges: { version: '1.4.1' } },
+      reason: 'the registry answered a check of another version or compiler',
+    },
+    {
+      title: 'is of a check that does not run',
+      assignment: { runChanges: { progress: 'queued' } },
+      reason: 'the assignment of the check is not valid: run.progress: ',
+    },
+    {
+      title: 'is no JSON',
+      assignment: { text: 'no json' },
+      reason: 'the assignment of the check is not valid: ',
+    },
+    {
+      title: 'is too large',
+      assignment: { text: ' '.repeat(CHECK_ASSIGNMENT_MAX_BYTES + 1) },
+      reason: `the assignment of the check could not be loaded: it is larger than ${CHECK_ASSIGNMENT_MAX_BYTES} bytes`,
+    },
+    {
+      title: 'gets no answer',
+      assignment: { answerFile: (url) => Promise.reject(new TypeError(`fetch of ${url} failed`)) },
+      reason:
+        'the assignment of the check could not be loaded: the download got no answer, or one that sends it on to another address',
+    },
+    {
+      title: 'is refused',
+      assignment: {
+        answerFile: (url) => Promise.resolve(new Response(`<Resource>${url}</Resource>`, { status: 403 })),
+      },
+      reason: 'the assignment of the check could not be loaded: the download was refused with the status 403',
+    },
+    {
+      title: 'is not the one it was started with',
+      assignment: { answerFile: (url) => url === specAssignmentUrl ? Promise.resolve(new Response('{}')) : null },
+      reason: 'the assignment of the check is not the one the check was started with',
+    },
+  ])('saves undecided, and starts no process, where its assignment $title', async (testCase) =>
+  {
+    const run = await runHandedSpecCheck({ assignment: testCase.assignment });
+
+    expect(run.savedDocuments).toEqual([buildNoVerdictDocument(expect.stringContaining(testCase.reason))]);
+    expect(run.crateList).toBeNull();
+    expect(run.prover).toBeNull();
+  });
+
+  const buildStepEntry = (step: string): unknown =>
+  {
+    return { event: 'step-ended', facts: { step: step, durationMs: 0 } };
+  };
+
+  it.each<{ title: string; run: Parameters<typeof runPrivateSpecCheck>[0]; entries: unknown[]; }>([
+    {
+      title: 'takes them',
+      run: {},
+      entries: [
+        { event: 'check-answered', facts: { state: 'accepted' } },
+        { event: 'result-saved', facts: { state: 'accepted' } },
+      ],
+    },
+    {
+      title: 'throws its proof away',
+      run: {
+        answer: {
+          state: 'undecided',
+          cause: { kind: 'no-verdict', message: 'acme__grammar.rti has another hash' },
+        },
+        outputFields: { isBuiltCrateMismatch: true },
+      },
+      entries: [
+        { event: 'built-crate-mismatch-reported', facts: {} },
+        { event: 'proof-discarded', facts: {} },
+        { event: 'check-answered', facts: { state: 'undecided' } },
+        { event: 'result-saved', facts: { state: 'undecided' } },
+      ],
+    },
+  ])('names nothing in the log of a private check that $title', async (testCase) =>
+  {
+    const run = await runPrivateSpecCheck({ assignment: {}, ...testCase.run });
+
+    expect(run.logEntries).toEqual([
+      ...['toolchain', 'tarballs', 'crates', 'entries'].map(buildStepEntry),
+      { event: 'entries-taken', facts: { count: 2 } },
+      buildStepEntry('proof'),
+      ...testCase.entries,
+    ]);
+  });
+
+  it('names nothing in the log of a private check that leaves entries out', async () =>
+  {
+    const run = await runPrivateSpecCheck({
+      assignment: changeTextEntry((entry) => putSpecArtifact(entry, 'core_text.rti', Buffer.from('other bytes'))),
+    });
+    const otherRun = await runPrivateSpecCheck({ assignment: {}, canTakeBuiltCrates: { success: true, value: false } });
+
+    expect(listFactsOf(run, 'entry-hash-mismatch')).toEqual([{}]);
+    expect(listFactsOf(otherRun, 'entry-left-out')).toEqual([{}, {}]);
+  });
+});
+
 describe('runPlatformCheck with a read token', () =>
 {
   it('proves a private package over a private and a public one, and reads each where it stands', async () =>
@@ -736,7 +1156,7 @@ describe('runPlatformCheck with a read token', () =>
     ]);
   });
 
-  it('follows no redirect of a signed URL, and names it without its signature', async () =>
+  it('follows no redirect of a signed URL, and names no address', async () =>
   {
     const otherHost = await startSpecRegistry({});
     const run = await runPrivateSpecCheck({
@@ -746,9 +1166,7 @@ describe('runPlatformCheck with a read token', () =>
     expect(otherHost.requests).toEqual([]);
     expect(run.savedDocuments).toEqual([
       buildNoVerdictDocument(
-        expect.stringMatching(
-          /^the tarball of acme__parser 1\.4\.0 could not be loaded: the download at http:\/\/127\.0\.0\.1:\d+\/acme__parser\.tgz got no answer, or one that sends it on to another address$/u,
-        ),
+        'the tarball of acme__parser 1.4.0 could not be loaded: the download got no answer, or one that sends it on to another address',
       ),
     ]);
   });
@@ -765,11 +1183,9 @@ describe('runPlatformCheck with a read token', () =>
     },
   ])('puts neither the token nor a signature into the result document or the log of $title', async (testCase) =>
   {
+    // Throws where one of them holds either.
     const run = await runPrivateSpecCheck(testCase.run);
-    const text = `${JSON.stringify(run.savedDocuments)}${JSON.stringify(run.logEntries)}`;
 
     expect(run.end).toBe('result-saved');
-    expect(text).not.toContain(SPEC_READ_TOKEN);
-    expect(text).not.toContain(SPEC_SIGNATURE);
   });
 });

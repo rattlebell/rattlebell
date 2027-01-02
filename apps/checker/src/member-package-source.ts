@@ -8,43 +8,17 @@ import type { PackageSource } from './package-source.ts';
 import type { RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
-import { createRegistryClient, fetchServedFile } from '@rattlebell/contract/client';
+import { forbidRedirects } from '@rattlebell/contract/bound-fetch';
+import { createRegistryClient } from '@rattlebell/contract/client';
 import { downloadSignedFile, loadMembersFirst } from '@rattlebell/contract/member-reading';
 import { getPackageScope } from '@rattlebell/contract/names';
 
 import { createRoutePackageSource } from './route-package-source.ts';
-
-// A BellError takes a fix, which the reason of a check leaves out.
-const DOWNLOAD_FIX =
-  'Queue the check again; if it keeps failing, report this message to the maintainers of rattlebell.';
-
-const fetchSignedFile = (fetchWithoutRedirect: typeof fetch, signedUrl: string): Promise<BellResult<Response>> =>
-{
-  return fetchServedFile({
-    fetch: fetchWithoutRedirect,
-    url: signedUrl,
-    buildUnansweredError: (address) =>
-    {
-      return {
-        code: 'registry-unreachable',
-        message: `the download at ${address} got no answer, or one that sends it on to another address`,
-        fix: DOWNLOAD_FIX,
-      };
-    },
-    readRefusedError: (address, answer) =>
-    {
-      return {
-        code: 'not-found',
-        message: `the download at ${address} was refused with the status ${answer.status}`,
-        fix: DOWNLOAD_FIX,
-      };
-    },
-  });
-};
+import { DOWNLOAD_FIX, fetchSignedFile } from './signed-file.ts';
 
 const loadMemberTarball = async (params: {
   memberClient: RegistryClient;
-  fetchWithoutRedirect: typeof fetch;
+  fetch: typeof fetch;
   name: PackageName;
   version: Version;
 }): Promise<RegistryObjectLoad> =>
@@ -69,7 +43,7 @@ const loadMemberTarball = async (params: {
   };
   const download = await downloadSignedFile({
     loadAddress: loadAddress,
-    download: (signedUrl) => fetchSignedFile(params.fetchWithoutRedirect, signedUrl),
+    download: (signedUrl) => fetchSignedFile(params.fetch, signedUrl),
   });
   const stream = toServedFileStream({ answer: download, fileText: 'the tarball' });
 
@@ -85,14 +59,9 @@ export const createMemberPackageSource = (params: {
   publicSource: PackageSource;
 }): PackageSource =>
 {
-  // A redirect would hand the token or a signed URL to a host the registry did not name.
-  const fetchWithoutRedirect: typeof fetch = (input, init) =>
-  {
-    return params.fetch(input, { ...init, redirect: 'error' });
-  };
   const memberClient = createRegistryClient({
     baseUrl: params.registryUrl,
-    fetch: fetchWithoutRedirect,
+    fetch: forbidRedirects(params.fetch),
     token: params.memberAccess.readToken,
   });
   const memberSource = createRoutePackageSource({
@@ -101,7 +70,7 @@ export const createMemberPackageSource = (params: {
     {
       return loadMemberTarball({
         memberClient: memberClient,
-        fetchWithoutRedirect: fetchWithoutRedirect,
+        fetch: params.fetch,
         name: name,
         version: version,
       });

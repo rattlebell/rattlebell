@@ -1,6 +1,6 @@
 import type { Memento } from 'vscode';
 
-import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
+import { createDeadlineFetch } from '@rattlebell/contract/bound-fetch';
 import { CodeActionKind, Disposable, languages, window } from 'vscode';
 
 import type { BellCommandKind } from '../core/bell-command.ts';

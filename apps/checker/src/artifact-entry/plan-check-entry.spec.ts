@@ -3,16 +3,20 @@ import type { CheckProvenance } from '@rattlebell/contract/checks';
 import type { CrateList } from '../prover-job.ts';
 
 import { buildSpecIntegrity, specIntegrities } from '@rattlebell/contract/listed-toolchains.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
-import { planArtifactEntry } from '@rattlebell/proof-system/artifact-entry-plan';
+import { planArtifactEntries } from '@rattlebell/proof-system/artifact-entry-plan';
 import { describe, expect, it } from 'vitest';
 
-import { checkIdentity, parserName, parserVersion, textName, textVersion } from '../checked-packages.fixtures.ts';
+import {
+  checkIdentity,
+  grammarName,
+  parserName,
+  parserVersion,
+  textName,
+  textVersion,
+} from '../checked-packages.fixtures.ts';
 import { parseCrateList } from '../prover-job.ts';
-import { planCheckEntry } from './plan-check-entry.ts';
-
-const grammarName = packageNameSchema.parse('acme__grammar');
+import { planCheckEntries } from './plan-check-entry.ts';
 
 const entryProvenance = { ...specIntegrities, proofSystem: { name: 'cargo-rattle', methodVersion: 3 } };
 const provenance: CheckProvenance = { ...entryProvenance, bellVersion: versionSchema.parse('0.9.0') };
@@ -43,12 +47,12 @@ const parserCrates = {
   ],
 };
 
-const planSpecEntry = (
+const planSpecEntries = (
   packages: Parameters<typeof buildCrateList>[0],
-  changes: Partial<Parameters<typeof planCheckEntry>[0]> = {},
-): ReturnType<typeof planCheckEntry> =>
+  changes: Partial<Parameters<typeof planCheckEntries>[0]> = {},
+): ReturnType<typeof planCheckEntries> =>
 {
-  return planCheckEntry({
+  return planCheckEntries({
     crateList: buildCrateList(packages),
     // In another order than the list, which alone knows what depends on what.
     versions: [parserVersionEntry, textVersionEntry],
@@ -59,9 +63,9 @@ const planSpecEntry = (
   });
 };
 
-describe('planCheckEntry', () =>
+describe('planCheckEntries', () =>
 {
-  it('plans the entry of the version under check over the versions and the integrities of the runner', () =>
+  it('plans the own entry and that of each package below, over the versions and the integrities of the runner', () =>
   {
     const [text, parser] = buildCrateList([textCrates, parserCrates]).packages;
 
@@ -70,21 +74,25 @@ describe('planCheckEntry', () =>
       throw new Error('The crate list of the spec names two packages.');
     }
 
-    const plan = planSpecEntry([textCrates, parserCrates]);
-
-    expect(plan).toEqual(planArtifactEntry({
+    const plans = planSpecEntries([textCrates, parserCrates]);
+    const expectedPlans = planArtifactEntries({
       packages: [
         { ...textVersionEntry, crates: text.crates },
         { ...parserVersionEntry, crates: parser.crates },
       ],
       compiler: checkIdentity.compiler,
       provenance: entryProvenance,
-    }));
-    expect(plan).toMatchObject({
-      success: true,
-      value: { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
     });
-    expect(JSON.stringify(plan)).not.toContain('bellVersion');
+    const [textPlan, parserPlan] = expectedPlans.success ? expectedPlans.value : [];
+
+    expect(plans).toEqual({ success: true, value: { own: parserPlan, below: [textPlan] } });
+    expect(plans).toMatchObject({
+      value: {
+        own: { inputs: { name: parserName, version: parserVersion, integrity: buildSpecIntegrity('a') } },
+        below: [{ inputs: { name: textName, version: textVersion, integrity: buildSpecIntegrity('b') } }],
+      },
+    });
+    expect(JSON.stringify(plans)).not.toContain('bellVersion');
   });
 
   it.each<{ title: string; packages: Parameters<typeof buildCrateList>[0]; error: unknown; }>([
@@ -102,8 +110,13 @@ describe('planCheckEntry', () =>
     { title: 'is empty', packages: [], error: 'the crate list leaves out acme__parser, core_text' },
     {
       title: 'does not name the version under check last',
-      packages: [parserCrates, textCrates],
+      packages: [{ name: 'acme__parser', crates: [{ name: 'acme__parser', dependencyNames: [] }] }, textCrates],
       error: 'the crate list does not end with acme__parser',
+    },
+    {
+      title: 'names the version under check before a package it depends on',
+      packages: [parserCrates, textCrates],
+      error: expect.stringMatching(/^the inputs of acme__parser have no key: /u),
     },
     {
       title: 'breaks a rule of the inputs',
@@ -112,6 +125,6 @@ describe('planCheckEntry', () =>
     },
   ])('has no plan for a list that $title', (testCase) =>
   {
-    expect(planSpecEntry(testCase.packages)).toEqual({ success: false, error: testCase.error });
+    expect(planSpecEntries(testCase.packages)).toEqual({ success: false, error: testCase.error });
   });
 });

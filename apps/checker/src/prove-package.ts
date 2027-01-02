@@ -1,4 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { ToolHost } from '@rattlebell/proof-system/cargo-rattle';
 import type { CrateAnswer, ProjectProver, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
@@ -99,6 +100,12 @@ const collectPrograms = async (params: {
   return programs;
 };
 
+// The files of the built crates are the only ones a proof compares with a hash, so no other fault has the code.
+const isBuiltCrateMismatch = (job: ProverJob, error: BellError): boolean =>
+{
+  return job.builtCrates.length > 0 && error.code === 'integrity-mismatch';
+};
+
 export const proveJob = async (params: {
   job: ProverJob;
   proofSystem: ProjectProver;
@@ -135,7 +142,10 @@ export const proveJob = async (params: {
 
   if (!outcome.success)
   {
-    return buildNoVerdictReport(outcome.error.message);
+    return {
+      ...buildNoVerdictReport(outcome.error.message),
+      isBuiltCrateMismatch: isBuiltCrateMismatch(params.job, outcome.error),
+    };
   }
 
   const rootAnswer = getRootAnswer(params.job, outcome.value.crates);
@@ -156,7 +166,7 @@ export const proveJob = async (params: {
       provedPrograms: outcome.value.programs,
       reportLine: params.reportLine,
     }),
-    takenCrates: outcome.value.takenCrates,
+    isBuiltCrateMismatch: false,
   };
 };
 

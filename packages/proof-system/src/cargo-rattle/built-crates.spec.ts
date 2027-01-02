@@ -1,7 +1,7 @@
 import type { BuiltCrate } from '../proof-system.ts';
 
 import { crateNameSchema } from '@rattlebell/contract/names';
-import { integritySchema } from '@rattlebell/contract/versions';
+import { integritySchema, sizedIntegritySchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { buildTakeOrders, findBuiltFolderFault, findNamedCrateFault, listBuiltFileNames } from './built-crates.ts';
@@ -75,50 +75,53 @@ describe('findBuiltFolderFault', () =>
   type FolderEntry = Parameters<typeof findBuiltFolderFault>[1][number];
 
   const builtCrate = buildSpecBuiltCrate('acme__base');
-  const { 'acme__base.typing': typingIntegrity, ...otherIntegrities } = builtCrate.fileIntegrities;
+  const { 'acme__base.typing': typingFile, ...otherFiles } = builtCrate.files;
 
+  // Of the packed files.
   const buildEntries = (fileNames: string[], isFile = true): FolderEntry[] =>
   {
-    return fileNames.map((fileName) => ({ name: fileName, isFile: () => isFile }));
+    return fileNames.map((fileName) => ({ name: `${fileName}.zst`, isFile: () => isFile }));
   };
 
-  it('finds none where each file a proof takes is a regular one with its integrity', () =>
+  it('finds none where each packed file a proof takes is a regular one with its integrity', () =>
   {
     expect(findBuiltFolderFault(builtCrate, buildEntries(baseFileNames))).toBeNull();
   });
 
-  it.each<{ title: string; fileIntegrities?: BuiltCrate['fileIntegrities']; entries?: FolderEntry[]; fault: string; }>([
+  it.each<{ title: string; files?: BuiltCrate['files']; entries?: FolderEntry[]; fault: string; }>([
     {
       title: 'an integrity left out',
-      fileIntegrities: otherIntegrities,
+      files: otherFiles,
       fault: 'the built crate acme__base came without the integrity of acme__base.typing',
     },
     {
       title: 'a file the folder lacks',
       entries: buildEntries(baseFileNames.slice(1)),
-      fault: 'the built crate acme__base lacks the file acme__base.rti',
+      fault: 'the built crate acme__base lacks the file acme__base.rti.zst',
     },
     {
       title: 'an integrity of a file no proof takes',
-      fileIntegrities: {
-        ...builtCrate.fileIntegrities,
-        'acme__base.bodies': integritySchema.parse(typingIntegrity),
-      },
+      files: { ...builtCrate.files, 'acme__base.bodies': sizedIntegritySchema.parse(typingFile) },
       fault: 'the built crate acme__base came with acme__base.bodies, which is no file a proof takes',
     },
     {
       title: 'a file of the folder no proof takes',
       entries: buildEntries([...baseFileNames, 'acme__other.rti']),
-      fault: 'the built crate acme__base came with acme__other.rti, which is no file a proof takes',
+      fault: 'the built crate acme__base came with acme__other.rti.zst, which is no file a proof takes',
+    },
+    {
+      title: 'an unpacked file beside its packed one',
+      entries: [...buildEntries(baseFileNames), { name: 'acme__base.rti', isFile: () => true }],
+      fault: 'the built crate acme__base came with acme__base.rti, which is no file a proof takes',
     },
     {
       title: 'an entry that is no regular file',
       entries: [...buildEntries(baseFileNames.slice(0, -1)), ...buildEntries(baseFileNames.slice(-1), false)],
-      fault: 'the built crate acme__base has acme__base.typing, which is no regular file',
+      fault: 'the built crate acme__base has acme__base.typing.zst, which is no regular file',
     },
-  ])('names $title', ({ fileIntegrities, entries, fault }) =>
+  ])('names $title', ({ files, entries, fault }) =>
   {
-    const givenCrate = { ...builtCrate, fileIntegrities: fileIntegrities ?? builtCrate.fileIntegrities };
+    const givenCrate = { ...builtCrate, files: files ?? builtCrate.files };
 
     expect(findBuiltFolderFault(givenCrate, entries ?? buildEntries(baseFileNames))).toBe(fault);
   });
@@ -130,20 +133,21 @@ describe('buildTakeOrders', () =>
   {
     const builtCrate: BuiltCrate = {
       ...buildSpecBuiltCrate('acme__base'),
-      fileIntegrities: {
-        'acme__base.rti': integritySchema.parse('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='),
+      files: {
+        'acme__base.rti': {
+          integrity: integritySchema.parse('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='),
+          sizeBytes: 0,
+        },
       },
     };
 
-    expect(buildTakeOrders({
+    const orders = buildTakeOrders({
       toolPath: toolPathSchema.parse('/in/toolchain/cargo_rattle.py'),
       builtCratesFolderPath: toolPathSchema.parse('/in/work/built'),
-      builtCrates: [builtCrate, {
-        ...builtCrate,
-        name: crateNameSchema.parse('acme__base___table'),
-        fileIntegrities: {},
-      }],
-    })).toEqual({
+      builtCrates: [builtCrate, { ...builtCrate, name: crateNameSchema.parse('acme__base___table'), files: {} }],
+    });
+
+    expect(orders).toEqual({
       tool: {
         path: '/in/toolchain/cargo_rattle.py',
         sha256: '73835178f037fc770c660836255be2e845b24304e836b56ac6be06e7fb483285',

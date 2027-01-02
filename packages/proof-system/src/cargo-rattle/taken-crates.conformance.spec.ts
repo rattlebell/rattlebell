@@ -1,9 +1,9 @@
-import type { SampleProjectName, SampleProof } from '../built-crates.fixtures.ts';
+import type { SampleProjectName, SampleProof, SampleProofNames } from '../built-crates.fixtures.ts';
 import type { BuiltCrate, InstalledProofToolchain } from '../proof-system.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,6 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   collectSampleCrate,
   crateTakerPath,
+  loadBuiltFile,
   proveSamplePackages,
   proveSampleProjects,
   putBuiltFile,
@@ -98,10 +99,16 @@ const takeBuiltCrate = async (params: {
     builtCrates: [params.builtCrate],
   });
   const ordersFilePath = join(folders.builtCratesFolderPath, TAKE_ORDERS_FILE_NAME);
+  const unpackedFolderPath = join(folders.builtCratesFolderPath, params.builtCrate.name);
 
-  await cp(params.builtCrate.folderPath, join(folders.builtCratesFolderPath, params.builtCrate.name), {
-    recursive: true,
-  });
+  // By hand, since the adapter refuses a crate that lacks a file or has one more.
+  await mkdir(unpackedFolderPath, { recursive: true });
+
+  for (const fileName of Object.keys(params.builtCrate.files))
+  {
+    await writeFile(join(unpackedFolderPath, fileName), await loadBuiltFile(params.builtCrate, fileName));
+  }
+
   await writeFile(ordersFilePath, JSON.stringify(orders));
 
   const proof = await runReportingTool({
@@ -142,7 +149,7 @@ type RefusedFiles = {
   title: string;
   // Of the sources, which the files of the first proof fit.
   projectName: SampleProjectName;
-  proofNames: SampleProjectName[];
+  proofNames: SampleProofNames;
 };
 
 const refusedFiles: RefusedFiles[] = [
@@ -201,7 +208,7 @@ describe.runIf(releaseFolderPath !== undefined)('take-crates.py with a release',
     return () => rm(folderPath, { recursive: true, force: true });
   }, SAMPLE_PROOFS_TIMEOUT_MS);
 
-  const collectGreeting = (...proofNames: SampleProjectName[]): Promise<BuiltCrate> =>
+  const collectGreeting = (...proofNames: SampleProofNames): Promise<BuiltCrate> =>
   {
     return collectSampleCrate({
       sampleProofs: sampleProofs,
@@ -226,7 +233,7 @@ describe.runIf(releaseFolderPath !== undefined)('take-crates.py with a release',
 
       expect(run).toMatchObject({ exitCode: 0, failedStep: null, takenCrateNames: [greetingName] });
       expect(await readdir(join(sampleProofs.honest.madeCratesFolderPath, greetingName))).toContain(recordsFileName);
-      expect(await readdir(builtCrate.folderPath)).not.toContain(recordsFileName);
+      expect(Object.keys(builtCrate.files)).not.toContain(recordsFileName);
     });
 
     for (const files of refusedFiles)
@@ -317,7 +324,7 @@ describe.runIf(releaseFolderPath !== undefined)('take-crates.py with a release',
         builtCrate: await putBuiltFile({
           builtCrate: builtCrate,
           fileName: fileName,
-          bytes: changeByte(fileName, await readFile(join(builtCrate.folderPath, fileName))),
+          bytes: changeByte(fileName, await loadBuiltFile(builtCrate, fileName)),
         }),
       });
 

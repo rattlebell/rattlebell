@@ -10,7 +10,7 @@ import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import {
   ARTIFACT_ENTRY_FORMAT_VERSION,
   buildArtifactFileName,
@@ -109,7 +109,7 @@ const packAndSaveEntry = async (params: SaveArtifactEntryParams): Promise<Result
   }, params.signal);
 
   return saved.success
-    ? { success: true, value: { integrity: computeIntegrity(entryBytes), sizeBytes: entryBytes.byteLength } }
+    ? { success: true, value: computeSizedIntegrity(entryBytes) }
     : { success: false, error: `the document of the entry could not be saved: ${saved.error}` };
 };
 

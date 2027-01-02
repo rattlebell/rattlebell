@@ -60,6 +60,15 @@ describe('createPrivateCheckLog', () =>
     { event: 'check-undecided', facts: { reason: 'a line of source' }, kept: null },
     { event: 'program-not-saved', facts: { name: 'serve', reason: 'AccessDenied' }, kept: null },
     { event: 'artifact-entry-not-saved', facts: { reason: 'the list leaves out acme__parser' }, kept: {} },
+    { event: 'entry-left-out', facts: { name: 'acme__grammar', version: '0.3.0', reason: 'no room' }, kept: {} },
+    { event: 'entry-hash-mismatch', facts: { name: 'acme__grammar', reason: 'acme__grammar.rti' }, kept: {} },
+    { event: 'entries-taken', facts: { packages: ['acme__grammar'], count: 1 }, kept: { count: 1 } },
+    { event: 'built-crate-mismatch-reported', facts: { reason: 'acme__grammar.rti' }, kept: {} },
+    {
+      event: 'proof-discarded',
+      facts: { state: 'refused', cause: 'source-rejected', reason: 'a line of source' },
+      kept: {},
+    },
   ])('keeps $kept of $event with $facts', ({ event, facts, kept }) =>
   {
     const logged: unknown[] = [];

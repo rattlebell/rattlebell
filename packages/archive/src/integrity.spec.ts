@@ -6,11 +6,22 @@ import {
   buildStreamIntegrityHasher,
   computeIntegrity,
   computeJsonIntegrity,
+  computeSizedIntegrity,
   sha256HexToIntegrity,
 } from './integrity.ts';
 
 const ABC_INTEGRITY = 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=';
 const ABC_SHA256_HEX = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+describe('computeSizedIntegrity', () =>
+{
+  it('answers the integrity of the bytes, and their count in place of that of the characters', () =>
+  {
+    const bytes = Buffer.from('é');
+
+    expect(computeSizedIntegrity(bytes)).toEqual({ integrity: computeIntegrity(bytes), sizeBytes: 2 });
+  });
+});
 
 describe('computeIntegrity', () =>
 {

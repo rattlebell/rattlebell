@@ -5,7 +5,11 @@ import type { BuiltCrate } from '../proof-system.ts';
 import type { ToolPath } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import {
+  buildArtifactFileName,
+  buildPackedArtifactFileName,
+  requiredArtifactKinds,
+} from '@rattlebell/contract/artifact-entry';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { buildOutsideCauseError } from './outside-cause-error.ts';
@@ -26,7 +30,6 @@ export const listBuiltFileNames = (crateName: CrateName): string[] =>
   return requiredArtifactKinds.proof.map((kind) => buildArtifactFileName(crateName, kind));
 };
 
-// The cause is one that a function below names.
 export const buildBuiltCrateError = (cause: string): BellError =>
 {
   return buildOutsideCauseError({ code: 'build-failed', programText: 'cargo-rattle prove', cause: cause });
@@ -67,19 +70,21 @@ export const findNamedCrateFault = (toolProject: ToolProject, builtCrates: Built
   return null;
 };
 
-// null where the folder holds the files a proof takes, each a regular one with an integrity, and nothing else.
+// null where the folder holds the files a proof takes, each packed, a regular one, and with an integrity, and nothing
+// else.
 export const findBuiltFolderFault = (
   builtCrate: BuiltCrate,
   entries: { name: string; isFile: () => boolean; }[],
 ): string | null =>
 {
   const fileNames = new Set(listBuiltFileNames(builtCrate.name));
-  const givenNames = new Set(Object.keys(builtCrate.fileIntegrities));
+  const packedNames = new Set([...fileNames].map(buildPackedArtifactFileName));
+  const givenNames = new Set(Object.keys(builtCrate.files));
   const heldNames = new Set(entries.map((entry) => entry.name));
   const crateText = `the built crate ${builtCrate.name}`;
   const [unnamedFileName] = fileNames.difference(givenNames);
-  const [missingFileName] = fileNames.difference(heldNames);
-  const [unknownFileName] = givenNames.union(heldNames).difference(fileNames);
+  const [missingFileName] = packedNames.difference(heldNames);
+  const [unknownFileName] = givenNames.difference(fileNames).union(heldNames.difference(packedNames));
   const irregularEntry = entries.find((entry) => !entry.isFile());
 
   if (unnamedFileName !== undefined)
@@ -106,10 +111,11 @@ export const TAKE_ORDERS_FILE_NAME = 'orders.json';
 export type TakeOrders = {
   tool: { path: ToolPath; sha256: string; };
   builtCratesFolderPath: ToolPath;
-  // By the name of the crate, the SHA-256 of each file by its name.
+  // By the name of the crate, the SHA-256 of each unpacked file by its name.
   crates: Record<string, Record<string, string>>;
 };
 
+// For built crates without a fault of findNamedCrateFault.
 export const buildTakeOrders = (params: {
   toolPath: ToolPath;
   builtCratesFolderPath: ToolPath;
@@ -118,9 +124,9 @@ export const buildTakeOrders = (params: {
 {
   const crates = params.builtCrates.map((builtCrate): [string, Record<string, string>] =>
   {
-    const files = Object.entries(builtCrate.fileIntegrities).map(([fileName, integrity]): [string, string] =>
+    const files = Object.entries(builtCrate.files).map(([fileName, file]): [string, string] =>
     {
-      return [fileName, integrityToHexDigest(integrity)];
+      return [fileName, integrityToHexDigest(file.integrity)];
     });
 
     return [builtCrate.name, Object.fromEntries(files)];

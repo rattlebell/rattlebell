@@ -1,13 +1,16 @@
+import type { InternalCrateName } from '@rattlebell/contract/names';
+
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
 import type { BuiltCrate, InstalledProofToolchain, ProofOutcome, ProofProject } from './proof-system.ts';
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { crateNameSchema } from '@rattlebell/contract/names';
+import { buildPackedArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { getMadeCratesFolderPath } from './cargo-rattle.ts';
@@ -19,12 +22,9 @@ import {
   buildShoutPackage,
   greetingPackage,
   shoutPackage,
-} from './cargo-rattle/sample-packages.fixtures.ts';
-import {
-  createSampleProofSystem,
-  createSampleRun,
   shoutWithForeignFunctionPackage,
-} from './cargo-rattle/sample-runs.fixtures.ts';
+} from './cargo-rattle/sample-packages.fixtures.ts';
+import { createSampleProofSystem, createSampleRun } from './cargo-rattle/sample-runs.fixtures.ts';
 import { startNativeTool } from './cargo-rattle/tool-run.ts';
 import { releasePythonPath } from './release.fixtures.ts';
 
@@ -60,6 +60,9 @@ pub use ${UNPROVED_MODULE_NAME}::greeting_volume;
 );
 
 export type SampleProjectName = 'honest' | 'falseContract' | 'falseModule';
+
+// The proofs a crate is collected from.
+export type SampleProofNames = [SampleProjectName, ...SampleProjectName[]];
 
 // Of each sample project the library acme__greeting, and acme__shout above it.
 export const sampleLibraryPackages: Record<SampleProjectName, [greeting: SamplePackage, shout: SamplePackage]> = {
@@ -100,7 +103,10 @@ export type SampleProof = {
   project: ProofProject;
 };
 
-// Proves the packages with the plain tool, which leaves the files of each crate it reached, whatever it answers.
+// What a built crate is collected from.
+type CollectedProof = Pick<SampleProof, 'madeCratesFolderPath'>;
+
+// Proves the packages. The tool leaves the files of each crate it reached, whatever it answers.
 export const proveSamplePackages = async (params: {
   // One that does not exist yet.
   folderPath: string;
@@ -108,6 +114,8 @@ export const proveSamplePackages = async (params: {
   toolchain: InstalledProofToolchain;
   // The tool of the toolchain when left out.
   startTool?: StartTool;
+  // None when left out.
+  builtCrates?: BuiltCrate[];
 }): Promise<SampleProof> =>
 {
   const run = await createSampleRun({
@@ -120,9 +128,10 @@ export const proveSamplePackages = async (params: {
   const proofSystem = createSampleProofSystem({
     workFolderPath: run.workFolderPath,
     pythonPath: releasePythonPath,
+    crateTakerPath: crateTakerPath,
     startTool: params.startTool ?? startNativeTool,
   });
-  const result = await proofSystem.proveProject(run);
+  const result = await proofSystem.proveProject({ ...run, builtCrates: params.builtCrates ?? [] });
 
   if (!result.success)
   {
@@ -162,22 +171,33 @@ export const proveSampleProjects = async (
   };
 };
 
-// The built crate with the bytes as its file of that name, in place of one it already holds.
+export const buildPackedFilePath = (builtCrate: BuiltCrate, fileName: string): string =>
+{
+  return join(builtCrate.folderPath, buildPackedArtifactFileName(fileName));
+};
+
+// The built crate with the bytes, packed, as its file of that name, in place of one it already holds.
 export const putBuiltFile = async (params: {
   builtCrate: BuiltCrate;
   fileName: string;
   bytes: Uint8Array;
 }): Promise<BuiltCrate> =>
 {
-  await writeFile(join(params.builtCrate.folderPath, params.fileName), params.bytes);
+  await writeFile(buildPackedFilePath(params.builtCrate, params.fileName), zstdCompressSync(params.bytes));
 
   return {
     ...params.builtCrate,
-    fileIntegrities: {
-      ...params.builtCrate.fileIntegrities,
-      [params.fileName]: computeIntegrity(params.bytes),
+    files: {
+      ...params.builtCrate.files,
+      [params.fileName]: computeSizedIntegrity(params.bytes),
     },
   };
+};
+
+// The unpacked bytes of a file of the built crate.
+export const loadBuiltFile = async (builtCrate: BuiltCrate, fileName: string): Promise<Buffer> =>
+{
+  return zstdDecompressSync(await readFile(buildPackedFilePath(builtCrate, fileName)));
 };
 
 const loadFirstFile = async (filePaths: string[]): Promise<Uint8Array | null> =>
@@ -195,24 +215,27 @@ const loadFirstFile = async (filePaths: string[]): Promise<Uint8Array | null> =>
   return null;
 };
 
-// Copies each file a proof takes of the main crate of the package into a new folder, from the first of the folders that
-// holds it. One that none holds is left out.
-export const collectBuiltCrate = async (
-  manifest: Pick<SamplePackage['manifest'], 'name' | 'version'>,
-  madeCratesFolderPaths: string[],
-): Promise<BuiltCrate> =>
+// Packs each file a proof takes of a crate of the package into a new folder, from the first of the proofs that holds it.
+// One that none holds is left out.
+export const collectBuiltCrate = async (params: {
+  manifest: Pick<SamplePackage['manifest'], 'name' | 'version'>;
+  // The main crate when left out.
+  internalCrateName?: InternalCrateName;
+  proofs: [CollectedProof, ...CollectedProof[]];
+}): Promise<BuiltCrate> =>
 {
+  const crateName = params.internalCrateName ?? params.manifest.name;
   let builtCrate: BuiltCrate = {
-    name: crateNameSchema.parse(manifest.name),
-    version: manifest.version,
+    name: crateName,
+    version: params.manifest.version,
     folderPath: await createTemporaryFolder(),
-    fileIntegrities: {},
+    files: {},
   };
 
-  for (const fileName of listBuiltFileNames(builtCrate.name))
+  for (const fileName of listBuiltFileNames(crateName))
   {
     const bytes = await loadFirstFile(
-      madeCratesFolderPaths.map((folderPath) => join(folderPath, manifest.name, fileName)),
+      params.proofs.map((proof) => join(proof.madeCratesFolderPath, crateName, fileName)),
     );
 
     if (bytes !== null)
@@ -228,11 +251,13 @@ export const collectBuiltCrate = async (
 export const collectSampleCrate = (params: {
   sampleProofs: Record<SampleProjectName, SampleProof>;
   samplePackage: SamplePackage;
-  proofNames: SampleProjectName[];
+  proofNames: SampleProofNames;
 }): Promise<BuiltCrate> =>
 {
-  return collectBuiltCrate(
-    params.samplePackage.manifest,
-    params.proofNames.map((name) => params.sampleProofs[name].madeCratesFolderPath),
-  );
+  const [firstName, ...otherNames] = params.proofNames;
+
+  return collectBuiltCrate({
+    manifest: params.samplePackage.manifest,
+    proofs: [params.sampleProofs[firstName], ...otherNames.map((name) => params.sampleProofs[name])],
+  });
 };

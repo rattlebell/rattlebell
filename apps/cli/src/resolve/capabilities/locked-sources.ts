@@ -8,8 +8,9 @@ import type { CapabilityReadingKey } from '../../lib/store.ts';
 import { CAPABILITY_READING_RULE_VERSION } from '@rattlebell/contract/capabilities';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
-import { collectReachableNames, listLockedRegistryVersions } from '../../lib/locked-packages.ts';
+import { listLockedRegistryVersions } from '../../lib/locked-packages.ts';
 
 // From which sources the compiler reads a package of a lockfile.
 export type LockedSources = {

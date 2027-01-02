@@ -15,11 +15,11 @@ export type ArtifactEntryPlan = {
   key: ArtifactEntryKey;
 };
 
-// The inputs and the key of the entry of the last package. The packages are that one and every one below it, each after
-// those it depends on. A dependency that stands later or nowhere breaks a rule of the inputs, so the plan fails.
-export const planArtifactEntry = (
+// The inputs and the key of the entry of each package, in the order of the packages, which each stand after those they
+// depend on. A dependency that stands later or nowhere breaks a rule of the inputs, so the plan fails.
+export const planArtifactEntries = (
   params: Pick<ArtifactEntryInputs, 'compiler' | 'provenance'> & { packages: ArtifactEntryPackage[]; },
-): Result<ArtifactEntryPlan, string> =>
+): Result<ArtifactEntryPlan[], string> =>
 {
   const closures = buildCrateClosures<CrateName>(params.packages.map((entry) =>
   {
@@ -28,7 +28,6 @@ export const planArtifactEntry = (
     return { name: entry.name, dependencyNames: [...dependencyNames] };
   }));
   const plans = new Map<CrateName, ArtifactEntryPlan>();
-  let lastPlan: ArtifactEntryPlan | null = null;
 
   for (const entry of params.packages)
   {
@@ -53,11 +52,27 @@ export const planArtifactEntry = (
       return { success: false, error: `the inputs of ${entry.name} have no key: ${key.error}` };
     }
 
-    lastPlan = { inputs: inputs, key: key.value };
-    plans.set(entry.name, lastPlan);
+    plans.set(entry.name, { inputs: inputs, key: key.value });
   }
 
-  return lastPlan === null
+  return { success: true, value: [...plans.values()] };
+};
+
+// The plan of the last package alone, over that one and every one below it.
+export const planArtifactEntry = (
+  params: Parameters<typeof planArtifactEntries>[0],
+): Result<ArtifactEntryPlan, string> =>
+{
+  const plans = planArtifactEntries(params);
+
+  if (!plans.success)
+  {
+    return plans;
+  }
+
+  const lastPlan = plans.value.at(-1);
+
+  return lastPlan === undefined
     ? { success: false, error: 'there is no package to plan an entry of' }
     : { success: true, value: lastPlan };
 };

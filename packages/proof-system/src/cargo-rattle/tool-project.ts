@@ -464,6 +464,13 @@ export const findAnsweringPackageName = (toolProject: ToolProject, toolCrateName
   return toolProject.crates.find((crate) => crate.name === toolCrateName)?.package.name ?? null;
 };
 
+// The crate that declares a function, by the path the tool names it with, such as acme__shout for acme__shout::getpid. It
+// may be a crate of the library of the compiler, or one of no project.
+export const getDeclaringCrateName = (functionName: string): string =>
+{
+  return functionName.split('::')[0] ?? functionName;
+};
+
 type CrateFile = {
   crate: ToolCrate;
   // Relative to the folder of the crate.

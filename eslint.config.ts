@@ -444,6 +444,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/terminal-picture/timeline.ts' },
   { file: 'apps/checker/isolation/recipe.ts' },
   { file: 'apps/checker/isolation/watched-files.ts' },
+  { file: 'apps/checker/src/artifact-entry/handed-artifacts.ts' },
   { file: 'apps/checker/src/artifact-entry/plan-check-entry.ts' },
   { file: 'apps/checker/src/check/deadline.ts' },
   { file: 'apps/checker/src/check/result-document.ts' },

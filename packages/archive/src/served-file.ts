@@ -86,6 +86,11 @@ export const drainServedFile = async (params: {
   return { success: true, value: hasher.finish() };
 };
 
+// drainServedFile over one stream, which takes what the caller does with each chunk.
+type ServedFileDrain = (
+  writeChunk: (chunk: Buffer) => Promise<BellResult<null>>,
+) => Promise<BellResult<SizedIntegrity>>;
+
 // Drains the stream into a new file, closes the file whatever the drain answers, and asks findMismatch last. Destroys
 // the stream where no file can be made, such as over one that stands. Deletes nothing: a refused file stays, whole or in
 // part, to the caller.
@@ -94,7 +99,7 @@ export const spoolServedFile = async (params: {
   // A path where no file stands yet.
   filePath: string;
   fileText: string;
-  drain: (writeChunk: (chunk: Buffer) => Promise<BellResult<null>>) => Promise<BellResult<SizedIntegrity>>;
+  drain: ServedFileDrain;
   findMismatch: (actual: SizedIntegrity) => BellError | null;
 }): Promise<BellResult<null>> =>
 {
@@ -139,6 +144,22 @@ export const spoolServedFile = async (params: {
   return mismatch === null ? { success: true, value: null } : { success: false, error: mismatch };
 };
 
+export type ServedFileBytes = SizedIntegrity & { bytes: Buffer; };
+
+// The bytes of a small served file in memory, which the drain bounds.
+export const gatherServedFile = async (drain: ServedFileDrain): Promise<BellResult<ServedFileBytes>> =>
+{
+  const chunks: Buffer[] = [];
+  const drained = await drain((chunk) =>
+  {
+    chunks.push(chunk);
+
+    return Promise.resolve({ success: true, value: null });
+  });
+
+  return drained.success ? { success: true, value: { ...drained.value, bytes: Buffer.concat(chunks) } } : drained;
+};
+
 const buildMismatchError = (message: string): BellError =>
 {
   return {
@@ -173,37 +194,58 @@ const findMismatch = (params: {
   return null;
 };
 
-// Spools the stream into a file that nobody can execute and answers success only for the very bytes expected.
-export const spoolVerifiedFile = (params: {
+type ExpectedFile = {
   stream: Readable;
-  filePath: string;
   expectedIntegrity: Integrity;
   // null where nothing names the size, for a stream that cannot run on without end.
   expectedSizeBytes: number | null;
   // What an error calls the file, such as `the program serve`.
   fileText: string;
-}): Promise<BellResult<null>> =>
+};
+
+const buildExpectedFileDrain = (file: ExpectedFile): ServedFileDrain =>
+{
+  return (writeChunk) =>
+  {
+    return drainServedFile({
+      stream: file.stream,
+      fileText: file.fileText,
+      findSizeFault: (sizeBytes) =>
+      {
+        return file.expectedSizeBytes !== null && sizeBytes > file.expectedSizeBytes
+          ? buildMismatchError(
+            `rattlebell got more than the ${file.expectedSizeBytes} bytes expected of ${file.fileText}.`,
+          )
+          : null;
+      },
+      writeChunk: writeChunk,
+    });
+  };
+};
+
+// Spools the stream into a file that nobody can execute and answers success only for the very bytes expected.
+export const spoolVerifiedFile = (params: ExpectedFile & { filePath: string; }): Promise<BellResult<null>> =>
 {
   return spoolServedFile({
     stream: params.stream,
     filePath: params.filePath,
     fileText: params.fileText,
-    drain: (writeChunk) =>
-    {
-      return drainServedFile({
-        stream: params.stream,
-        fileText: params.fileText,
-        findSizeFault: (sizeBytes) =>
-        {
-          return params.expectedSizeBytes !== null && sizeBytes > params.expectedSizeBytes
-            ? buildMismatchError(
-              `rattlebell got more than the ${params.expectedSizeBytes} bytes expected of ${params.fileText}.`,
-            )
-            : null;
-        },
-        writeChunk: writeChunk,
-      });
-    },
+    drain: buildExpectedFileDrain(params),
     findMismatch: (actual) => findMismatch({ ...params, actual: actual }),
   });
+};
+
+// As spoolVerifiedFile, for a small file that is read from memory.
+export const gatherVerifiedFile = async (file: ExpectedFile): Promise<BellResult<Buffer>> =>
+{
+  const gathered = await gatherServedFile(buildExpectedFileDrain(file));
+
+  if (!gathered.success)
+  {
+    return gathered;
+  }
+
+  const mismatch = findMismatch({ ...file, actual: gathered.value });
+
+  return mismatch === null ? { success: true, value: gathered.value.bytes } : { success: false, error: mismatch };
 };

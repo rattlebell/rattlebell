@@ -1,5 +1,5 @@
+import { createDeadlineFetch } from '@rattlebell/contract/bound-fetch';
 import { createRegistryClient } from '@rattlebell/contract/client';
-import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 
 import { createGhRunner } from './gh.ts';

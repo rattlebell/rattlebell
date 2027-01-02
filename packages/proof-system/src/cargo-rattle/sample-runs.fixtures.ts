@@ -79,6 +79,7 @@ import {
   shoutLintedPackage,
   shoutName,
   shoutPackage,
+  shoutWithForeignFunctionPackage,
   shoutWithForeignInternalCrateProofsPackage,
   shoutWithInternalCratesPackage,
   shoutWithInternalCrateTestsPackage,
@@ -250,7 +251,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates, programs, findings, proofInputDigest, takenCrates: [] } };
+      return { success: true, value: { crates, programs, findings, proofInputDigest } };
     },
   };
 };
@@ -393,12 +394,6 @@ const includeUnreadFindings = buildUndecidingFindings([{
   message: INCLUDE_REFUSED_MESSAGE,
   place: { path: 'src/lib.rt', line: 2, column: 5 },
 }]);
-
-// It declares a foreign function that nothing calls.
-export const shoutWithForeignFunctionPackage = buildShoutPackageWith(`unsafe extern "C" {
-    pub fn getpid() -> i32;
-}
-`);
 
 const proofRuns: SampleRun[] = [
   buildProofSample({
@@ -1945,6 +1940,8 @@ export const buildSpecHost = (host: Pick<ToolHost, 'startTool'> & Partial<ToolHo
 export const createSampleProofSystem = (params: {
   workFolderPath: string;
   pythonPath: string;
+  // null when left out.
+  crateTakerPath?: string;
   startTool: StartTool;
 }): ProofSystem =>
 {
@@ -1952,6 +1949,7 @@ export const createSampleProofSystem = (params: {
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(params.workFolderPath, 'no-programs'),
+    crateTakerPath: params.crateTakerPath ?? null,
     startTool: params.startTool,
   }));
 };

@@ -1,17 +1,40 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
+
+import type { SpecHandedEntry } from '../src/artifact-entry/handed-entries.fixtures.ts';
+import type { SpecCheckParams } from '../src/run-platform-check.fixtures.ts';
 
 import assert from 'node:assert/strict';
 import { rename, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { specMainCrateName } from '@rattlebell/contract/artifact-entry.fixtures';
 
+import {
+  getSpecArtifactUrl,
+  putSpecArtifact,
+  specAddressParts,
+} from '../src/artifact-entry/handed-entries.fixtures.ts';
 import { saveSpecEntry } from '../src/artifact-entry/save-artifact-entry.fixtures.ts';
-import { runPrivateSpecCheck, SPEC_READ_TOKEN, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
+import {
+  acceptedAnswer,
+  discardedAnswer,
+  parserName,
+  refusedAnswer,
+  textName,
+} from '../src/checked-packages.fixtures.ts';
+import { runPrivateSpecCheck, SPEC_SIGNATURE } from '../src/private-check.fixtures.ts';
 import { getSpecArtifactPath } from '../src/proof-folder.fixtures.ts';
 import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
-import { buildReportedProgram, listSavedTexts, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
+import {
+  buildReportedProgram,
+  listBuiltCrateNames,
+  listFactsOf,
+  listSavedTexts,
+  runSpecCheck,
+} from '../src/run-platform-check.fixtures.ts';
 
 const processesLiveOnEnd: ChildProcessOutcome = { kind: 'timed-out', exitCode: null };
 
@@ -21,6 +44,21 @@ const processesLiveOnAnswer: CheckAnswer = {
     kind: 'no-verdict',
     message: 'the end of the processes of the checker user was stopped by its timeout',
   },
+};
+
+// The size stays, so the hash alone tells the file from its own.
+const changeLastByteOfInterface = (entry: SpecHandedEntry, plan: ArtifactEntryPlan): SpecHandedEntry =>
+{
+  const fileName = buildArtifactFileName(plan.inputs.name, 'rti');
+  const bytes = entry.files.get(getSpecArtifactUrl(fileName));
+
+  assert.ok(bytes !== undefined);
+
+  const changedBytes = Buffer.from(bytes);
+
+  changedBytes.writeUInt8(changedBytes.readUInt8(bytes.length - 1) ^ 1, bytes.length - 1);
+
+  return putSpecArtifact(entry, fileName, changedBytes);
 };
 
 type ChangeFile = (filePath: string, folderPath: string) => Promise<void>;
@@ -72,25 +110,72 @@ export const runnerCases: Record<string, () => Promise<void>> = {
   },
   'prover-gets-no-secret-of-a-private-check': async () =>
   {
+    // Throws where anything the prover process gets holds the read token or a signature.
     const run = await runPrivateSpecCheck({});
 
     assert.ok(run.prover !== null);
 
-    const inputs = [
-      { place: 'its environment', bytes: Buffer.from(run.prover.environmentText) },
-      { place: 'its arguments', bytes: Buffer.from(run.prover.argumentsText) },
-      { place: 'its stdin', bytes: Buffer.from(run.prover.stdinText) },
-      ...run.homeFiles.map((file) => ({ place: file.path, bytes: file.bytes })),
-    ];
-
-    // The control: the job file and the three tarballs are among what is searched.
+    // The control: the job file and the three tarballs are among what the run searched.
     assert.equal(run.homeFiles.length, 4);
     assert.deepEqual(run.storageRequests.map((request) => request.path.includes(SPEC_SIGNATURE)), [true, true]);
+  },
+  // Neither the process of the crate list nor the prover process.
+  'no-process-of-checker-gets-an-address-the-check-is-handed': async () =>
+  {
+    // Throws where anything one of them gets holds a part of an address.
+    const run = await runPrivateSpecCheck({ assignment: {} });
 
-    for (const secret of [SPEC_READ_TOKEN, SPEC_SIGNATURE])
+    assert.ok(run.crateList !== null);
+    assert.ok(run.prover !== null);
+
+    // The control: the files of two entries stand beside the job file and the three tarballs, and each came, as the
+    // assignment did, from an address with all that is searched for.
+    assert.equal(run.homeFiles.length, 4 + 2 * requiredArtifactKinds.proof.length);
+    assert.equal(run.fileRequests.length, 1 + 2 * (1 + requiredArtifactKinds.proof.length));
+    assert.ok(run.fileRequests.every(({ url }) => specAddressParts.every((part) => url.includes(part))));
+  },
+  'nothing-of-a-proof-over-entries-is-taken-unless-it-is-accepted': async () =>
+  {
+    const program = buildReportedProgram('serve', 'a server');
+    const handedRun: SpecCheckParams = { assignment: {}, savesArtifacts: true, programTexts: { serve: 'a server' } };
+    const acceptedRun = await runSpecCheck({ ...handedRun, outputFields: { programs: [program] } });
+    const otherEnds: { state: string; run: SpecCheckParams; }[] = [
+      { state: 'refused', run: { answer: refusedAnswer } },
+      // A report that no check takes, and that still names the program.
+      { state: 'undecided', run: { answer: refusedAnswer, outputFields: { programs: [program] } } },
+      { state: 'undecided', run: { exitCode: 1 } },
+    ];
+
+    // The control: each of these proofs leaves the files that an accepted one has the runner save.
+    assert.deepEqual(listBuiltCrateNames(acceptedRun), [textName]);
+    assert.deepEqual(listSavedTexts(acceptedRun).map(({ path }) => path), [
+      'programs/serve',
+      ...requiredArtifactKinds.proof.map((kind) => `artifacts/${parserName}.${kind}.zst`),
+      'artifacts/entry.json',
+    ]);
+
+    for (const otherEnd of otherEnds)
     {
-      assert.deepEqual(inputs.filter((input) => input.bytes.includes(secret)).map((input) => input.place), []);
+      const run = await runSpecCheck({ ...handedRun, ...otherEnd.run });
+
+      assert.deepEqual(listBuiltCrateNames(run), [textName]);
+      assert.deepEqual(listFactsOf(run, 'proof-discarded').map((facts) => facts['state']), [otherEnd.state]);
+      assert.deepEqual(listSavedTexts(run), []);
+      assert.deepEqual(run.savedDocuments.map((document) => document.answer), [discardedAnswer]);
     }
+  },
+  'no-file-of-an-entry-is-taken-with-another-hash': async () =>
+  {
+    const run = await runSpecCheck({ assignment: { changeEntry: changeLastByteOfInterface } });
+    const unchangedRun = await runSpecCheck({ assignment: {} });
+
+    assert.deepEqual(listBuiltCrateNames(unchangedRun), [textName]);
+
+    // The prover process gets the package as every other one, to prove it itself, and its answer stands.
+    assert.deepEqual(listBuiltCrateNames(run), []);
+    assert.deepEqual(run.homeFiles.filter((file) => file.path.includes('/entries/')), []);
+    assert.deepEqual(run.prover?.job.packages.map(({ name }) => name).toSorted(), [parserName, textName]);
+    assert.deepEqual(run.savedDocuments.map((document) => document.answer), [acceptedAnswer]);
   },
   'processes-end-before-anything-is-taken': async () =>
   {

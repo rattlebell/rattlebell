@@ -71,6 +71,11 @@ const GREETING_TEXT = `pub fn greeting_volume() -> u8
 
 export const greetingPackage = buildGreetingPackage(GREETING_TEXT);
 
+export const buildGreetingPackageWith = (addedText: string): SamplePackage =>
+{
+  return buildGreetingPackage(`${GREETING_TEXT}\n${addedText}`);
+};
+
 // The proofs do not support the associated type of its trait yet.
 export const greetingLenderPackage = buildGreetingPackage(`pub trait Lender {
     type Lent<'a, T> where Self: 'a, T: 'a;
@@ -236,6 +241,57 @@ fn fails_below() {
 `,
   },
 );
+
+// Functions of another language that nothing calls, so a proof takes them on trust.
+export const buildForeignBlock = (functionNames: string[]): string =>
+{
+  return `unsafe extern "C" {
+${functionNames.map((functionName) => `    pub fn ${functionName}() -> i32;`).join('\n')}
+}
+`;
+};
+
+export const shoutWithForeignFunctionPackage = buildShoutPackageWith(buildForeignBlock(['getpid']));
+
+// Each of its crates declares a function of another language: the library, tone below it, spare, which no package above
+// reaches, and the program serve.
+export const greetingWithForeignFunctionsPackage = addPrograms(
+  addInternalCrates(
+    buildGreetingPackage(`use acme__greeting___tone as tone;
+
+pub fn greeting_volume() -> u8
+    ensures { result ≡ 1 }
+{
+    tone::base_volume()
+}
+
+${buildForeignBlock(['getppid'])}`),
+    {
+      tone: `pub fn base_volume() -> u8
+    ensures { result ≡ 1 }
+{
+    1
+}
+
+${buildForeignBlock(['getuid'])}`,
+      spare: buildForeignBlock(['geteuid']),
+    },
+  ),
+  { serve: `fn main() {}\n\n${buildForeignBlock(['getgid'])}` },
+);
+
+// A macro writes its function of another language, which the compiler sees and a scan of the source does not, so the tool
+// says that its list may lack some.
+export const greetingWithMacroForeignFunctionPackage = buildGreetingPackageWith(`macro_rules! declare {
+    ($name:ident) => {
+        unsafe extern "C" {
+            pub fn $name() -> i32;
+        }
+    };
+}
+
+declare!(getppid);
+`);
 
 const SCALE_TEXT = `use acme__shout___tens::TEN;
 

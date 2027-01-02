@@ -50,8 +50,11 @@ def take_crate(tool, proof, item, built_crates_folder_path, file_hashes):
         if proof.made.get(str(file_path)) != sha256:
             tool.die(f'{file_name} is not the file that was handed over for the crate {name}')
 
-    # No step lists the foreign functions of the crate, so the tool has to say that its own list may lack some.
-    proof.foreign_unlisted.append(name)
+    # No file above holds the functions of other languages, so the compiler lists them as after the interface step of a
+    # proved crate.
+    words = proof.feature_flags(name) + proof.interface_words(item, codegen=True)
+    proof.list_foreign(item, words, proof.path(item['crate'].root))
+
     proof.say('Taking', f'{name} from the files of an earlier proof')
     proof.json.emit({'reason': 'crate-taken', 'crate': name})
 

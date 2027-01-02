@@ -7,18 +7,14 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { foreignLineSchema } from '@rattlebell/contract/foreign-text';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { collectReachableNames } from '@rattlebell/proof-system/crate/graph';
 
 import type { Command } from '../command.ts';
 import type { Span, TreeNode } from '../output/blocks.ts';
 
 import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatCount } from '../lib/format-count.ts';
-import {
-  collectDependents,
-  collectNamesReachableFromManifest,
-  collectReachableNames,
-  formatLockedPackage,
-} from '../lib/locked-packages.ts';
+import { collectDependents, collectNamesReachableFromManifest, formatLockedPackage } from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { parsePositiveIntegerOption } from '../lib/positive-integer-option.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';

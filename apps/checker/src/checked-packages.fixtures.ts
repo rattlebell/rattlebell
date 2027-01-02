@@ -15,6 +15,8 @@ export const parserName = packageNameSchema.parse('acme__parser');
 export const parserVersion = versionSchema.parse('1.4.0');
 export const textName = packageNameSchema.parse('core_text');
 export const textVersion = versionSchema.parse('2.0.1');
+export const grammarName = packageNameSchema.parse('acme__grammar');
+export const grammarVersion = versionSchema.parse('0.3.0');
 
 export const checkIdentity = {
   name: parserName,
@@ -38,6 +40,29 @@ export const checkerEnvironmentVariables: Record<string, string> = {
 export const acceptedAnswer: CheckAnswer = {
   state: 'accepted',
   cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+};
+
+export const refusedAnswer: CheckAnswer = {
+  state: 'refused',
+  cause: {
+    kind: 'goals-unproved',
+    goals: [{
+      place: { path: 'src/lib.rt', line: 1, column: 1 },
+      functionName: 'acme__parser::parse',
+      message: 'a goal',
+    }],
+    goalCount: 1,
+  },
+};
+
+// Of a check whose proof took files of entries and ended in any other way than accepted.
+export const discardedAnswer: CheckAnswer = {
+  state: 'undecided',
+  cause: {
+    kind: 'no-verdict',
+    message:
+      'the proof took files of earlier proofs and did not end accepted, so the check has to be made without them',
+  },
 };
 
 export type CheckedPackage = {
@@ -86,6 +111,24 @@ export const buildParserPackages = (): { parser: CheckedPackage; text: CheckedPa
       dependencies: { [textName]: '^2.0.0' },
     }),
     text: buildCheckedPackage({ name: textName, version: textVersion, dependencies: {} }),
+  };
+};
+
+// acme__parser 1.4.0 over two packages, acme__grammar 0.3.0 and core_text 2.0.1. The files given stand beside the
+// manifest of acme__parser, or in the place of its root file.
+export const buildGrammarPackages = (
+  parserFiles: Record<string, string> = {},
+): { parser: CheckedPackage; grammar: CheckedPackage; text: CheckedPackage; } =>
+{
+  return {
+    parser: buildCheckedPackage({
+      name: parserName,
+      version: parserVersion,
+      dependencies: { [grammarName]: '^0.3.0', [textName]: '^2.0.0' },
+      extraFiles: parserFiles,
+    }),
+    grammar: buildCheckedPackage({ name: grammarName, version: grammarVersion, dependencies: {} }),
+    text: buildParserPackages().text,
   };
 };
 

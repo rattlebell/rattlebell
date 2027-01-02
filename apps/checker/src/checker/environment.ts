@@ -1,11 +1,14 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName, Scope } from '@rattlebell/contract/names';
+import type { Integrity } from '@rattlebell/contract/versions';
 
 import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
+import { signedUrlSchema } from '@rattlebell/contract/check-assignment';
 import { platformCheckResultFolderSchema } from '@rattlebell/contract/checks';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
 import { getPackageScope, packageNameSchema } from '@rattlebell/contract/names';
 import { findRegistryOrigin } from '@rattlebell/contract/registry-origin';
-import { versionSchema } from '@rattlebell/contract/versions';
+import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 const RUN_ID_MAX_LENGTH = 256;
@@ -48,6 +51,30 @@ const buildMemberAccess = (name: PackageName, readToken: string | null): MemberA
   return scope === null ? 'without-scope' : { scope: scope, readToken: readToken };
 };
 
+// Where the CheckAssignment of the run lies, and the hash of the very bytes the run was started with.
+export type SignedAssignment = {
+  url: string;
+  integrity: Integrity;
+};
+
+// The variable that is missing beside the other one, as the error. null for a run without an assignment.
+const buildSignedAssignment = (
+  url: string | null,
+  integrity: Integrity | null,
+): Result<SignedAssignment | null, 'PLATFORM_CHECK_ASSIGNMENT_URL' | 'PLATFORM_CHECK_ASSIGNMENT_INTEGRITY'> =>
+{
+  if (url === null)
+  {
+    return integrity === null
+      ? { success: true, value: null }
+      : { success: false, error: 'PLATFORM_CHECK_ASSIGNMENT_URL' };
+  }
+
+  return integrity === null
+    ? { success: false, error: 'PLATFORM_CHECK_ASSIGNMENT_INTEGRITY' }
+    : { success: true, value: { url: url, integrity: integrity } };
+};
+
 // The bearer token of RFC 6750, so it stands in a header as it is.
 const readTokenSchema = z.string().regex(/^[A-Za-z0-9._~+/-]+=*$/u, 'not a bearer token');
 
@@ -73,6 +100,11 @@ const checkerEnvironmentSchema = z.object({
   // Whoever starts a check asks by this, and by no other value, for the files its proof built. No check saves them on its
   // own, since its answer needs none of them.
   PLATFORM_CHECK_SAVE_ARTIFACTS: z.literal('true').optional(),
+  // The signed address of the CheckAssignment of this run. Whoever holds it can load every file the assignment hands on,
+  // so it is kept as the read token is. An empty one is refused, since taking it for none would prove another run.
+  PLATFORM_CHECK_ASSIGNMENT_URL: signedUrlSchema.optional(),
+  // Of the bytes behind that address, which alone says where they lie.
+  PLATFORM_CHECK_ASSIGNMENT_INTEGRITY: integritySchema.optional(),
 }).transform((env, context) =>
 {
   const memberAccess = buildMemberAccess(env.PLATFORM_CHECK_NAME, env.PLATFORM_CHECK_READ_TOKEN ?? null);
@@ -83,6 +115,22 @@ const checkerEnvironmentSchema = z.object({
       code: 'custom',
       path: ['PLATFORM_CHECK_READ_TOKEN'],
       message: 'a read token beside a name without a scope',
+    });
+
+    return z.NEVER;
+  }
+
+  const assignment = buildSignedAssignment(
+    env.PLATFORM_CHECK_ASSIGNMENT_URL ?? null,
+    env.PLATFORM_CHECK_ASSIGNMENT_INTEGRITY ?? null,
+  );
+
+  if (!assignment.success)
+  {
+    context.addIssue({
+      code: 'custom',
+      path: [assignment.error],
+      message: 'the address and the integrity of an assignment stand together',
     });
 
     return z.NEVER;
@@ -102,6 +150,8 @@ const checkerEnvironmentSchema = z.object({
     // null for a check of a public package.
     memberAccess: memberAccess,
     savesArtifacts: env.PLATFORM_CHECK_SAVE_ARTIFACTS === 'true',
+    // null for a check that asks the registry for its run.
+    assignment: assignment.value,
   };
 });
 

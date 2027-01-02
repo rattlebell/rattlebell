@@ -4,7 +4,7 @@ This page explains how the platform checks published versions itself and when, w
 
 ## What the platform checks
 
-The platform proves a published version of a package itself, with a compiler release of the Rattle Foundation and the tool `cargo-rattle` that release carries. The proof covers the version with each of its [programs](/docs/manifest#programs) and [internal crates](/docs/manifest#internal-crates), every version below it, and a program above them. For a library that no program of the version uses the checker generates that one, since only a program gets the full verdict of the tool. How the registry runs that proof, and what isolates it, is on [Platform checker](/docs/platform-checker).
+The platform proves a published version of a package itself, with a compiler release of the Rattle Foundation and the tool `cargo-rattle` that release carries. The proof covers the version with each of its [programs](/docs/manifest#programs) and [internal crates](/docs/manifest#internal-crates), every version below it, and a program above them. For a library that no program of the version uses the checker generates that one, since only a program gets the full verdict of the tool. For a version below, the proof can take the files an accepted check of that version built, in place of proving it once more; see [Crates from an earlier proof](/docs/platform-checker#crates-from-an-earlier-proof). How the registry runs that proof, and what isolates it, is on [Platform checker](/docs/platform-checker).
 
 The platform checks:
 
@@ -23,7 +23,7 @@ The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof
 A check has one of five states:
 
 - `pending`: the check is queued or running.
-- `accepted`: every goal of the version and of every version below it is proved, in one project with a program above them. For the version itself, that is its main crate, each of its programs, and each of its internal crates, also one that nothing uses. The answer names each function of another language these packages declare, since the proof takes its contract on trust.
+- `accepted`: every goal of the version and of every version below it is proved, those of the version in one project with a program above it, and those of a version below in the same project or in an accepted check of its own. For the version itself, that is its main crate, each of its programs, and each of its internal crates, also one that nothing uses. The answer names each function of another language these packages declare, since the proof takes its contract on trust.
 - `refused`: a goal stayed open, the compiler rejects a file of the version, its `crates/` or `bins/` [holds what may not stand there](/docs/platform-checker#the-answers), or a version below it is refused. The answer lists the first open goals with their places and counts all of them, or names the error or the package.
 - `uncheckable`: the tool cannot judge the version, which is no fault found in it. Its manifest declares axioms or unproved modules, its code uses a feature of the language the proofs of the compiler do not support yet or calls a function of another language, or a version below it is uncheckable. [The answers](/docs/platform-checker#the-answers) lists every cause.
 - `undecided`: the check gave no answer, and neither did its retry: it outlasted its timeout, the run ended at another package before it decided this one, or it ended for another reason that says nothing about the version.

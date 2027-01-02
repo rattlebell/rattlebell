@@ -5,9 +5,11 @@ import type { ProveEnd } from './prove-report.ts';
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { zstdCompressSync } from 'node:zlib';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { computeSizedIntegrity } from '@rattlebell/archive/integrity';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { buildPackedArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { crateNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -97,28 +99,30 @@ export const getSpecBuiltFileText = (fileName: string): string =>
 export const buildSpecBuiltCrate = (name: string, versionText = '1.0.0'): BuiltCrate =>
 {
   const crateName = crateNameSchema.parse(name);
-  const integrities = listBuiltFileNames(crateName).map((fileName) =>
+  const files = listBuiltFileNames(crateName).map((fileName) =>
   {
-    return [fileName, computeIntegrity(Buffer.from(getSpecBuiltFileText(fileName)))] as const;
+    return [fileName, computeSizedIntegrity(Buffer.from(getSpecBuiltFileText(fileName)))] as const;
   });
 
   return {
     name: crateName,
     version: versionSchema.parse(versionText),
     folderPath: `/built/${name}`,
-    fileIntegrities: Object.fromEntries(integrities),
+    files: Object.fromEntries(files),
   };
 };
 
-// The same crate with its files in a new folder.
+// The same crate with its packed files in a new folder.
 export const createSpecBuiltCrate = async (name: string, versionText?: string): Promise<BuiltCrate> =>
 {
   const builtCrate = buildSpecBuiltCrate(name, versionText);
   const folderPath = await createTemporaryFolder();
 
-  for (const fileName of Object.keys(builtCrate.fileIntegrities))
+  for (const fileName of Object.keys(builtCrate.files))
   {
-    await writeFile(join(folderPath, fileName), getSpecBuiltFileText(fileName));
+    const packedFilePath = join(folderPath, buildPackedArtifactFileName(fileName));
+
+    await writeFile(packedFilePath, zstdCompressSync(getSpecBuiltFileText(fileName)));
   }
 
   return { ...builtCrate, folderPath: folderPath };

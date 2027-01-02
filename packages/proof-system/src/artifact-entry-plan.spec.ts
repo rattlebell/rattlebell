@@ -8,7 +8,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { computeArtifactEntryKey } from './artifact-entry-key.ts';
-import { planArtifactEntry } from './artifact-entry-plan.ts';
+import { planArtifactEntries, planArtifactEntry } from './artifact-entry-plan.ts';
 
 const { compiler, provenance } = specArtifactEntryInputs;
 
@@ -50,10 +50,40 @@ const planEntry = (packages: ArtifactEntryPackage[]): ArtifactEntryPlan =>
   return plan.value;
 };
 
+const packages = [corePackage, stringsPackage, httpPackage];
+
+describe('planArtifactEntries', () =>
+{
+  const planAll = (plannedPackages: ArtifactEntryPackage[]): ReturnType<typeof planArtifactEntries> =>
+  {
+    return planArtifactEntries({ packages: plannedPackages, compiler: compiler, provenance: provenance });
+  };
+
+  it('plans each package in the order given, as a plan of that package alone over those below it does', () =>
+  {
+    expect(planAll(packages)).toEqual({
+      success: true,
+      value: [planEntry([corePackage]), planEntry([corePackage, stringsPackage]), planEntry(packages)],
+    });
+  });
+
+  it('answers an empty list for no package', () =>
+  {
+    expect(planAll([])).toEqual({ success: true, value: [] });
+  });
+
+  it('plans none where one in the middle has no key', () =>
+  {
+    expect(planAll([stringsPackage, corePackage])).toEqual({
+      success: false,
+      error:
+        'the inputs of acme__strings have no key: (root): acme__strings depends on a crate that is neither of the package nor below it',
+    });
+  });
+});
+
 describe('planArtifactEntry', () =>
 {
-  const packages = [corePackage, stringsPackage, httpPackage];
-
   it('names every package below the last one, each with the key of its own entry', () =>
   {
     const plan = planEntry(packages);

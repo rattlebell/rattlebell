@@ -172,7 +172,6 @@ const judge = (
     ],
     findings: findings,
     proofInputDigest: null,
-    takenCrates: [],
   };
 
   return judgeProof({

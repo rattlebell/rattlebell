@@ -1,11 +1,11 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { SampleProjectName, SampleProof } from '@rattlebell/proof-system/built-crates.fixtures';
-import type { BuiltCrate, InstalledProofToolchain } from '@rattlebell/proof-system/proof-system';
+import type { SampleProjectName, SampleProof, SampleProofNames } from '@rattlebell/proof-system/built-crates.fixtures';
+import type { BuiltCrate, CrateAnswer, InstalledProofToolchain } from '@rattlebell/proof-system/proof-system';
 
 import type { PackedPackage } from './prover-job.fixtures.ts';
 import type { ProverReport } from './prover-job.ts';
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,11 +16,14 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import {
+  buildPackedFilePath,
   collectBuiltCrate,
   collectSampleCrate,
   crateTakerPath,
   foreignFunctionPackages,
+  loadBuiltFile,
   proveSampleProjects,
+  putBuiltFile,
   sampleLibraryPackages,
 } from '@rattlebell/proof-system/built-crates.fixtures';
 import { getMadeCratesFolderPath, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
@@ -36,6 +39,8 @@ const PROOF_TIMEOUT_MS = 30 * 60 * 1000;
 
 type JobRun = {
   report: ProverReport;
+  // The answer to each package, of which the report holds that of the root alone; none where the proof failed.
+  outcome: { crates: CrateAnswer[]; };
   toolStartCount: number;
   seconds: number;
   // Where the proof leaves the files of each crate it made.
@@ -58,18 +63,29 @@ const proveSpecJob = async (params: {
     proofDeadlineMs: startedAtMs + PROOF_TIMEOUT_MS,
   });
   let toolStartCount = 0;
+  let crates: CrateAnswer[] = [];
+  const proofSystem = createCheckerProofSystem({
+    pathVariable: process.env['PATH'] ?? '',
+    crateTakerPath: crateTakerPath,
+    startTool: (tool) =>
+    {
+      toolStartCount += 1;
+
+      return startNativeTool(tool);
+    },
+  });
   const report = await proveJob({
     job: job,
-    proofSystem: createCheckerProofSystem({
-      pathVariable: process.env['PATH'] ?? '',
-      crateTakerPath: crateTakerPath,
-      startTool: (tool) =>
+    proofSystem: {
+      proveProject: async (run) =>
       {
-        toolStartCount += 1;
+        const outcome = await proofSystem.proveProject(run);
 
-        return startNativeTool(tool);
+        crates = outcome.success ? outcome.value.crates : [];
+
+        return outcome;
       },
-    }),
+    },
     now: () => Date.now(),
     reportLine: () =>
     {
@@ -79,6 +95,7 @@ const proveSpecJob = async (params: {
 
   return {
     report: report,
+    outcome: { crates: crates },
     toolStartCount: toolStartCount,
     seconds: (Date.now() - startedAtMs) / 1000,
     madeCratesFolderPath: getMadeCratesFolderPath(buildProofFolderPath(job)),
@@ -166,11 +183,13 @@ type UndecidedCase = {
   projectName: SampleProjectName;
   // The package whose crate is handed over, from the files these proofs made.
   builtPackage: typeof greetingPackage;
-  proofNames: SampleProjectName[];
+  proofNames: SampleProofNames;
   // The crate goes over as it is when left out.
-  changeCrate?: (builtCrate: BuiltCrate) => BuiltCrate;
+  changeCrate?: (builtCrate: BuiltCrate) => Promise<BuiltCrate>;
   // A part of the cause.
   causeText: string;
+  // Whether the report names the cause as a mismatch of a file too.
+  isMismatch: boolean;
   toolStartCount: number;
 };
 
@@ -181,6 +200,7 @@ const undecidedCases: UndecidedCase[] = [
     builtPackage: greetingPackage,
     proofNames: ['falseContract'],
     causeText: greetingTypingFileName,
+    isMismatch: false,
     toolStartCount: 0,
   },
   {
@@ -189,6 +209,7 @@ const undecidedCases: UndecidedCase[] = [
     builtPackage: greetingPackage,
     proofNames: ['falseContract', 'honest'],
     causeText: `it was handed the built crates ${greetingPackage.manifest.name}`,
+    isMismatch: false,
     toolStartCount: 1,
   },
   {
@@ -197,6 +218,7 @@ const undecidedCases: UndecidedCase[] = [
     builtPackage: greetingPackage,
     proofNames: ['falseModule'],
     causeText: `it was handed the built crates ${greetingPackage.manifest.name}`,
+    isMismatch: false,
     toolStartCount: 1,
   },
   {
@@ -206,6 +228,7 @@ const undecidedCases: UndecidedCase[] = [
     proofNames: ['honest'],
     causeText:
       `the crate ${shoutPackage.manifest.name} was handed over as built, and it is of the package the proof is for`,
+    isMismatch: false,
     toolStartCount: 0,
   },
   {
@@ -213,18 +236,58 @@ const undecidedCases: UndecidedCase[] = [
     projectName: 'honest',
     builtPackage: greetingPackage,
     proofNames: ['honest'],
-    changeCrate: (builtCrate) =>
+    changeCrate: async (builtCrate) =>
     {
-      return {
-        ...builtCrate,
-        fileIntegrities: {
-          ...builtCrate.fileIntegrities,
-          [greetingTypingFileName]: computeIntegrity(Buffer.from('another file')),
-        },
-      };
+      const bytes = await loadBuiltFile(builtCrate, greetingTypingFileName);
+      const sizedIntegrity = { integrity: computeIntegrity(Buffer.from('another file')), sizeBytes: bytes.length };
+
+      return { ...builtCrate, files: { ...builtCrate.files, [greetingTypingFileName]: sizedIntegrity } };
     },
     causeText:
       `the file ${greetingTypingFileName} of the built crate ${greetingPackage.manifest.name} with the integrity`,
+    isMismatch: true,
+    toolStartCount: 0,
+  },
+  {
+    title: 'before the tool starts, for a file with one byte changed in its packed form',
+    projectName: 'honest',
+    builtPackage: greetingPackage,
+    proofNames: ['honest'],
+    changeCrate: async (builtCrate) =>
+    {
+      const packedFilePath = buildPackedFilePath(builtCrate, greetingTypingFileName);
+      const packedBytes = await readFile(packedFilePath);
+      const place = Math.floor(packedBytes.length / 2);
+
+      packedBytes.writeUInt8(packedBytes.readUInt8(place) ^ 0xff, place);
+      await writeFile(packedFilePath, packedBytes);
+
+      return builtCrate;
+    },
+    causeText: `the file ${greetingTypingFileName} of the built crate ${greetingPackage.manifest.name}`,
+    isMismatch: true,
+    toolStartCount: 0,
+  },
+  {
+    title: 'before the tool starts, for a file that unpacks to more than its size',
+    projectName: 'honest',
+    builtPackage: greetingPackage,
+    proofNames: ['honest'],
+    changeCrate: async (builtCrate) =>
+    {
+      const bytes = await loadBuiltFile(builtCrate, greetingTypingFileName);
+
+      await putBuiltFile({
+        builtCrate: builtCrate,
+        fileName: greetingTypingFileName,
+        bytes: Buffer.concat([bytes, Buffer.from('more')]),
+      });
+
+      return builtCrate;
+    },
+    causeText:
+      `bytes expected of the file ${greetingTypingFileName} of the built crate ${greetingPackage.manifest.name}`,
+    isMismatch: true,
     toolStartCount: 0,
   },
 ];
@@ -235,7 +298,7 @@ type TakingCase = {
   loadPackages: () => Promise<PackedPackage[]>;
   // Of the root.
   programNames: string[];
-  // The functions both runs name as assumed. The list of the second one says that it may lack some.
+  // The functions both runs name as assumed.
   assumedFunctionNames: string[];
 };
 
@@ -299,19 +362,14 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
         const { report, toolStartCount } = await proveSpecJob({
           toolchain: toolchain,
           packages: packSamplePackages(sampleLibraryPackages[undecidedCase.projectName]),
-          builtCrates: [undecidedCase.changeCrate?.(builtCrate) ?? builtCrate],
+          builtCrates: [await undecidedCase.changeCrate?.(builtCrate) ?? builtCrate],
         });
+        const cause = expect.stringContaining(undecidedCase.causeText) as unknown;
 
         expect({ ...report, toolStartCount: toolStartCount }).toEqual({
-          answer: {
-            state: 'undecided',
-            cause: { kind: 'no-verdict', message: expect.stringContaining(undecidedCase.causeText) as unknown },
-          },
+          answer: { state: 'undecided', cause: { kind: 'no-verdict', message: cause } },
           programs: [],
-          // The tool names each crate it takes before the verdict refuses the program.
-          takenCrates: undecidedCase.toolStartCount === 0
-            ? []
-            : [{ name: greetingPackage.manifest.name, version: greetingPackage.manifest.version }],
+          isBuiltCrateMismatch: undecidedCase.isMismatch,
           toolStartCount: undecidedCase.toolStartCount,
         });
       });
@@ -328,7 +386,7 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
       const dependencies = packages.slice(0, -1);
       const fullRun = await proveSpecJob({ toolchain: toolchain, packages: packages, builtCrates: [] });
       const builtCrates = await Promise.all(
-        dependencies.map((dependency) => collectBuiltCrate(dependency, [fullRun.madeCratesFolderPath])),
+        dependencies.map((dependency) => collectBuiltCrate({ manifest: dependency, proofs: [fullRun] })),
       );
       const takingRun = await proveSpecJob({ toolchain: toolchain, packages: packages, builtCrates: builtCrates });
 
@@ -336,16 +394,12 @@ describe.runIf(releaseFolderPath !== undefined)('proveJob with a release', () =>
         `${title}: ${fullRun.seconds} s for the full proof, ${takingRun.seconds} s with the crates taken\n`,
       );
 
-      expect(fullRun.report).toMatchObject({
-        answer: buildProvedAnswer({ functionNames: assumedFunctionNames, isComplete: true }),
-        takenCrates: [],
-      });
+      expect(fullRun.report.answer).toEqual(
+        buildProvedAnswer({ functionNames: assumedFunctionNames, isComplete: true }),
+      );
       expect(fullRun.report.programs.map((program) => program.name)).toEqual(programNames);
-      expect(takingRun.report).toEqual({
-        answer: buildProvedAnswer({ functionNames: assumedFunctionNames, isComplete: false }),
-        programs: fullRun.report.programs,
-        takenCrates: dependencies.map(({ name, version }) => ({ name: name, version: version })),
-      });
+      expect(takingRun.report).toEqual(fullRun.report);
+      expect(takingRun.outcome).toEqual(fullRun.outcome);
     });
   }
 });

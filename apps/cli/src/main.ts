@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -31,7 +32,6 @@ import manifest from '../package.json' with { type: 'json' };
 import { findGlobalOptionsError, parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
-import { buildEndingFetch } from './lib/ending-fetch.ts';
 import { formatOfflineAge, isOfflineChosen } from './lib/offline.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';

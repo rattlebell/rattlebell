@@ -9,15 +9,14 @@ import { promisify } from 'node:util';
 
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
-import { endCheckerUserProcesses } from '../src/checker/user.ts';
+import { buildCheckerHomePaths, endCheckerUserProcesses } from '../src/checker/user.ts';
 import { CRATE_TAKER_PATH } from '../src/prove-package.ts';
 import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 import { getReadyFolderPath, prepareSpecToolchain } from '../src/spec-toolchain.fixtures.ts';
 import { TOOLCHAINS_FOLDER_PATH } from '../src/toolchain-folder.ts';
-import { loadCommandLines, runImageCommand } from './image-commands.ts';
+import { entryCases } from './entry-cases.ts';
+import { CHECKER_BUNDLE_PATH, findChangeablePaths, loadCommandLines, runImageCommand } from './image-commands.ts';
 import { networkCases } from './network-cases.ts';
-
-const CHECKER_BUNDLE_PATH = '/opt/rattlebell/checker.mjs';
 
 const PROCESSES_GONE_POLL_COUNT = 50;
 const PROCESSES_GONE_POLL_INTERVAL_MS = 100;
@@ -150,17 +149,13 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
     await writeFile(ownedFilePath, '', { mode: 0o444 });
     await chown(ownedFilePath, user.uid, user.gid);
 
-    // Every link has the mode 0777, and find would not exit 0 at a folder the user cannot read.
-    const changeablePaths = await loadCommandLines(user, [
-      '/usr/bin/find',
-      '/',
-      '-xdev',
-      ...['-path', user.home, '-prune'],
-      ...['-o', '!', '-type', 'l', '(', '-writable', '-o', '-uid', String(user.uid), ')', '-print'],
-      ...['-o', '-type', 'd', '!', '-readable', '-prune'],
-    ]);
+    const { temporaryFolderPath, workFolderPath } = buildCheckerHomePaths(user.home);
 
-    assert.deepEqual(changeablePaths.toSorted(), [ownedFilePath, '/run/lock', '/tmp', '/var/tmp'].toSorted());
+    // The home itself is none of them, so the user can replace nothing that the runner puts there.
+    assert.deepEqual(
+      await findChangeablePaths(user, '/'),
+      [ownedFilePath, temporaryFolderPath, workFolderPath, '/run/lock', '/tmp', '/var/tmp'].toSorted(),
+    );
   }
   finally
   {
@@ -192,8 +187,9 @@ export const imageCases: Record<string, (user: CheckerUser) => Promise<void>> = 
   'checker-cannot-read-the-environment-of-root': holdEnvironmentOfRoot,
   'no-process-of-checker-outlives-its-end': holdProcessesEnd,
   'image-holds-no-setuid-or-setgid-binary': holdNoSetuidBinary,
-  'checker-can-change-nothing-root-runs': holdRootFilesUnchangeable,
+  'checker-can-change-neither-what-root-runs-nor-its-home': holdRootFilesUnchangeable,
   'runner-drops-the-prover-and-takes-files-of-checker-alone': holdProverDrop,
   'prover-starts-with-no-signal-ignored': holdNoIgnoredSignal,
+  ...entryCases,
   ...networkCases,
 };
