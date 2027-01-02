@@ -216,11 +216,10 @@ const formatFigure = (figure: number | null | undefined): string =>
 
 const buildPackageTable = (listings: ShownListing[], sort?: SearchSort): Block =>
 {
-  const ranking = sort === undefined ? null : toPackageRanking(sort);
-  const scores = ranking === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
-  const likes = ranking === 'stars' || listings.some((listing) => typeof listing.likeCount === 'number');
-  const newest = ranking === 'newest';
-  const downloads = ranking === 'weekly-downloads';
+  const scores = sort === 'score' || listings.some((listing) => formatPackageScore(listing) !== null);
+  const likes = sort === 'likes' || listings.some((listing) => typeof listing.likeCount === 'number');
+  const newest = sort === 'newest';
+  const downloads = sort === 'weekly-downloads';
 
   return {
     kind: 'table',
