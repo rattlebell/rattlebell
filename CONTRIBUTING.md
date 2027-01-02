@@ -228,6 +228,8 @@ The change that builds the feature sets the line to `true`, and nothing else swi
 
 - `check-watched-files.ts` fails the tag of a release that changes a file the isolation rests on since the release before and leaves the recipe as it was. Run it on your commits with `node apps/checker/isolation/check-watched-files.ts origin/main`. Add a case for what changed, which changes the recipe, or say in a line of `apps/checker/isolation/still-valid.md` why the results from before stay valid. A new file below `apps/checker/src` is watched too, until an exemption in `watched-files.ts` names what holds it instead. A `.spec.ts` there is never watched, since the image holds none.
 
+The recorded starts of the tool use `<work>` for each temporary work folder. The recipe also takes the path that `<work>` stands for in the image, since a program can hold the paths of its sources. If you move the home in the Dockerfile, update `checkerWorkFolderPath` in `apps/checker/isolation/image-commands.ts` with it. An image case checks the folder the command starts in.
+
 A case that promises something else than before takes a new name. The cases of the image run in CI, as root in the built image; to run them yourself:
 
 ```sh

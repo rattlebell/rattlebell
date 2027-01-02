@@ -290,3 +290,9 @@ The proof of this example takes about half a minute. Its last line on stdout giv
 The tool names each open goal and each error in a line of its own before that one. The file `target/prove/record.json` lists under `programs` each program with the crates the verdict covers and, as `verdict`, the SHA-256 of its file in `target/prove/bin/`. It also holds `compiler_sha256`, the SHA-256 of the compiler, which the provenance of a check names as the integrity of the compiler. For an `accepted`, the crates must be all of your `Rattle.json`.
 
 The checker hands the tool less of a package than its tarball holds: of each crate the folder `src`, and the `.antt` files of `specs`, `lemmas`, and `proofs`, without any file of Bazel. When the tool stops on another file of a package, delete that file and prove again.
+
+### Comparing program files
+
+Two proofs can both pass and produce different program files. A program can hold the full paths of its sources. For example, `ratwc` 0.1.0 built with Foundation 0.1.0-preview.4 holds the paths of `main.rt` and `lines.rt`. Changing one letter of the work folder changes both paths and the build ID.
+
+To compare files, give each run a fresh container with the same paths inside it. The checker uses `/home/checker/work/proof/project` for the project and passes `--target-dir /home/checker/work/proof/target` to `cargo-rattle`. Compare the SHA-256 of each whole file in that target folder's `prove/bin/` with its `verdict` in `prove/record.json`, then compare the files from the two runs byte for byte.
