@@ -17,7 +17,7 @@ export type PackageRanking = (typeof packageRankings)[number];
 export const packageSorts = packageRankings.map((ranking) => ranking === 'stars' ? 'likes' : ranking);
 export const packageSortChoices = formatChoices(packageSorts);
 
-// Also takes stars and bells, the older names of likes, because scripts and links to the website carry them.
+// Also takes stars and bells, the older names of likes, because links to the website carry them.
 export const packageSortSchema = z.enum([...packageSorts, 'bells', 'stars']);
 
 export type PackageSort = z.infer<typeof packageSortSchema>;
