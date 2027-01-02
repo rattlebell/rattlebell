@@ -1,11 +1,10 @@
-import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import { link, mkdir, symlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import fs, { link, mkdir, symlink } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 
-import { extract, Parser } from 'tar';
-import type { ReadEntry } from 'tar';
+import { extract } from 'tar/core';
+import type { ReadEntry } from 'tar/core';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
@@ -17,7 +16,7 @@ import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError, packageArchiveRules } from './rules.ts';
 import { attemptFileWrite, spoolServedFile } from './served-file.ts';
 import { writePackageFiles } from './unpack-package.ts';
-import { toArchiveEntry } from './walk.ts';
+import { tarReadOptions, toArchiveEntry } from './walk.ts';
 
 const UNPACKED_ARCHIVE_TEXT = 'the unpacked archive';
 
@@ -33,26 +32,6 @@ const isFileOrDirectory = (readEntry: ReadEntry): boolean =>
   return kind === 'file' || kind === 'directory';
 };
 
-// The decompressor already inflated the archive. Keep the two readers on the same plain tar as the admission walk.
-const plainTar = { strict: true, zstd: false, brotli: false } as const;
-
-// Writes the files and the folders alone: tar reserves the target of a link as a path of its own and waits for ever
-// when that name is the first folder of the path of the link, ignoring case.
-const createExtraction = (folderPath: string): Parser =>
-{
-  return extract({
-    ...plainTar,
-    cwd: folderPath,
-    preservePaths: false,
-    preserveOwner: false,
-    fmode: 0o644,
-    dmode: 0o755,
-    processUmask: 0o022,
-    umask: 0o022,
-    filter: (_, entry) => 'type' in entry && isFileOrDirectory(entry),
-  });
-};
-
 const extractArchiveFile = async (params: {
   archiveFilePath: string;
   targetFolderPath: string;
@@ -62,38 +41,40 @@ const extractArchiveFile = async (params: {
 {
   const source = createReadStream(params.archiveFilePath);
   const decompressor = createArchiveDecompressor(params.rules.compression);
-  const extraction = params.packageFiles === null ? createExtraction(params.targetFolderPath) : new Parser(plainTar);
-  const stopReading = (): void =>
-  {
-    source.unpipe(decompressor);
-    source.destroy();
-    decompressor.unpipe(extraction);
-    decompressor.destroy();
-  };
-
-  // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
-  // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
-  extraction.on('eof', () =>
-  {
-    stopReading();
-    extraction.end();
-  });
-  source.on('error', (error) => extraction.abort(error));
-  decompressor.on('error', (error) => extraction.abort(error));
-  extraction.on('error', stopReading);
+  source.on('error', (error) => decompressor.destroy(error));
 
   try
   {
-    const written = params.packageFiles === null
-      ? once(extraction, 'close')
-      : writePackageFiles(extraction, params.targetFolderPath, params.packageFiles);
+    source.pipe(decompressor);
 
-    source.pipe(decompressor).pipe(extraction);
-    await written;
+    if (params.packageFiles !== null)
+    {
+      await writePackageFiles(decompressor, params.targetFolderPath, params.packageFiles);
+
+      return;
+    }
+
+    // Write only files and folders here. Each link has an admitted sibling target, created before the link.
+    await extract({
+      ...tarReadOptions,
+      fs: fs,
+      input: decompressor,
+      cwd: resolve(params.targetFolderPath),
+      preservePaths: false,
+      preserveOwner: false,
+      fmode: 0o644,
+      dmode: 0o755,
+      processUmask: 0o022,
+      umask: 0o022,
+      filter: (_, entry) => isFileOrDirectory(entry),
+    });
   }
   finally
   {
-    stopReading();
+    // At an end marker the reader finishes without asking for the rest of the compressed file.
+    source.unpipe(decompressor);
+    source.destroy();
+    decompressor.destroy();
   }
 };
 

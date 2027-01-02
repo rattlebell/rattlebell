@@ -4,14 +4,14 @@ import { createHash } from 'node:crypto';
 import { access, chmod, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import { gunzipSync } from 'node:zlib';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { ARCHIVE_UNPACKED_MAX_BYTES } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
-import type { ReadEntry, WriteEntry } from 'tar';
-import { create, Parser } from 'tar';
+import { create, entries } from 'tar';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PACKAGE_MANIFEST, refusedReadmes } from './archive.fixtures.ts';
@@ -57,43 +57,23 @@ let folderPath = '';
 
 const listTarballEntries = async (bytes: Uint8Array): Promise<ListedEntry[]> =>
 {
-  const entries: ListedEntry[] = [];
-  const parser = new Parser({
-    onReadEntry: (entry: ReadEntry) =>
-    {
-      const listed: ListedEntry = {
-        path: entry.path,
-        text: '',
-        mode: entry.mode,
-        mtime: entry.mtime,
-        uid: entry.uid,
-        gid: entry.gid,
-        uname: entry.uname,
-        gname: entry.gname,
-      };
-      const chunks: Buffer[] = [];
-      entries.push(listed);
-      entry.on('data', (chunk: Buffer) =>
-      {
-        chunks.push(chunk);
-      });
-      entry.on('end', () =>
-      {
-        listed.text = Buffer.concat(chunks).toString('utf8');
-      });
-    },
-  });
-  await new Promise<void>((resolve, reject) =>
-  {
-    parser.on('end', () =>
-    {
-      resolve();
-    });
-    parser.on('error', reject);
-    Readable.from([Buffer.from(bytes)]).pipe(parser);
-  });
+  const listed: ListedEntry[] = [];
 
-  return entries;
+  for await (const entry of entries(bytes, { strict: true }))
+  {
+    listed.push({
+      path: entry.path,
+      text: Buffer.from(await entry.bytes()).toString('utf8'),
+      mode: entry.mode,
+      mtime: entry.mtime,
+      uid: entry.uid,
+      gid: entry.gid,
+      uname: entry.uname,
+      gname: entry.gname,
+    });
+  }
+
+  return listed;
 };
 
 const isFileSystemCaseInsensitive = async (): Promise<boolean> =>
@@ -521,6 +501,29 @@ describe('packPackageFolder', () =>
     expect(Buffer.from(packed.value.bytes).equals(Buffer.from(strippedPacked.value.bytes))).toBe(true);
   });
 
+  it('keeps the tar bytes of tar 7 for a long name, a name with an accent and a file with no body', async () =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': '{"name":"acme__demo","version":"1.0.0","description":"A demo package.","license":"MIT"}',
+      'src/lib.rt': 'lib',
+      'docs/déjà vu.md': 'Hello',
+      [`docs/${'a'.repeat(117)}.md`]: 'lorem ipsum',
+      'src/empty.rt': '',
+      '@words.md': 'a',
+    });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (packed.success)
+    {
+      // The uncompressed tar from bell with tar 7.5.22, independent of the compression library of Node.js.
+      const hash = createHash('sha256').update(gunzipSync(packed.value.bytes)).digest('hex');
+      expect(hash).toBe('97241de6e243af246fca3f8f268b0f3206316d5c43f68c190dfb9500cdf42c5d');
+    }
+  });
+
   it('packs a manifest that needs no change to the tar bytes of its file on disk', async () =>
   {
     await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
@@ -534,22 +537,19 @@ describe('packPackageFolder', () =>
       return;
     }
 
-    const expectedTarBytes = await create(
+    const expectedTarBytes = await buffer(create(
       {
         cwd: folderPath,
         portable: true,
         mtime: new Date('1985-10-26T08:15:00.000Z'),
         noDirRecurse: true,
-        onWriteEntry: (entry: WriteEntry) =>
+        onWriteEntry: (entry) =>
         {
-          if (entry.stat !== undefined)
-          {
-            entry.stat.mode = 0o100644;
-          }
+          entry.mode = 0o644;
         },
       },
       packed.value.entryPaths,
-    ).concat();
+    ));
 
     expect(gunzipSync(packed.value.bytes).equals(expectedTarBytes)).toBe(true);
   });

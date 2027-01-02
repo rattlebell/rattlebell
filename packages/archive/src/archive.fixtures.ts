@@ -182,7 +182,7 @@ export const buildPaxBlock = (params: {
   isGlobal: boolean;
 }): Buffer =>
 {
-  return new Pax(params.fields, params.isGlobal).encode();
+  return Buffer.from(new Pax(params.fields, params.isGlobal).encode());
 };
 
 type ArchiveFixtureEntryFile = {

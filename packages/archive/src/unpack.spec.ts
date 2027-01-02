@@ -369,7 +369,7 @@ describe('unpackArchive', () =>
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
 
-  // The extraction of tar waits for ever on a link whose target is named as the first folder of its own path.
+  // The target name is relative to the link, even when a folder at the root has the same name.
   it('unpacks a link to a file named as the top folder of the link', async () =>
   {
     const run = await unpackIntoWorkFolder({
@@ -385,7 +385,7 @@ describe('unpackArchive', () =>
       .toEqual(buildSystemArchiveLink('antt', '#!/bin/sh\necho antt\n'));
   }, 2000);
 
-  // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.
+  // A refusal of the global field has to come before extraction creates the folder.
   it('refuses a package whose global pax header puts the top folder as a link target on a file', async () =>
   {
     const run = await unpackIntoWorkFolder({
