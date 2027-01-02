@@ -8,6 +8,7 @@ import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
 import { DOWNLOAD_FIX, loadSignedFile } from '../signed-file.ts';
 
+// The assignment of every task keeps the bound of a check, since the handed entries make up nearly all of either.
 const findAssignmentSizeFault = (sizeBytes: number): BellError | null =>
 {
   return sizeBytes > CHECK_ASSIGNMENT_MAX_BYTES
@@ -25,7 +26,7 @@ export const loadSignedAssignment = async <TAssignment>(params: {
   signedAssignment: SignedAssignment;
   // What an error calls the task, such as `check`.
   taskText: string;
-  // Over parseAssignment, whose failure names no package and no address.
+  // Has to build on parseAssignment, so that its failure names no package and no address.
   parse: (text: string) => Result<TAssignment, string>;
 }): Promise<Result<TAssignment, string>> =>
 {
