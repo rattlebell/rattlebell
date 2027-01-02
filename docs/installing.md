@@ -14,7 +14,7 @@ It takes no name of a package: [bell add](/docs/dependencies) adds one to the pr
 
 When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept, or its registry does not list, is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it. The same holds for one the platform accepted only [together with other versions](/docs/platform-checks#versions-accepted-together) than the locked ones. See [Platform checks](/docs/platform-checks#what-an-install-takes).
 
-An install asks the registry about each package, also when the store holds them all, since a yank or a refusal can come at any time. To install without a network, run [bell fetch](/docs/offline) while you have one, then `bell install --offline`.
+`bell install` checks each registry package for yanks and refusals even when the store already holds it. It links a [path dependency](/docs/dependencies#path-dependencies) to its folder on disk. To install without a network, run [bell fetch](/docs/offline) while you have one, then `bell install --offline`.
 
 ### The toolchain in the lockfile
 
@@ -223,7 +223,7 @@ Names narrow the list as they narrow `bell update`: without a name every package
 bell audit [--fix] [--severity <severity>]
 ```
 
-`bell audit` answers whether anything in [rattlebell.lock](/docs/lockfile) is known to be bad. It asks the registry about each locked package and lists what it finds, in a group for each kind:
+`bell audit` checks the registry versions in [rattlebell.lock](/docs/lockfile). It leaves out path dependencies and groups its findings by kind.
 
 - **Reached by a security advisory**: an [advisory](/docs/advisories) names a weakness of the locked version, with its id, its severity, and the version that fixes it, where there is one.
 - **Yanked**: the owner [yanked](/docs/unpublishing#yanking) the locked version, with the message of the yank.
