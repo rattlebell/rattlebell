@@ -7,6 +7,7 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { describe, expect, it } from 'vitest';
 
 import { imageCases } from './image-cases.ts';
+import { checkerWorkFolderPath } from './image-commands.ts';
 import { buildRecipe, findDroppedCaseNames, recipeSchema } from './recipe.ts';
 import { runnerCases } from './runner-cases.ts';
 import { recordToolStarts } from './tool-starts.ts';
@@ -31,11 +32,12 @@ const specRecipe: Recipe = {
 };
 
 const buildSpecRecipe = (
-  changes: { toolStarts?: ToolStart[]; runnerCaseNames?: string[]; recorded?: Recipe; } = {},
+  changes: { workFolderPath?: string; toolStarts?: ToolStart[]; runnerCaseNames?: string[]; recorded?: Recipe; } = {},
 ): Recipe =>
 {
   return buildRecipe({
     recorded: changes.recorded ?? specRecipe,
+    workFolderPath: changes.workFolderPath ?? checkerWorkFolderPath,
     toolStarts: changes.toolStarts ?? [specToolStart],
     imageCaseNames: specRecipe.imageCases,
     runnerCaseNames: changes.runnerCaseNames ?? specRecipe.runnerCases,
@@ -48,6 +50,7 @@ describe('recipe.json', () =>
   {
     const recipe = buildRecipe({
       recorded: await loadRecordedRecipe(),
+      workFolderPath: checkerWorkFolderPath,
       toolStarts: await recordToolStarts(),
       imageCaseNames: Object.keys(imageCases),
       runnerCaseNames: Object.keys(runnerCases),
@@ -64,6 +67,13 @@ describe('buildRecipe', () =>
     const recipe = buildSpecRecipe();
 
     expect(buildSpecRecipe({ recorded: recipe, runnerCaseNames: specRecipe.runnerCases.toReversed() })).toEqual(recipe);
+  });
+
+  it('changes the value when the folder that <work> stands for changes', () =>
+  {
+    const recipe = buildSpecRecipe({ workFolderPath: '/home/checker/other' });
+
+    expect(recipe.recipe).not.toBe(buildSpecRecipe().recipe);
   });
 
   it('changes the value for one argument less', () =>

@@ -15,7 +15,13 @@ import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fi
 import { getReadyFolderPath, prepareSpecToolchain } from '../src/spec-toolchain.fixtures.ts';
 import { TOOLCHAINS_FOLDER_PATH } from '../src/toolchain-folder.ts';
 import { entryCases } from './entry-cases.ts';
-import { CHECKER_BUNDLE_PATH, findChangeablePaths, loadCommandLines, runImageCommand } from './image-commands.ts';
+import {
+  CHECKER_BUNDLE_PATH,
+  checkerWorkFolderPath,
+  findChangeablePaths,
+  loadCommandLines,
+  runImageCommand,
+} from './image-commands.ts';
 import { networkCases } from './network-cases.ts';
 
 const PROCESSES_GONE_POLL_COUNT = 50;
@@ -74,6 +80,11 @@ const holdOwnIds = async (user: CheckerUser): Promise<void> =>
   assert.deepEqual(getStatusValues(statusLines, 'Uid'), [uid, uid, uid, uid]);
   assert.deepEqual(getStatusValues(statusLines, 'Gid'), [gid, gid, gid, gid]);
   assert.deepEqual(getStatusValues(statusLines, 'Groups'), []);
+};
+
+const holdWorkFolder = async (user: CheckerUser): Promise<void> =>
+{
+  assert.deepEqual(await loadCommandLines(user, ['/usr/bin/pwd', '-P']), [checkerWorkFolderPath]);
 };
 
 // Python ignores two signals, and what it starts goes on to ignore them unless it resets them.
@@ -184,6 +195,7 @@ const holdProverDrop = async (user: CheckerUser): Promise<void> =>
 // recipe, so a case that promises something else takes a new one.
 export const imageCases: Record<string, (user: CheckerUser) => Promise<void>> = {
   'checker-has-its-own-ids-and-no-other-group': holdOwnIds,
+  'checker-uses-the-work-folder-of-the-recipe': holdWorkFolder,
   'checker-cannot-read-the-environment-of-root': holdEnvironmentOfRoot,
   'no-process-of-checker-outlives-its-end': holdProcessesEnd,
   'image-holds-no-setuid-or-setgid-binary': holdNoSetuidBinary,

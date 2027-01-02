@@ -36,6 +36,7 @@ export type Recipe = z.infer<typeof recipeSchema>;
 // the value from before a case never comes back.
 export const buildRecipe = (params: {
   recorded: Recipe;
+  workFolderPath: string;
   toolStarts: ToolStart[];
   imageCaseNames: string[];
   runnerCaseNames: string[];
@@ -68,7 +69,14 @@ export const buildRecipe = (params: {
     retiredCases: [...params.recorded.retiredCases, ...droppedNames].toSorted(compareCodeUnits),
   };
 
-  return { recipe: computeJsonIntegrity({ ...names, toolStarts: params.toolStarts }), ...names };
+  // The tool starts use <work> in place of each temporary folder. The path it stands for in the image matters too.
+  const recipe = computeJsonIntegrity({
+    ...names,
+    workFolderPath: params.workFolderPath,
+    toolStarts: params.toolStarts,
+  });
+
+  return { recipe: recipe, ...names };
 };
 
 // The names a hand edit of recipe.json lost: a live one of the base must be live in the same map of the head or retired

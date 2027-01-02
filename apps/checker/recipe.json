@@ -1,11 +1,12 @@
 {
-  "recipe": "sha256-pJk8Gb0CtOef1s3IVoSMQcNSWXxQxwGMT4aouFcgp2o=",
+  "recipe": "sha256-bdgMMwfWedup/o1LpaOVbARNFpJ2OvbGWZJH4sexBqo=",
   "imageCases": [
     "checker-can-change-neither-what-root-runs-nor-its-home",
     "checker-can-neither-change-nor-replace-what-it-is-handed",
     "checker-cannot-read-the-environment-of-root",
     "checker-finds-no-address-the-check-is-handed",
     "checker-has-its-own-ids-and-no-other-group",
+    "checker-uses-the-work-folder-of-the-recipe",
     "image-holds-no-setuid-or-setgid-binary",
     "no-child-takes-the-network-filter-off",
     "no-file-of-an-entry-unpacks-to-more-than-its-document-says",

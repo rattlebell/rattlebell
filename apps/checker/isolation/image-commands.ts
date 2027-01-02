@@ -4,10 +4,13 @@ import type { CheckerCommandRun, CheckerUser } from '../src/checker/user.ts';
 
 import assert from 'node:assert/strict';
 
-import { runAsCheckerUser } from '../src/checker/user.ts';
+import { buildCheckerHomePaths, runAsCheckerUser } from '../src/checker/user.ts';
 
 export const CHECKER_BUNDLE_PATH = '/opt/rattlebell/checker.mjs';
 export const PYTHON_PATH = '/usr/bin/python3';
+
+// The home in the Dockerfile. A proved program can hold the full paths of its sources below this work folder.
+export const checkerWorkFolderPath = buildCheckerHomePaths('/home/checker').workFolderPath;
 
 type ImageCommandRun = CheckerCommandRun & {
   stderrLines: string[];
