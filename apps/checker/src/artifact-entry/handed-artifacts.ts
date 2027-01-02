@@ -1,15 +1,15 @@
-import type { Artifact, ArtifactEntry } from '@rattlebell/contract/artifact-entry';
+import type { Artifact, ArtifactEntry, ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { HandedEntry } from '@rattlebell/contract/check-assignment';
 import type { Result } from '@rattlebell/contract/errors';
 import type { CrateName } from '@rattlebell/contract/names';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
-import { buildArtifactFileName, requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
+import { buildArtifactFileName } from '@rattlebell/contract/artifact-entry';
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { computeArtifactEntryKey } from '@rattlebell/proof-system/artifact-entry-key';
 import { listReachedCrateNames } from '@rattlebell/proof-system/crate/graph';
 
-// What a check takes of the artifact entries it is handed. The plan is what the runner knows itself; the handed entry and
+// What a task takes of the artifact entries it is handed. The plan is what the runner knows itself; the handed entry and
 // its document only ever agree with it or not.
 
 // As the log says it, without an address and without a text of the entry.
@@ -47,12 +47,14 @@ const isDocumentPlanned = (document: ArtifactEntry, plan: ArtifactEntryPlan): bo
   return document.key === plan.key && computedKey.success && computedKey.value === plan.key;
 };
 
-// Each crate the proof takes of a planned entry, with every file it needs of it, or why it takes none. Every name comes
+// Each crate the task takes of a planned entry, with every file it needs of it, or why it takes none. Every name comes
 // from the plan, and the document only says the hashes and the sizes.
 export const selectTakenCrates = (params: {
   handed: HandedEntry;
   plan: ArtifactEntryPlan;
   document: ArtifactEntry;
+  // Of each crate. An entry that lacks one of them is left out whole.
+  neededKinds: ArtifactKind[];
 }): Result<TakenCrate[], EntryLeftOutReason> =>
 {
   if (!isDocumentPlanned(params.document, params.plan))
@@ -66,7 +68,7 @@ export const selectTakenCrates = (params: {
   {
     const artifacts: TakenArtifact[] = [];
 
-    for (const kind of requiredArtifactKinds.proof)
+    for (const kind of params.neededKinds)
     {
       const fileName = buildArtifactFileName(crateName, kind);
       const signedUrl = findOwnEntry(params.handed.artifactUrls, fileName);

@@ -10,6 +10,7 @@ import type { EntryPlanning, ListedCheck } from './listed-check.ts';
 import type { CheckedVersion } from './versions.ts';
 
 import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
+import { parseCheckAssignment } from '@rattlebell/contract/check-assignment';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey } from '@rattlebell/contract/registry-layout';
@@ -27,7 +28,7 @@ import {
 import { prepareToolchainFolder } from '../toolchain-folder.ts';
 import { getHandedCrateListTimeout, getOwnCrateListTimeout, getProverTimeout } from './deadline.ts';
 import { attemptEntry, getHardStopDistance, measureStep, NO_ENTRY_TIME_REASON } from './listed-check.ts';
-import { loadAssignment } from './load-assignment.ts';
+import { loadSignedAssignment } from './load-assignment.ts';
 import { prepareProverInput, replaceProverJob } from './prover-input.ts';
 import { decideTakenReport, listTakeableEntries, takeHandedEntries } from './taken-entries.ts';
 import { buildCheckCombination, listCheckedVersions } from './versions.ts';
@@ -39,7 +40,12 @@ const loadCheckAssignment = async (check: ListedCheck): Promise<Result<CheckAssi
 
   return assignment === null
     ? { success: true, value: null }
-    : loadAssignment(buildEndingFetch(check.run.fetch, check.signal), assignment);
+    : loadSignedAssignment({
+      fetch: buildEndingFetch(check.run.fetch, check.signal),
+      signedAssignment: assignment,
+      taskText: 'check',
+      parse: parseCheckAssignment,
+    });
 };
 
 const loadListedRun = async (check: ListedCheck): Promise<Result<CheckRun, string>> =>

@@ -1,13 +1,15 @@
+import type { CheckAssignment } from '@rattlebell/contract/check-assignment';
+import type { Result } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { CHECK_ASSIGNMENT_FORMAT_VERSION } from '@rattlebell/contract/check-assignment';
+import { CHECK_ASSIGNMENT_FORMAT_VERSION, parseCheckAssignment } from '@rattlebell/contract/check-assignment';
 import { CHECK_ASSIGNMENT_MAX_BYTES } from '@rattlebell/contract/limits';
 import { describe, expect, it } from 'vitest';
 
 import { buildSpecHandedEntry, buildSpecPlan, specAddressParts } from '../artifact-entry/handed-entries.fixtures.ts';
 import { runningCheck, specAssignmentUrl } from '../run-platform-check.fixtures.ts';
-import { loadAssignment } from './load-assignment.ts';
+import { loadSignedAssignment } from './load-assignment.ts';
 
 const { handed } = buildSpecHandedEntry(buildSpecPlan('core_text', { core_text: [] }));
 
@@ -23,9 +25,14 @@ type SpecAnswer = {
   integrity: Integrity;
 };
 
-const loadSpecAssignment = ({ answer, integrity }: SpecAnswer): ReturnType<typeof loadAssignment> =>
+const loadSpecAssignment = ({ answer, integrity }: SpecAnswer): Promise<Result<CheckAssignment, string>> =>
 {
-  return loadAssignment(answer, { url: specAssignmentUrl, integrity: integrity });
+  return loadSignedAssignment({
+    fetch: answer,
+    signedAssignment: { url: specAssignmentUrl, integrity: integrity },
+    taskText: 'check',
+    parse: parseCheckAssignment,
+  });
 };
 
 const answerBytes = (bytes: Uint8Array<ArrayBuffer>): SpecAnswer =>
@@ -40,7 +47,7 @@ const answerText = (text: string): SpecAnswer =>
 
 const assignmentAnswer = answerText(JSON.stringify(specAssignment));
 
-describe('loadAssignment', () =>
+describe('loadSignedAssignment', () =>
 {
   it('answers the run and the entries', async () =>
   {
@@ -140,5 +147,33 @@ describe('loadAssignment', () =>
     {
       expect(JSON.stringify(loaded)).not.toContain(secretText);
     }
+  });
+
+  it.each<{ title: string; answer: SpecAnswer; loaded: Result<string, string>; }>([
+    {
+      title: 'answers what the parse of another task reads',
+      answer: answerText('a sample'),
+      loaded: { success: true, value: 'A SAMPLE' },
+    },
+    {
+      title: 'says what the parse of another task refuses',
+      answer: answerText('no kind'),
+      loaded: { success: false, error: 'the assignment of the sample is not valid: kind: missing' },
+    },
+  ])('$title', async ({ answer, loaded }) =>
+  {
+    const assignment = await loadSignedAssignment<string>({
+      fetch: answer.answer,
+      signedAssignment: { url: specAssignmentUrl, integrity: answer.integrity },
+      taskText: 'sample',
+      parse: (text) =>
+      {
+        return text.endsWith('sample')
+          ? { success: true, value: text.toUpperCase() }
+          : { success: false, error: 'kind: missing' };
+      },
+    });
+
+    expect(assignment).toEqual(loaded);
   });
 });

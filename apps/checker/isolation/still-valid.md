@@ -45,4 +45,10 @@ packages/proof-system/src/cargo-rattle/take-crates.py: it is new, and no check s
 apps/checker/isolation/image-cases.ts: the case of the files root runs also reads take-crates.py as the user of the checker, and asserts the same as before.
 packages/child-process/src/child-process.ts: a caller can now bound the bytes it reads of a child. Within the bound a child starts, stops, and reports its lines as before, and past it the child runs on and only its output is dropped.
 apps/checker/src/checker/user.ts: a stdout past its 16 MiB gave no verdict before and gives none now, only without the memory it took, and a shorter one is read as before. The bound of stderr shortens the log alone, from which no answer comes.
+apps/checker/src/artifact-entry/handed-artifacts.ts: the caller now names the kinds of files it needs, and a check names those of a proof, so it takes and leaves out the same entries as before.
+apps/checker/src/artifact-entry/load-handed-entries.ts: it hands the kinds of its caller on, and a check names those of a proof, so it loads the same files with the same hashes and the same room as before.
+apps/checker/src/artifact-entry/plan-check-entry.ts: only the type of a parameter names less, so a check plans the same entries with the same keys as before.
+apps/checker/src/check/prove-check.ts: it hands the loader of its assignment the parse and the name of the task, which the loader held before, so a check reads and refuses the same assignments with the same texts.
+apps/checker/src/check/taken-entries.ts: it names the kinds of a proof, which the loader took on its own before.
+apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and a plan of a spec only leaves out the version of bell, which was no part of it before.
 ```
