@@ -20,7 +20,9 @@ A package that passed the check stays in the store, read-only, in a folder that 
 
 It protects against a run in CI that installs something other than what the lockfile you committed pins.
 
-`bell install` always writes `rattlebell.lock`, which pins every package of the graph. When the environment sets `CI`, the lockfile is frozen: the install takes it as it stands and fails with `lockfile-frozen` instead of changing it. `bell install --no-frozen-lockfile` opts out. See [Frozen lockfile](/docs/lockfile#frozen-lockfile).
+`rattlebell.lock` pins the version and tarball hash of each package from the registry. For a [path dependency](/docs/dependencies#path-dependencies), it records the folder and the names of the packages it depends on. It holds no hash of the files in that folder.
+
+In [CI](/docs/ci#the-frozen-lockfile), `bell install` takes the lockfile as it stands and fails with `lockfile-frozen` instead of changing it. `bell install --no-frozen-lockfile` opts out. See [Frozen lockfile](/docs/lockfile#frozen-lockfile).
 
 ## The minimum release age
 

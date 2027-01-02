@@ -1,6 +1,6 @@
 # Lockfile
 
-This page describes `rattlebell.lock`, the file that pins every package of the graph to one version and one hash, and the Rattle compiler of the project to its hashes.
+This page describes how `rattlebell.lock` records the versions and hashes of packages from the registry, the paths of local packages and the toolchain of the project.
 
 Each key may appear only once in the same object. After a merge, `bell` reports the two lines of a repeated key so you can check what each side changed. It accepts a UTF-8 byte order mark at the start of the file.
 
@@ -90,6 +90,10 @@ bell install --no-frozen-lockfile
 
 Outside CI, `bell install --frozen-lockfile` freezes it. See [Installing](/docs/installing), and [CI](/docs/ci) for a whole run in CI.
 
-A frozen install still asks the registry about each locked package, also when the store holds it already, and fails before it writes anything when one does not pass the platform checks. See [Platform checks](/docs/platform-checks#what-an-install-takes). Only with [--offline](/docs/offline) does it go by what the registry said when the store last loaded each document.
+For packages from the registry, a frozen install checks the status of each locked version even when the store already holds it. If a version fails the [platform checks](/docs/platform-checks#what-an-install-takes), `bell` stops before it writes anything. Only with [--offline](/docs/offline) does it go by what the registry said when the store last loaded each document.
+
+For a [path dependency](/docs/dependencies#path-dependencies), the version and the sources come from the folder on disk. If you edit `../strings/src/lib.rt`, a frozen install still links `../strings` and the next build uses your edit. If you move the package to `../other` and update its path in `rattlebell.json`, the lockfile needs a new path. A frozen install then fails with `lockfile-frozen`. The same happens if you add a dependency to `strings`.
+
+A range beside the path in `rattlebell.json` still applies. With `"version": "^2.1.0"`, changing just the local version from `2.1.0` to `2.1.1` leaves the lockfile valid. At `3.0.0` the install fails with `version-unsatisfied`.
 
 The freeze binds `bell install` alone. `bell add`, `bell remove`, and `bell update` exist to change the lockfile, so they write it in CI too.
