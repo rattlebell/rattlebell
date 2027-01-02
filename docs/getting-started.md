@@ -14,6 +14,8 @@ To run a program someone published, such as `ratwc`, you need neither a project 
 
 ## A first project
 
+New to Rattle? In [Rattle basics](/docs/rattle-basics) you write a small library and see how a function that returns the wrong number can still pass a proof.
+
 1. [Install the CLI](/docs/install-the-cli), which gives you the command `bell`.
 2. Create the project with `bell new my_thing`, and go to its folder with `cd my_thing`. It is a library with all it needs to run; `bell new --bin my_thing` creates a program. In a folder that stands already, `bell init` does the same. See [Starting a project](/docs/starting-a-project). For a package that another Rattle tool builds today, `bell init --from` takes over its project file; see [Moving to rattlebell](/docs/moving-to-rattlebell).
 3. Get the verdict on the project with `bell check`, which accepts it as it stands. The first proof downloads the compiler and its proof kit and names the size before it starts. See [Checking](/docs/checking).
