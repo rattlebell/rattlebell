@@ -1,3 +1,4 @@
+import type { ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { ArtifactEntryPlan } from '@rattlebell/proof-system/artifact-entry-plan';
 
 import type { AnswerSpecFile, SpecFileRequest, SpecHandedEntry } from './handed-entries.fixtures.ts';
@@ -33,6 +34,8 @@ type SpecLoad = {
 type SpecLoadParams = {
   entries: { plan: ArtifactEntryPlan; entry: SpecHandedEntry; }[];
   plansBelow?: ArtifactEntryPlan[];
+  // Those of a proof, unless a spec names others.
+  neededKinds?: ArtifactKind[];
   roomBytes?: number;
   signal?: AbortSignal;
   answerFile?: AnswerSpecFile;
@@ -54,6 +57,7 @@ const runSpecLoad = async (params: SpecLoadParams): Promise<SpecLoad> =>
       return { name: plan.inputs.name, version: plan.inputs.version, handed: entry.handed };
     }),
     plansBelow: params.plansBelow ?? params.entries.map(({ plan }) => plan),
+    neededKinds: params.neededKinds ?? requiredArtifactKinds.proof,
     entriesFolderPath: entriesFolderPath,
     roomBytes: params.roomBytes ?? Number.MAX_SAFE_INTEGER,
     fetch: buildEndingFetch(host.fetch, signal),
@@ -79,13 +83,13 @@ const listOutcomes = (run: SpecLoad): unknown[] =>
 
 const jsonCrateNames = ['acme__json', 'acme__json___codec'];
 
-// What the loader sets aside for an entry: its required files, packed and unpacked.
-const sumTakenBytes = ({ entry }: SpecLoadParams['entries'][number]): number =>
+// What the loader sets aside for an entry: its needed files, packed and unpacked.
+const sumTakenBytes = (
+  { entry }: SpecLoadParams['entries'][number],
+  neededKinds: ArtifactKind[] = requiredArtifactKinds.proof,
+): number =>
 {
-  const artifacts = entry.document.artifacts.filter((artifact) =>
-  {
-    return requiredArtifactKinds.proof.some((kind) => kind === artifact.kind);
-  });
+  const artifacts = entry.document.artifacts.filter((artifact) => neededKinds.includes(artifact.kind));
 
   return sumSizeBytes(artifacts, 'packed') + sumSizeBytes(artifacts, 'plain');
 };
@@ -229,6 +233,25 @@ describe('loadHandedEntries', () =>
     expect(await readdir(exceeded.entriesFolderPath)).toEqual([]);
     // The document alone.
     expect(exceeded.requests).toHaveLength(1);
+  });
+
+  it('asks for the needed files alone, and sets no room aside for the others', async () =>
+  {
+    const json = buildSpecEntry(jsonPlan);
+    const neededKinds: ArtifactKind[] = ['rtc', 'typing'];
+    const neededFileNames = jsonCrateNames.flatMap((name) => neededKinds.map((kind) => `${name}.${kind}`));
+    const run = await runSpecLoad({
+      entries: [json],
+      neededKinds: neededKinds,
+      roomBytes: sumTakenBytes(json, neededKinds),
+    });
+    const [load] = run.loads;
+    const crates = load?.outcome.success === true ? load.outcome.value : [];
+
+    expect(crates.flatMap((crate) => Object.keys(crate.files)).toSorted()).toEqual(neededFileNames.toSorted());
+    expect(run.requests.map((request) => request.url).toSorted()).toEqual(
+      [json.entry.handed.document.url, ...neededFileNames.map((name) => getSpecArtifactUrl(name))].toSorted(),
+    );
   });
 
   it('counts the room of all entries together', async () =>

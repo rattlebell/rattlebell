@@ -1,3 +1,4 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -7,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildSpecHandedEntry, buildSpecPlan, specAddressParts } from '../artifact-entry/handed-entries.fixtures.ts';
 import { runningCheck, specAssignmentUrl } from '../run-platform-check.fixtures.ts';
-import { loadAssignment } from './load-assignment.ts';
+import { loadAssignment, loadSignedAssignment } from './load-assignment.ts';
 
 const { handed } = buildSpecHandedEntry(buildSpecPlan('core_text', { core_text: [] }));
 
@@ -140,5 +141,46 @@ describe('loadAssignment', () =>
     {
       expect(JSON.stringify(loaded)).not.toContain(secretText);
     }
+  });
+});
+
+describe('loadSignedAssignment', () =>
+{
+  const sampleAnswer = answerText('a sample');
+
+  it.each<{ title: string; answer: SpecAnswer; loaded: Result<string, string>; }>([
+    {
+      title: 'answers what the parse of the task reads',
+      answer: sampleAnswer,
+      loaded: { success: true, value: 'A SAMPLE' },
+    },
+    {
+      title: 'says what the parse of the task refuses',
+      answer: answerText('no kind'),
+      loaded: { success: false, error: 'the assignment of the sample is not valid: kind: missing' },
+    },
+    {
+      title: 'hands the parse no other assignment than the task was started with',
+      answer: { ...answerText('another sample'), integrity: sampleAnswer.integrity },
+      loaded: {
+        success: false,
+        error: 'the assignment of the sample is not the one the sample was started with',
+      },
+    },
+  ])('$title', async ({ answer, loaded }) =>
+  {
+    const assignment = await loadSignedAssignment<string>({
+      fetch: answer.answer,
+      signedAssignment: { url: specAssignmentUrl, integrity: answer.integrity },
+      taskText: 'sample',
+      parse: (text) =>
+      {
+        return text.endsWith('sample')
+          ? { success: true, value: text.toUpperCase() }
+          : { success: false, error: 'kind: missing' };
+      },
+    });
+
+    expect(assignment).toEqual(loaded);
   });
 });

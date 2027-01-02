@@ -474,11 +474,7 @@ const planSpecEntries = (checkedPackages: CheckedPackage[], crateListLine: strin
     versions: checkedPackages,
     rootName: checkIdentity.name,
     compiler: checkIdentity.compiler,
-    provenance: {
-      ...getSpecToolchain().integrities,
-      proofSystem: cargoRattleIdentity,
-      bellVersion: specBellVersion,
-    },
+    provenance: { ...getSpecToolchain().integrities, proofSystem: cargoRattleIdentity },
   });
 
   assert.ok(plans.success);

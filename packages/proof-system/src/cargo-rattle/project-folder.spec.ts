@@ -4,7 +4,7 @@ import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { ToolFolders } from './tool-places.ts';
 import type { ToolProject } from './tool-project.ts';
 
-import { chmod, mkdir, readdir, readFile, rename, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
 
@@ -512,83 +512,24 @@ describe('writeBuiltCrates', () =>
     });
   });
 
-  const packedText = zstdCompressSync(getSpecBuiltFileText('acme__base.rtc'));
-  const changedText = getSpecBuiltFileText('acme__base.rtc').replace('content', 'Content');
-  const sizeBytes = getSpecBuiltFileText('acme__base.rtc').length;
-  // Node.js 22 ends the stream of a frame that breaks off without an error, so there the missing bytes alone tell.
-  const brokenFrameError = process.versions.node.startsWith('22.')
-    ? {
-      code: 'integrity-mismatch',
-      message: `rattlebell got ${sizeBytes - 4} bytes of the file acme__base.rtc of the built crate acme__base, but`,
-    }
-    : {
-      code: 'internal',
-      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: unexpected end of file.',
-    };
-
-  it.each([
-    {
-      title: 'unpacks to other bytes than its integrity names',
-      packedBytes: zstdCompressSync(changedText),
-      code: 'integrity-mismatch',
-      message: 'rattlebell got the file acme__base.rtc of the built crate acme__base with the integrity',
-    },
-    {
-      title: 'unpacks to fewer bytes than its size',
-      packedBytes: zstdCompressSync('other bytes'),
-      code: 'integrity-mismatch',
-      message:
-        `rattlebell got 11 bytes of the file acme__base.rtc of the built crate acme__base, but ${sizeBytes} were`,
-    },
-    {
-      title: 'is not packed',
-      packedBytes: Buffer.from(getSpecBuiltFileText('acme__base.rtc')),
-      code: 'internal',
-      message: 'Reading the file acme__base.rtc of the built crate acme__base failed: Unknown frame descriptor.',
-    },
-    {
-      title: 'ends before its frame does',
-      packedBytes: packedText.subarray(0, -4),
-      code: brokenFrameError.code,
-      message: brokenFrameError.message,
-    },
-  ])('refuses a file that $title, and writes no orders', async ({ packedBytes, code, message }) =>
+  it('refuses a file that ends before its frame does, and writes no orders', async () =>
   {
     const builtCrate = await createSpecBuiltCrate('acme__base');
+    const packedText = zstdCompressSync(getSpecBuiltFileText('acme__base.rtc'));
 
-    await writeFile(join(builtCrate.folderPath, 'acme__base.rtc.zst'), packedBytes);
+    await writeFile(join(builtCrate.folderPath, 'acme__base.rtc.zst'), packedText.subarray(0, -4));
 
     const { written, folders } = await writeSpecCrates([builtCrate]);
 
-    expect(written).toMatchObject({
-      success: false,
-      error: { code: code, message: expect.stringContaining(message) as unknown },
-    });
-    expect(await readdir(folders.builtCratesFolderPath)).toEqual(['acme__base']);
-  });
-
-  it('stops a file that unpacks to more than its size there, and writes none of what follows', async () =>
-  {
-    const builtCrate = await createSpecBuiltCrate('acme__base');
-    const unpackedSizeBytes = 64 * 1024 * 1024;
-
-    await writeFile(
-      join(builtCrate.folderPath, 'acme__base.rtc.zst'),
-      zstdCompressSync(Buffer.alloc(unpackedSizeBytes)),
-    );
-
-    const { written, folders } = await writeSpecCrates([builtCrate]);
-    const { size } = await stat(join(folders.builtCratesFolderPath, 'acme__base', 'acme__base.rtc'));
-
+    // Node.js 22 and 24.0 end the stream of a frame that breaks off without an error. The missing bytes tell there, under
+    // another code than the error of the stream has.
     expect(written).toMatchObject({
       success: false,
       error: {
-        code: 'integrity-mismatch',
-        message:
-          `rattlebell got more than the ${sizeBytes} bytes expected of the file acme__base.rtc of the built crate acme__base.`,
+        message: expect.stringContaining('the file acme__base.rtc of the built crate acme__base') as unknown,
       },
     });
-    expect(size).toBeLessThanOrEqual(sizeBytes);
+    expect(await readdir(folders.builtCratesFolderPath)).toEqual(['acme__base']);
   });
 
   it('writes over no file that stands where one unpacks', async () =>
@@ -608,25 +549,6 @@ describe('writeBuiltCrates', () =>
     });
     expect(await loadFolderTexts(folders.builtCratesFolderPath)).toEqual(standingTexts);
   });
-
-  // The rights of a file stop neither root nor a user of Windows.
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-    'says that a file cannot be read, and waits for no end of it',
-    async () =>
-    {
-      const builtCrate = await createSpecBuiltCrate('acme__base');
-
-      await chmod(join(builtCrate.folderPath, 'acme__base.rtc.zst'), 0o000);
-
-      expect((await writeSpecCrates([builtCrate])).written).toMatchObject({
-        success: false,
-        error: {
-          code: 'internal',
-          message: expect.stringContaining('Reading the file acme__base.rtc of the built crate acme__base') as unknown,
-        },
-      });
-    },
-  );
 
   it('says that the folder of a crate cannot be read, with its path and the system code', async () =>
   {

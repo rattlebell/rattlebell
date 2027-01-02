@@ -8,6 +8,7 @@ import type { ProverJob, ProverReport } from '../prover-job.ts';
 import type { ListedCheck } from './listed-check.ts';
 
 import { loadFreeBytesOfDisk } from '@rattlebell/archive/free-disk';
+import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
 import { buildEndingFetch } from '@rattlebell/contract/bound-fetch';
 import { cutText } from '@rattlebell/contract/cut-text';
 import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
@@ -108,6 +109,7 @@ const loadEntriesInBounds = async (params: {
     const handedLoads = await loadHandedEntries({
       entries: params.entries,
       plansBelow: params.plansBelow,
+      neededKinds: requiredArtifactKinds.proof,
       entriesFolderPath: buildCheckerHomePaths(run.checkerUser.home).entriesFolderPath,
       // The proof needs the other half for what it builds itself.
       roomBytes: Math.floor(freeBytes.value / 2),

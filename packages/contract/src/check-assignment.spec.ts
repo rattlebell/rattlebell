@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { CheckAssignment } from './check-assignment.ts';
 import type { Result } from './errors.ts';
@@ -10,10 +11,16 @@ import {
   specUnknownFields,
 } from './artifact-entry.fixtures.ts';
 import { buildArtifactFileName } from './artifact-entry.ts';
-import { CHECK_ASSIGNMENT_FORMAT_VERSION, parseCheckAssignment } from './check-assignment.ts';
+import {
+  CHECK_ASSIGNMENT_FORMAT_VERSION,
+  handedEntriesSchema,
+  parseAssignment,
+  parseCheckAssignment,
+} from './check-assignment.ts';
 import { ARTIFACT_ENTRY_PACKAGE_BELOW_MAX_COUNT } from './limits.ts';
 import { buildSpecIntegrity } from './listed-toolchains.fixtures.ts';
 import { packageNameSchema } from './names.ts';
+import { versionSchema } from './versions.ts';
 
 const SIGNATURE = 'signature-of-the-spec';
 
@@ -173,5 +180,59 @@ describe('parseCheckAssignment', () =>
 
     expect(parsed).toEqual({ success: false, error: expect.stringContaining('(root)') as unknown });
     expect(JSON.stringify(parsed)).not.toContain(SIGNATURE);
+  });
+});
+
+describe('parseAssignment', () =>
+{
+  // With a record and a list under names an assignment of a check does not have.
+  const sampleSchema = z.object({
+    versions: z.record(packageNameSchema, versionSchema),
+    handed: handedEntriesSchema,
+    names: z.array(packageNameSchema),
+  });
+  const specSample = {
+    versions: { [stringsName]: specPackageBelow.version },
+    handed: { [stringsName]: specHandedEntry },
+    names: [stringsName],
+  };
+
+  it('reads an assignment by the schema of its task', () =>
+  {
+    expect(parseAssignment(sampleSchema, JSON.stringify(specSample))).toEqual({ success: true, value: specSample });
+  });
+
+  it.each([
+    { case: 'a missing field', sample: { ...specSample, handed: undefined }, field: 'handed' },
+    { case: 'a value of a record', sample: { ...specSample, versions: { [stringsName]: 2 } }, field: 'versions.*' },
+    {
+      case: 'an address as the key of a record',
+      sample: { ...specSample, versions: { [specDocument.url]: specPackageBelow.version } },
+      field: 'versions.*',
+    },
+    {
+      case: 'a field of a handed entry',
+      sample: { ...specSample, handed: { [stringsName]: { ...specHandedEntry, key: SIGNATURE } } },
+      field: 'handed.*.key',
+    },
+    {
+      case: 'an address of a handed entry',
+      sample: {
+        ...specSample,
+        handed: { [stringsName]: { ...specHandedEntry, artifactUrls: { [typingFileName]: SIGNATURE } } },
+      },
+      field: 'handed.*.artifactUrls.*',
+    },
+    { case: 'an entry of a list', sample: { ...specSample, names: [SIGNATURE] }, field: 'names.*' },
+  ])('hides the key of each record, whatever its name, in the failure for $case', ({ sample, field }) =>
+  {
+    const parsed = parseAssignment(sampleSchema, JSON.stringify(sample));
+
+    expect(parsed).toEqual({ success: false, error: expect.stringContaining(`${field}: `) as unknown });
+
+    for (const secretText of [SIGNATURE, 'files.example.com', stringsName, typingFileName])
+    {
+      expect(JSON.stringify(parsed)).not.toContain(secretText);
+    }
   });
 });

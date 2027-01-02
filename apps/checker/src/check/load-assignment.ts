@@ -21,14 +21,22 @@ const findAssignmentSizeFault = (sizeBytes: number): BellError | null =>
     : null;
 };
 
-// The assignment behind its signed address, or why there is none, without the address: the answer of the check says it.
-export const loadAssignment = async (
-  fetchAssignment: typeof fetch,
-  signedAssignment: SignedAssignment,
-): Promise<Result<CheckAssignment, string>> =>
+// The assignment of a task behind its signed address, or why there is none, without the address: the task reports it.
+export const loadSignedAssignment = async <TAssignment>(params: {
+  fetch: typeof fetch;
+  signedAssignment: SignedAssignment;
+  // What an error calls the task, such as `check`.
+  taskText: string;
+  // Over parseAssignment, whose failure names no package and no address.
+  parse: (text: string) => Result<TAssignment, string>;
+}): Promise<Result<TAssignment, string>> =>
 {
-  const fileText = 'the assignment of the check';
-  const loaded = await loadSignedFile({ fetch: fetchAssignment, signedUrl: signedAssignment.url, fileText: fileText });
+  const fileText = `the assignment of the ${params.taskText}`;
+  const loaded = await loadSignedFile({
+    fetch: params.fetch,
+    signedUrl: params.signedAssignment.url,
+    fileText: fileText,
+  });
   const gathered = loaded.success
     ? await gatherServedFile((writeChunk) =>
     {
@@ -46,9 +54,9 @@ export const loadAssignment = async (
     return { success: false, error: `${fileText} could not be loaded: ${gathered.error.message}` };
   }
 
-  if (gathered.value.integrity !== signedAssignment.integrity)
+  if (gathered.value.integrity !== params.signedAssignment.integrity)
   {
-    return { success: false, error: `${fileText} is not the one the check was started with` };
+    return { success: false, error: `${fileText} is not the one the ${params.taskText} was started with` };
   }
 
   const text = decodeUtf8Text(gathered.value.bytes);
@@ -58,9 +66,22 @@ export const loadAssignment = async (
     return { success: false, error: `${fileText} is no UTF-8` };
   }
 
-  const assignment = parseCheckAssignment(text);
+  const assignment = params.parse(text);
 
   return assignment.success
     ? assignment
     : { success: false, error: `${fileText} is not valid: ${assignment.error}` };
+};
+
+export const loadAssignment = (
+  fetchAssignment: typeof fetch,
+  signedAssignment: SignedAssignment,
+): Promise<Result<CheckAssignment, string>> =>
+{
+  return loadSignedAssignment({
+    fetch: fetchAssignment,
+    signedAssignment: signedAssignment,
+    taskText: 'check',
+    parse: parseCheckAssignment,
+  });
 };

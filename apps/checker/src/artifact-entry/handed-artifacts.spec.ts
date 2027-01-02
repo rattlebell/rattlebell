@@ -1,4 +1,4 @@
-import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
+import type { ArtifactEntry, ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { HandedEntry } from '@rattlebell/contract/check-assignment';
 
 import { requiredArtifactKinds } from '@rattlebell/contract/artifact-entry';
@@ -24,18 +24,35 @@ const leaveOutUrl = (fileName: string): HandedEntry =>
   return { ...handed, artifactUrls: Object.fromEntries(artifactUrls) };
 };
 
+// As a proof takes them, unless a spec changes it.
+const selectSpecCrates = (
+  changes: Partial<Parameters<typeof selectTakenCrates>[0]> = {},
+): ReturnType<typeof selectTakenCrates> =>
+{
+  return selectTakenCrates({
+    handed: handed,
+    plan: plan,
+    document: specDocument,
+    neededKinds: requiredArtifactKinds.proof,
+    ...changes,
+  });
+};
+
 describe('selectTakenCrates', () =>
 {
-  it('takes each required file of the main crate and of each internal one it reaches', () =>
+  it.each<{ title: string; neededKinds: ArtifactKind[]; }>([
+    { title: 'each kind of a proof', neededKinds: requiredArtifactKinds.proof },
+    { title: 'two kinds', neededKinds: ['rtc', 'typing'] },
+  ])('takes $title alone, of the main crate and of each internal one it reaches', ({ neededKinds }) =>
   {
-    const selected = selectTakenCrates({ handed: handed, plan: plan, document: specDocument });
+    const selected = selectSpecCrates({ neededKinds: neededKinds });
     const crates = selected.success ? selected.value : [];
 
     expect(crates.map((crate) => crate.name).toSorted()).toEqual(['acme__http', 'acme__http___codec']);
 
     for (const crate of crates)
     {
-      expect(crate.artifacts).toEqual(requiredArtifactKinds.proof.map((kind) =>
+      expect(crate.artifacts).toEqual(neededKinds.map((kind) =>
       {
         const fileName = `${crate.name}.${kind}`;
         const listed = specDocument.artifacts.find((entry) => entry.crateName === crate.name && entry.kind === kind);
@@ -55,34 +72,36 @@ describe('selectTakenCrates', () =>
     { title: 'states the key of the plan over other inputs', document: { ...specDocument, inputs: otherPlan.inputs } },
   ])('takes nothing of a document that $title', ({ document }) =>
   {
-    expect(selectTakenCrates({ handed: handed, plan: plan, document: document })).toEqual({
-      success: false,
-      error: 'other-key',
-    });
+    expect(selectSpecCrates({ document: document })).toEqual({ success: false, error: 'other-key' });
   });
 
   it.each(['acme__http.rti', 'acme__http___codec.rti'])('takes nothing of an entry without an address of %s', (name) =>
   {
-    expect(selectTakenCrates({ handed: leaveOutUrl(name), plan: plan, document: specDocument })).toEqual({
-      success: false,
-      error: 'incomplete',
-    });
+    expect(selectSpecCrates({ handed: leaveOutUrl(name) })).toEqual({ success: false, error: 'incomplete' });
+  });
+
+  it('misses no address of a kind that is not needed', () =>
+  {
+    const selected = selectSpecCrates({ handed: leaveOutUrl('acme__http.rti'), neededKinds: ['rtc', 'typing'] });
+
+    expect(selected.success).toBe(true);
   });
 
   it('takes nothing of a document that lacks a file the proof needs', () =>
   {
     const artifacts = specDocument.artifacts.filter((artifact) => artifact.crateName !== 'acme__http___codec');
 
-    expect(selectTakenCrates({ handed: handed, plan: plan, document: { ...specDocument, artifacts: artifacts } }))
-      .toEqual({ success: false, error: 'incomplete' });
+    expect(selectSpecCrates({ document: { ...specDocument, artifacts: artifacts } })).toEqual({
+      success: false,
+      error: 'incomplete',
+    });
   });
 
   it('takes the same crates, whatever order the list names them in', () =>
   {
     const reversedPlan = { ...plan, inputs: { ...plan.inputs, crates: plan.inputs.crates.toReversed() } };
-    const selected = selectTakenCrates({ handed: handed, plan: reversedPlan, document: specDocument });
 
-    expect(selected).toMatchObject({
+    expect(selectSpecCrates({ plan: reversedPlan })).toMatchObject({
       success: true,
       value: [{ name: 'acme__http___codec' }, { name: 'acme__http' }],
     });
@@ -90,12 +109,6 @@ describe('selectTakenCrates', () =>
 
   it('misses no address of a crate the main one does not reach', () =>
   {
-    const selected = selectTakenCrates({
-      handed: leaveOutUrl('acme__http___bench.rti'),
-      plan: plan,
-      document: specDocument,
-    });
-
-    expect(selected.success).toBe(true);
+    expect(selectSpecCrates({ handed: leaveOutUrl('acme__http___bench.rti') }).success).toBe(true);
   });
 });

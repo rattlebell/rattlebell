@@ -1,4 +1,4 @@
-import type { CheckProvenance } from '@rattlebell/contract/checks';
+import type { ArtifactEntryInputs } from '@rattlebell/contract/artifact-entry';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -25,7 +25,8 @@ export const planCheckEntries = (params: {
   versions: Pick<CheckedVersion, 'name' | 'version' | 'integrity'>[];
   rootName: PackageName;
   compiler: CompilerIdentity;
-  provenance: CheckProvenance;
+  // That of a check fits too, whose version of bell is no input of an entry.
+  provenance: ArtifactEntryInputs['provenance'];
 }): Result<CheckEntryPlans, string> =>
 {
   const unlistedVersions = new Map(params.versions.map((version) => [version.name, version]));

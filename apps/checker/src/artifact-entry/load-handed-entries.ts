@@ -1,4 +1,4 @@
-import type { ArtifactEntry } from '@rattlebell/contract/artifact-entry';
+import type { ArtifactEntry, ArtifactKind } from '@rattlebell/contract/artifact-entry';
 import type { HandedEntry } from '@rattlebell/contract/check-assignment';
 import type { BellError, Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -33,7 +33,7 @@ export type PackageHandedEntry = {
 
 export type HandedEntryLoad = {
   entry: PackageHandedEntry;
-  // Every crate the proof takes of the package, or why it makes the package itself.
+  // Every crate the task takes of the package, or why it makes the package itself.
   outcome: Result<BuiltCrate[], EntryLeftOutReason>;
 };
 
@@ -45,6 +45,8 @@ export const leaveAllOut = (entries: PackageHandedEntry[], reason: EntryLeftOutR
 type EntriesLoad = {
   // Of the packages below the version under check alone, so no crate of that version is ever taken.
   plansBelow: ArtifactEntryPlan[];
+  // As those of selectTakenCrates. No other file is loaded, and none takes room.
+  neededKinds: ArtifactKind[];
   // Of root, and below no folder another user can write to.
   entriesFolderPath: string;
   // Ends with the signal.
@@ -142,7 +144,7 @@ const spoolCrate = async (load: EntriesLoad, crate: TakenCrate): Promise<Result<
     : { success: false, error: findFileLeftOutReason(spools.error, load.signal) };
 };
 
-// The packed files and what the proof unpacks of them, which stand on the disk at the same time.
+// The packed files and what the task unpacks of them, which stand on the disk at the same time.
 const sumCrateBytes = (crates: TakenCrate[]): number =>
 {
   const artifacts = crates.flatMap((crate) => crate.artifacts);
@@ -222,7 +224,12 @@ const loadEntry = async (params: {
     return document;
   }
 
-  const crates = selectTakenCrates({ handed: handed, plan: plan, document: document.value });
+  const crates = selectTakenCrates({
+    handed: handed,
+    plan: plan,
+    document: document.value,
+    neededKinds: params.load.neededKinds,
+  });
 
   if (!crates.success)
   {
