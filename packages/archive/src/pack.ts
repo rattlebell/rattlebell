@@ -1,5 +1,6 @@
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import fs, { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { gzipSync } from 'node:zlib';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -11,8 +12,7 @@ import { logicFolderNames, packageCratesFolderNames } from '@rattlebell/contract
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
-import type { WriteEntry } from 'tar';
-import { Header, Pack, ReadEntry } from 'tar';
+import { Pack, WriteEntry } from 'tar/core';
 
 import { computeIntegrity } from './integrity.ts';
 import type { ArchiveLedger, PackedManifest } from './rules.ts';
@@ -39,7 +39,7 @@ export type PackedArchive = {
 
 // One mtime for every entry, so the bytes of a pack never depend on the clock or the disk.
 const PACKED_ENTRY_MTIME = new Date('1985-10-26T08:15:00.000Z');
-const PACKED_FILE_MODE = 0o100644;
+const PACKED_FILE_MODE = 0o644;
 const GZIP_LEVEL = 9;
 const GZIP_OS_BYTE_OFFSET = 9;
 // zlib writes the OS it was built on into the header; 255 (unknown) makes the bytes equal on every platform.
@@ -218,10 +218,7 @@ const admitPackableFiles = async (params: {
 
 const fixPackedEntryMode = (entry: WriteEntry): void =>
 {
-  if (entry.stat !== undefined)
-  {
-    entry.stat.mode = PACKED_FILE_MODE;
-  }
+  entry.mode = PACKED_FILE_MODE;
 };
 
 const buildDeterministicTarball = async (params: {
@@ -231,7 +228,10 @@ const buildDeterministicTarball = async (params: {
 }): Promise<BellResult<Uint8Array>> =>
 {
   const pack = new Pack({
-    cwd: params.folderPath,
+    fs: fs,
+    cwd: path.resolve(params.folderPath),
+    platform: process.platform === 'win32' ? 'win32' : 'posix',
+    strict: true,
     portable: true,
     mtime: PACKED_ENTRY_MTIME,
     noDirRecurse: true,
@@ -247,20 +247,11 @@ const buildDeterministicTarball = async (params: {
     }
 
     // The tarball carries the published form of the manifest, while the file on disk keeps its path dependencies.
-    const header = new Header({
-      path: MANIFEST_FILE_NAME,
-      mode: PACKED_FILE_MODE,
-      size: params.manifestBytes.byteLength,
-      mtime: PACKED_ENTRY_MTIME,
-      type: 'File',
-    });
-    const entry = new ReadEntry(header);
-    pack.add(entry);
-    entry.end(params.manifestBytes);
+    pack.add(new WriteEntry({ path: MANIFEST_FILE_NAME }, params.manifestBytes));
   }
 
   pack.end();
-  const tarBytes = await attemptPackageRead(params.folderPath, () => pack.concat());
+  const tarBytes = await attemptPackageRead(params.folderPath, () => buffer(pack));
 
   if (!tarBytes.success)
   {

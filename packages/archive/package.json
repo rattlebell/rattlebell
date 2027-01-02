@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@rattlebell/contract": "workspace:*",
-    "tar": "7.5.22"
+    "tar": "8.2.1"
   },
   "devDependencies": {
     "@rattlebell/child-process": "workspace:*"

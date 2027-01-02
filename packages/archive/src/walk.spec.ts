@@ -303,7 +303,7 @@ describe('walkArchive', () =>
     expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
   });
 
-  it('fails unreadable for a tar compressed with gzip twice, which the parser would inflate past the bound', async () =>
+  it('fails unreadable for a tar compressed with gzip twice', async () =>
   {
     const twiceCompressed = gzipSync(demoTarball);
 
@@ -320,7 +320,7 @@ describe('walkArchive', () =>
     });
   });
 
-  it('fails unreadable for a tar compressed with zstd inside the gzip, which the parser would inflate', async () =>
+  it('fails unreadable for a tar compressed with zstd inside the gzip', async () =>
   {
     const zstdInGzip = gzipSync(zstdCompressSync(gunzipSync(demoTarball)));
 
@@ -397,7 +397,7 @@ describe('walkArchive', () =>
 
     expect(walked.success ? null : walked.failure).toEqual({
       reason: 'unreadable',
-      cause: 'an entry that is no link declares a link target',
+      cause: 'TAR_BAD_ARCHIVE: size or path in a global PAX header',
     });
   });
 
@@ -539,7 +539,7 @@ describe('walkArchive of a tar compressed with zstd', () =>
     expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
   });
 
-  it('fails unreadable for a tar compressed with zstd twice, which the parser would inflate', async () =>
+  it('fails unreadable for a tar compressed with zstd twice', async () =>
   {
     const twiceCompressed = zstdCompressSync(demoZstdTarball);
 

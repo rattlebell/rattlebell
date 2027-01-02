@@ -1,12 +1,13 @@
 import type { Readable } from 'node:stream';
 
-import { Parser } from 'tar';
-import type { ReadEntry } from 'tar';
+import type { EntryData, ParseEvent } from 'tar/core';
+import { Parser } from 'tar/core';
 
 import type { ArchiveCompression } from './decompress.ts';
 import type { ArchiveEntry } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
+import { toErrorMessage } from './error-message.ts';
 
 export type ArchiveWalkLimits = {
   compressedMaxBytes: number;
@@ -40,7 +41,11 @@ export type ArchiveVisitor<TValue, TRefusal> = {
 
 const GZIP_MAGIC_BYTES = Buffer.from([0x1f, 0x8b]);
 
-export const toArchiveEntry = (readEntry: ReadEntry): ArchiveEntry =>
+// The raw parser reads plain tar. The extractors from tar/core can also detect gzip, so the walk refuses its
+// signature after decompression. The Node entry point of tar would also detect zstd and read a different archive.
+export const tarReadOptions = { strict: true, platform: process.platform === 'win32' ? 'win32' : 'posix' } as const;
+
+export const toArchiveEntry = (readEntry: EntryData): ArchiveEntry =>
 {
   const header = {
     path: readEntry.path,
@@ -89,10 +94,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
   return new Promise((resolve) =>
   {
     const decompressor = createArchiveDecompressor(params.compression);
-    // The parser inflates on its own a tar that starts with the magic bytes of zstd or gzip, outside the count of the
-    // decompressed bound: zstd is turned off here, and a tar that starts with gzip is refused before the parser,
-    // whichever compression wraps the tar.
-    const parser = new Parser({ strict: true, zstd: false });
+    const parser = new Parser(tarReadOptions);
     let compressedByteCount = 0;
     let decompressedByteCount = 0;
     // The first inflated bytes, held until they are enough to tell gzip; null once handed to the parser.
@@ -134,51 +136,13 @@ export const walkArchive = <TValue, TRefusal>(params: {
       failWalk({ reason: 'aborted' });
     };
 
-    const gatherEntryBytes = (readEntry: ReadEntry, entry: ArchiveEntry): void =>
+    let reading: { entry: ArchiveEntry; chunks: Uint8Array[]; size: number; } | undefined;
+
+    const takeReadEntry = (readEntry: EntryData): void =>
     {
-      const chunks: Buffer[] = [];
-      let gatheredByteCount = 0;
-      readEntry.on('data', (chunk: Buffer) =>
-      {
-        gatheredByteCount += chunk.length;
+      const entry = toArchiveEntry(readEntry);
 
-        if (gatheredByteCount > entry.sizeBytes)
-        {
-          failWalk({ reason: 'unreadable', cause: 'an entry holds more bytes than its size' });
-
-          return;
-        }
-
-        chunks.push(chunk);
-      });
-      readEntry.on('end', () =>
-      {
-        if (settled)
-        {
-          return;
-        }
-
-        if (params.visitor.takeEntryBytes(entry, Buffer.concat(chunks)) === 'stop')
-        {
-          finishWalk();
-        }
-      });
-    };
-
-    const takeReadEntry = (readEntry: ReadEntry): void =>
-    {
-      if (settled)
-      {
-        readEntry.resume();
-
-        return;
-      }
-
-      // The parser slices the body by the header size, which takes the local pax size. readEntry.size takes the global
-      // pax size over that, so the two differ when an archive sets both.
-      const bodySizeBytes = readEntry.header.size ?? 0;
-
-      if (!Number.isSafeInteger(bodySizeBytes) || bodySizeBytes < 0)
+      if (!Number.isSafeInteger(entry.sizeBytes) || entry.sizeBytes < 0)
       {
         failWalk({
           reason: 'unreadable',
@@ -188,18 +152,10 @@ export const walkArchive = <TValue, TRefusal>(params: {
         return;
       }
 
-      if (readEntry.size !== bodySizeBytes)
-      {
-        failWalk({ reason: 'unreadable', cause: 'an entry declares two sizes' });
+      // tar applies a link target to a link alone. Refuse the field itself on a file or a folder.
+      const linkTarget = readEntry.extended?.linkpath ?? readEntry.header.linkpath ?? '';
 
-        return;
-      }
-
-      const entry = toArchiveEntry(readEntry);
-
-      // A global pax header puts a link target on each entry after it, past the check of the parser. The extraction of
-      // tar reserves that path for a file too, and waits for ever when it is a folder above the file.
-      if (readEntry.linkpath !== undefined && (entry.kind === 'file' || entry.kind === 'directory'))
+      if (linkTarget !== '' && (entry.kind === 'file' || entry.kind === 'directory'))
       {
         failWalk({ reason: 'unreadable', cause: 'an entry that is no link declares a link target' });
 
@@ -211,23 +167,81 @@ export const walkArchive = <TValue, TRefusal>(params: {
       switch (decision.kind)
       {
         case 'skip':
-          readEntry.resume();
-
           return;
         case 'read':
-          gatherEntryBytes(readEntry, entry);
+          reading = { entry: entry, chunks: [], size: 0 };
 
           return;
         case 'stop':
-          readEntry.resume();
           finishWalk();
 
           return;
         case 'refuse':
-          readEntry.resume();
           failWalk({ reason: 'refused', refusal: decision.refusal });
 
           return;
+      }
+    };
+
+    // Each event belongs to the entry at hand. A skip needs no storage, and a stop leaves the rest of the chunk unread.
+    const drainParser = (): void =>
+    {
+      while (!settled)
+      {
+        let event: ParseEvent | undefined;
+
+        try
+        {
+          event = parser.next();
+        }
+        catch (error)
+        {
+          failWalk({ reason: 'unreadable', cause: toErrorMessage(error) });
+
+          return;
+        }
+
+        if (event === undefined)
+        {
+          return;
+        }
+
+        switch (event.type)
+        {
+          case 'entry':
+            takeReadEntry(event.entry);
+            break;
+          case 'body':
+            if (reading !== undefined)
+            {
+              reading.size += event.data.byteLength;
+
+              if (reading.size > reading.entry.sizeBytes)
+              {
+                failWalk({ reason: 'unreadable', cause: 'an entry holds more bytes than its size' });
+
+                return;
+              }
+
+              reading.chunks.push(event.data);
+            }
+            break;
+          case 'entryEnd':
+            if (reading !== undefined)
+            {
+              if (params.visitor.takeEntryBytes(reading.entry, Buffer.concat(reading.chunks)) === 'stop')
+              {
+                finishWalk();
+              }
+
+              reading = undefined;
+            }
+            break;
+          case 'end':
+            finishWalk();
+
+            return;
+        }
       }
     };
 
@@ -249,7 +263,8 @@ export const walkArchive = <TValue, TRefusal>(params: {
 
       if (leadingBytes === null)
       {
-        parser.write(chunk);
+        parser.push(chunk);
+        drainParser();
 
         return;
       }
@@ -271,7 +286,8 @@ export const walkArchive = <TValue, TRefusal>(params: {
       }
 
       leadingBytes = null;
-      parser.write(heldBytes);
+      parser.push(heldBytes);
+      drainParser();
     };
 
     // Stays attached after the settle, so an error of the destroyed stream is never unhandled.
@@ -288,18 +304,6 @@ export const walkArchive = <TValue, TRefusal>(params: {
     }
 
     params.signal?.addEventListener('abort', onAbort);
-    parser.on('entry', takeReadEntry);
-    // The parser keeps every byte after the end-of-archive marker in one growing buffer, so the decompressor stops there.
-    parser.on('eof', () =>
-    {
-      decompressor.destroy();
-      parser.end();
-    });
-    parser.on('error', (error: Error) =>
-    {
-      failWalk({ reason: 'unreadable', cause: error.message });
-    });
-    parser.on('end', finishWalk);
     decompressor.on('error', (error: Error) =>
     {
       failWalk({ reason: 'unreadable', cause: error.message });
@@ -318,10 +322,11 @@ export const walkArchive = <TValue, TRefusal>(params: {
 
       if (leadingBytes !== null && leadingBytes.length > 0)
       {
-        parser.write(leadingBytes);
+        parser.push(leadingBytes);
       }
 
       parser.end();
+      drainParser();
     });
     params.source.on('data', (chunk: Buffer | string) =>
     {
